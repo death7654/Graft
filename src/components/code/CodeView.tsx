@@ -2,20 +2,21 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { suggest } from '../../languages/complete';
 import { parseCode } from '../../languages/parser';
 import type { CodeLine, LanguageConfigJSON, Stmt } from '../../types';
+import { ICONS, Icon } from '../layout/Icons';
 
 const hl = (t: string): ReactNode[] => t.split(/(\/\/.*|#.*|\b\d+\b|\b(?:let|var|int|for|if|range|in)\b)/).map((p, i) =>
   p.startsWith('//') || p.startsWith('#') ? <span key={i} className="tk-c">{p}</span> : /^\d+$/.test(p) ? <span key={i} className="tk-n">{p}</span>
   : /^(let|var|int|for|if|range|in)$/.test(p) ? <span key={i} className="tk-k">{p}</span> : p);
 
 interface Props { lines: CodeLine[]; activeLine: number; warnings: string[]; lang: LanguageConfigJSON; onApply: (p: Stmt[]) => void }
-const LH = 22, PAD = 10, GUTTER = 64;
+const PAD = 10;
 
 /** A transparent textarea sits over a highlighted copy of the code, so you can type straight away. */
 export function CodeView({ lines, activeLine, warnings, lang, onApply }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const [caret, setCaret] = useState(0); const [sel, setSel] = useState(0);
   const [force, setForce] = useState(false); const [dismissed, setDismissed] = useState(false);
-  const [scroll, setScroll] = useState({ x: 0, y: 0 }); const [cw, setCw] = useState(7.8);
+  const [scroll, setScroll] = useState({ x: 0, y: 0 }); const [cw, setCw] = useState(7.8); const [LH, setLH] = useState(22); const [GUTTER, setGutter] = useState(64); const [copied, setCopied] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null); const back = useRef<HTMLPreElement>(null); const meas = useRef<HTMLSpanElement>(null);
   const text = lines.map((l) => l.text).join('\n'); const value = draft ?? text;
   const res = useMemo(() => (draft === null ? null : parseCode(draft, lang)), [draft, lang]);
@@ -24,7 +25,17 @@ export function CodeView({ lines, activeLine, warnings, lang, onApply }: Props) 
   const rows = draft === null ? lines.map((l, i) => ({ t: l.text, c: i === activeLine ? 'active' : l.text.includes('// unsupported') ? 'unsup' : '' })) : draft.split('\n').map((t) => ({ t, c: '' }));
 
   useEffect(() => setDraft(null), [lang.id]);
-  useEffect(() => { const m = () => meas.current && setCw(meas.current.getBoundingClientRect().width / 10 || 7.8); m(); document.fonts?.ready.then(m); }, []);
+  useEffect(() => {
+    const m = () => { if (!meas.current) return; const r = meas.current.getBoundingClientRect(); setCw(r.width / 10 || 7.8); setLH(r.height || 22); if (input.current) setGutter(parseFloat(getComputedStyle(input.current).paddingLeft) || 64); };
+    m(); document.fonts?.ready.then(m); const q = window.matchMedia('(pointer:coarse)'); q.addEventListener('change', m); window.addEventListener('resize', m);
+    return () => { q.removeEventListener('change', m); window.removeEventListener('resize', m); };
+  }, []);
+  useEffect(() => { // keep the executing line in view
+    const t = input.current; if (!t || draft !== null || activeLine < 0) return;
+    const top = PAD + activeLine * LH; if (top < t.scrollTop) t.scrollTop = top - LH; else if (top + LH > t.scrollTop + t.clientHeight) t.scrollTop = top + LH * 2 - t.clientHeight;
+  }, [activeLine]); // eslint-disable-line react-hooks/exhaustive-deps
+  const copy = () => { navigator.clipboard?.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1500); };
+  const indent = () => { const t = input.current; if (t) edit(t.selectionStart, t.selectionEnd, lang.indent, t.selectionStart + lang.indent.length); };
   useEffect(() => setSel(0), [items.length, start]);
 
   const edit = (from: number, to: number, ins: string, pos: number) => {
@@ -57,12 +68,13 @@ export function CodeView({ lines, activeLine, warnings, lang, onApply }: Props) 
     <div className="codeview col">
       <div className="tabstrip">
         <span className="tab">{`program.${lang.fileExtension}`}</span>
-        <span className="badge">{draft === null ? 'Click and type to edit' : 'Unapplied changes'}</span>
-        {warnings.length > 0 && <span className="badge warn" title={warnings.join('\n')}>{warnings.length} unsupported</span>}
+        <span className="badge hide-sm">{draft === null ? 'Click and type to edit' : 'Unapplied changes'}</span>
+        {warnings.length > 0 && <span className="badge warn" title={warnings.join('\n')}><Icon d={ICONS.warning} size={12} /> {warnings.length} unsupported</span>}
         <span className="spacer" />
-        <button onClick={() => navigator.clipboard?.writeText(value)}>Copy</button>
-        {draft !== null && <><button onClick={() => setDraft(null)}>Revert</button>
-          <button className="primary" disabled={!res?.prog} title="Ctrl+Enter" onClick={apply}>Apply to blocks</button></>}
+        <button className="touch-only" title="Insert indent" aria-label="Insert indent" onClick={indent}><Icon d={ICONS.tab} size={16} /></button>
+        <button className="ibtn" title="Copy code" onClick={copy}><Icon d={copied ? ICONS.check : ICONS.copy} size={16} /><span>{copied ? 'Copied' : 'Copy'}</span></button>
+        {draft !== null && <><button className="ibtn" onClick={() => setDraft(null)}><Icon d={ICONS.reset} size={16} /><span>Revert</span></button>
+          <button className="primary ibtn" disabled={!res?.prog} title="Ctrl+Enter" onClick={apply}><Icon d={ICONS.apply} size={16} /><span>Apply to blocks</span></button></>}
       </div>
       <div className="ed">
         <pre ref={back} className="ed-back" aria-hidden>{rows.map((r, i) => <div key={i} className={`ln ${r.c}`}><span className="no">{i + 1}</span><code>{hl(r.t) }{r.t === '' && ' '}</code></div>)}</pre>

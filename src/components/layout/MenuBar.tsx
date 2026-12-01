@@ -1,22 +1,48 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ICONS, Icon, type IconName } from './Icons';
 
-export interface MenuItem { label: string; onClick: () => void; kbd?: string; checked?: boolean }
+export interface MenuItem { label: string; onClick: () => void; kbd?: string; checked?: boolean; icon?: IconName }
 export interface Menu { label: string; items: MenuItem[] }
 
-export function MenuBar({ menus }: { menus: Menu[] }) {
+/** Desktop: classic dropdown menus. Compact (phones): one hamburger that opens a full-width sheet. */
+export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
-  return (
-    <nav className="menubar" onMouseLeave={() => setOpen(null)}>
+  const [pos, setPos] = useState({ left: 0, top: 0 });
+  useEffect(() => {
+    if (open === null) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [open]);
+  const show = (i: number, el: HTMLElement) => { const r = el.getBoundingClientRect(); setPos({ left: Math.max(4, Math.min(r.left, window.innerWidth - 260)), top: r.bottom + 2 }); setOpen(i); };
+  const run = (it: MenuItem) => { setOpen(null); it.onClick(); };
+  const item = (it: MenuItem) => (
+    <button key={it.label} role="menuitem" onClick={() => run(it)}>
+      <span className="mi">{it.icon ? <Icon d={ICONS[it.icon]} size={16} /> : <i className="mi-gap" />}{it.label}</span>
+      {it.checked !== undefined ? (it.checked ? <Icon d={ICONS.check} size={14} /> : null) : it.kbd && <kbd>{it.kbd}</kbd>}
+    </button>);
+
+  if (compact) return (
+    <nav className="menubar">
+      <button className="hamburger" aria-label="Menu" aria-expanded={open !== null} onClick={() => setOpen(open === null ? 0 : null)}><Icon d={ICONS.menu} size={20} /></button>
       <strong className="brand">Blockly IDE</strong>
+      {open !== null && <>
+        <div className="backdrop" onClick={() => setOpen(null)} />
+        <div className="msheet" role="menu">
+          <div className="msheet-head"><b>Menu</b><button aria-label="Close menu" onClick={() => setOpen(null)}><Icon d={ICONS.close} size={18} /></button></div>
+          {menus.map((m) => <div key={m.label} className="msheet-group"><div className="lbl">{m.label}</div>{m.items.map(item)}</div>)}
+        </div></>}
+    </nav>);
+
+  return (
+    <nav className="menubar">
+      <strong className="brand"><Icon d={ICONS.blocks} size={16} />Blockly IDE</strong>
       {menus.map((m, i) => (
         <div key={m.label} className="menu">
-          <button className={open === i ? 'on' : ''} onClick={() => setOpen(open === i ? null : i)} onMouseEnter={() => open !== null && setOpen(i)}>{m.label}</button>
-          {open === i && <div className="dropdown">{m.items.map((it) => (
-            <button key={it.label} onClick={() => { it.onClick(); setOpen(null); }}>
-              <span>{it.checked !== undefined && (it.checked ? '✓ ' : '\u2003')}{it.label}</span>{it.kbd && <kbd>{it.kbd}</kbd>}
-            </button>))}</div>}
-        </div>
-      ))}
-    </nav>
-  );
+          <button className={open === i ? 'on' : ''} aria-haspopup="menu" aria-expanded={open === i}
+            onClick={(e) => (open === i ? setOpen(null) : show(i, e.currentTarget))} onMouseEnter={(e) => open !== null && show(i, e.currentTarget)}>{m.label}</button>
+        </div>))}
+      {open !== null && <>
+        <div className="backdrop clear" onClick={() => setOpen(null)} />
+        <div className="dropdown" role="menu" style={{ left: pos.left, top: pos.top }}>{menus[open].items.map(item)}</div></>}
+    </nav>);
 }
