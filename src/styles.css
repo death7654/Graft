@@ -115,3 +115,12 @@ svg{flex:none}button{display:inline-flex;align-items:center;justify-content:cent
 .bk-bin-item{display:flex;width:100%;gap:8px;padding:6px 8px;text-align:left;justify-content:flex-start}.bk-bin-item span{flex:1;font:12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bk-bin-item small{color:var(--acc)}
 @media (max-width:720px){.bk-bin{right:8px;top:56px}}
 .bk-bin-view{position:relative;width:100%;border-radius:6px;background:var(--bg);border:1px solid var(--line);overflow:hidden;cursor:pointer}.bk-bin-view .blocklyMainBackground{stroke:none}
+.tk-s{color:#ce9178}[data-theme=light-plus] .tk-s,[data-theme=paper] .tk-s{color:#a31515}
+/* ---- editor overlay alignment: the highlight layer and the textarea must use identical metrics ---- */
+.codeview .ed-back,.codeview .ed-input,.measure{font-family:var(--mono);font-size:var(--code-fs);line-height:var(--code-lh);font-weight:400;font-style:normal;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0;font-kerning:none;letter-spacing:0;word-spacing:0;text-transform:none;text-indent:0;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.codeview .ed-back code,.codeview .ed-back .ln,.codeview .ed-back span{font:inherit;letter-spacing:inherit;font-variant-ligatures:none}
+.codeview .ed-back{padding-bottom:36px}.codeview .ed-back .ln{padding-right:48px}
+.codeview .ed-input{padding-bottom:10px;border-radius:0;-webkit-appearance:none;appearance:none}
+/* gutter must equal the textarea's left padding exactly (border-box includes the number padding) */
+.codeview .ed-back .no{flex:0 0 var(--gutter);width:var(--gutter);min-width:var(--gutter);max-width:var(--gutter)}
+.codeview .ed-back code{flex:none}

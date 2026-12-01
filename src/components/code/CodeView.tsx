@@ -4,9 +4,10 @@ import { parseCode } from '../../languages/parser';
 import type { CodeLine, LanguageConfigJSON, Stmt } from '../../types';
 import { ICONS, Icon } from '../layout/Icons';
 
-const hl = (t: string): ReactNode[] => t.split(/(\/\/.*|#.*|\b\d+\b|\b(?:let|var|int|for|if|range|in)\b)/).map((p, i) =>
-  p.startsWith('//') || p.startsWith('#') ? <span key={i} className="tk-c">{p}</span> : /^\d+$/.test(p) ? <span key={i} className="tk-n">{p}</span>
-  : /^(let|var|int|for|if|range|in)$/.test(p) ? <span key={i} className="tk-k">{p}</span> : p);
+const KW = 'let|var|int|for|if|else|while|range|in|and|or|not|len|true|false|True|False';
+const hl = (t: string): ReactNode[] => t.split(new RegExp(`(//.*|#.*|"(?:[^"\\\\]|\\\\.)*"|'[^']*'|\\b\\d+\\b|\\b(?:${KW})\\b)`)).map((p, i) =>
+  p.startsWith('//') || p.startsWith('#') ? <span key={i} className="tk-c">{p}</span> : p[0] === '"' || p[0] === "'" ? <span key={i} className="tk-s">{p}</span> : /^\d+$/.test(p) ? <span key={i} className="tk-n">{p}</span>
+  : new RegExp(`^(${KW})$`).test(p) ? <span key={i} className="tk-k">{p}</span> : p);
 
 interface Props { lines: CodeLine[]; activeLine: number; warnings: string[]; lang: LanguageConfigJSON; onApply: (p: Stmt[]) => void }
 const PAD = 10;
@@ -78,7 +79,7 @@ export function CodeView({ lines, activeLine, warnings, lang, onApply }: Props) 
       </div>
       <div className="ed">
         <pre ref={back} className="ed-back" aria-hidden>{rows.map((r, i) => <div key={i} className={`ln ${r.c}`}><span className="no">{i + 1}</span><code>{hl(r.t) }{r.t === '' && ' '}</code></div>)}</pre>
-        <textarea ref={input} className="ed-input" value={value} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Code editor"
+        <textarea ref={input} className="ed-input" value={value} spellCheck={false} wrap="off" autoCapitalize="off" autoCorrect="off" aria-label="Code editor"
           onChange={(e) => { setDraft(e.target.value); setCaret(e.target.selectionStart); setDismissed(false); setForce(false); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={keys}
           onScroll={(e) => { const t = e.currentTarget; if (back.current) { back.current.scrollTop = t.scrollTop; back.current.scrollLeft = t.scrollLeft; } setScroll({ x: t.scrollLeft, y: t.scrollTop }); }}

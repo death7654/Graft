@@ -10,16 +10,28 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'print', message0: 'print %1', args0: [{ type: 'input_value', name: 'VALUE' }], style: 'io_blocks', tooltip: 'Show a value in the console.', ...stmt },
   { type: 'flow_repeat', message0: 'repeat %1 times %2', args0: [{ type: 'input_value', name: 'TIMES' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Run the blocks inside again and again.', ...stmt },
   { type: 'flow_if', message0: 'if %1 then %2', args0: [{ type: 'input_value', name: 'COND' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Run the blocks inside only when the condition is true.', ...stmt },
+  { type: 'change_var', message0: 'change %1 by %2', args0: [{ type: 'field_input', name: 'NAME', text: 'x' }, { type: 'input_value', name: 'VALUE' }], style: 'var_blocks', tooltip: 'Add a value to a variable (use a negative number to subtract).', ...stmt },
+  { type: 'flow_while', message0: 'while %1 %2', args0: [{ type: 'input_value', name: 'COND' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Keep running the blocks inside while the condition is true.', ...stmt },
+  { type: 'flow_ifelse', message0: 'if %1 then %2 else %3', args0: [{ type: 'input_value', name: 'COND' }, { type: 'input_statement', name: 'DO' }, { type: 'input_statement', name: 'ELSE' }], style: 'flow_blocks', tooltip: 'Run the first blocks if the condition is true, otherwise run the else blocks.', ...stmt },
+  { type: 'flow_for', message0: 'for %1 from %2 to %3 %4', args0: [{ type: 'field_input', name: 'NAME', text: 'i' }, { type: 'input_value', name: 'FROM' }, { type: 'input_value', name: 'TO' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Count a variable up from the first number to just below the second.', ...stmt },
+  { type: 'str', message0: '“%1”', args0: [{ type: 'field_input', name: 'TEXT', text: 'hello' }], output: 'String', style: 'math_blocks', tooltip: 'A piece of text.' },
+  { type: 'not', message0: 'not %1', args0: [{ type: 'input_value', name: 'A' }], output: null, style: 'math_blocks', tooltip: 'Flips true to false and false to true.' },
+  { type: 'len', message0: 'length of %1', args0: [{ type: 'input_value', name: 'A' }], output: 'Number', style: 'math_blocks', tooltip: 'How many items are in a list, or letters in a text.' },
+  { type: 'idx', message0: 'item %2 of %1', inputsInline: true, args0: [{ type: 'input_value', name: 'A' }, { type: 'input_value', name: 'B' }], output: null, style: 'math_blocks', tooltip: 'The item at a position in a list. The first item is 0.' },
   { type: 'num', message0: '%1', args0: [{ type: 'field_number', name: 'V', value: 0 }], output: 'Number', style: 'math_blocks', tooltip: 'A number.' },
   { type: 'var_get', message0: '%1', args0: [{ type: 'field_input', name: 'N', text: 'x' }], output: null, style: 'var_blocks', tooltip: 'The value of a variable.' },
   { type: 'binop', message0: '%1 %2 %3', inputsInline: true, output: null, style: 'math_blocks', tooltip: 'Do maths or compare two values.',
-    args0: [{ type: 'input_value', name: 'A' }, { type: 'field_dropdown', name: 'OP', options: ['+', '-', '*', '/', '%', '<', '>', '=='].map((o) => [o, o]) }, { type: 'input_value', name: 'B' }] },
+    args0: [{ type: 'input_value', name: 'A' }, { type: 'field_dropdown', name: 'OP', options: ['+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!=', 'and', 'or'].map((o) => [o, o]) }, { type: 'input_value', name: 'B' }] },
 ]);
 
 const ex = (b: Blockly.Block | null): Expr => {
   if (!b) return { k: 'num', v: 0 };
   if (b.type === 'num') return { k: 'num', v: Number(b.getFieldValue('V')) };
   if (b.type === 'var_get') return { k: 'var', n: String(b.getFieldValue('N')) };
+  if (b.type === 'str') return { k: 'str', v: String(b.getFieldValue('TEXT')) };
+  if (b.type === 'not') return { k: 'not', a: ex(b.getInputTargetBlock('A')) };
+  if (b.type === 'len') return { k: 'len', a: ex(b.getInputTargetBlock('A')) };
+  if (b.type === 'idx') return { k: 'idx', a: ex(b.getInputTargetBlock('A')), b: ex(b.getInputTargetBlock('B')) };
   return { k: 'bin', op: String(b.getFieldValue('OP')), a: ex(b.getInputTargetBlock('A')), b: ex(b.getInputTargetBlock('B')) };
 };
 const stmts = (first: Blockly.Block | null): Stmt[] => {
@@ -34,6 +46,10 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
       case 'print': out.push({ id, kind: 'print', value: v() }); break;
       case 'flow_repeat': out.push({ id, kind: 'repeat', times: ex(c.getInputTargetBlock('TIMES')), body: body() }); break;
       case 'flow_if': out.push({ id, kind: 'if', cond: ex(c.getInputTargetBlock('COND')), body: body() }); break;
+      case 'flow_ifelse': out.push({ id, kind: 'if', cond: ex(c.getInputTargetBlock('COND')), body: body(), orelse: stmts(c.getInputTargetBlock('ELSE')) }); break;
+      case 'flow_while': out.push({ id, kind: 'while', cond: ex(c.getInputTargetBlock('COND')), body: body() }); break;
+      case 'flow_for': out.push({ id, kind: 'for', name: String(c.getFieldValue('NAME')), from: ex(c.getInputTargetBlock('FROM')), to: ex(c.getInputTargetBlock('TO')), body: body() }); break;
+      case 'change_var': out.push({ id, kind: 'change', name, value: v() }); break;
     }
   }
   return out;
@@ -41,14 +57,30 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
 const toProgram = (w: Blockly.Workspace): Stmt[] => w.getTopBlocks(true).flatMap((b) => stmts(b));
 
 type B = { block: Record<string, unknown> };
-const eS = (e: Expr): B => e.k === 'num' ? { block: { type: 'num', fields: { V: e.v } } } : e.k === 'var' ? { block: { type: 'var_get', fields: { N: e.n } } }
-  : { block: { type: 'binop', fields: { OP: e.op }, inputs: { A: eS(e.a), B: eS(e.b) } } };
+const eS = (e: Expr): B => {
+  switch (e.k) {
+    case 'num': return { block: { type: 'num', fields: { V: e.v } } };
+    case 'str': return { block: { type: 'str', fields: { TEXT: e.v } } };
+    case 'var': return { block: { type: 'var_get', fields: { N: e.n } } };
+    case 'not': return { block: { type: 'not', inputs: { A: eS(e.a) } } };
+    case 'len': return { block: { type: 'len', inputs: { A: eS(e.a) } } };
+    case 'idx': return { block: { type: 'idx', inputs: { A: eS(e.a), B: eS(e.b) } } };
+    case 'bin': return { block: { type: 'binop', fields: { OP: e.op }, inputs: { A: eS(e.a), B: eS(e.b) } } };
+  }
+};
+const TYPES = { set: 'set_var', change: 'change_var', push: 'push', print: 'print', repeat: 'flow_repeat', for: 'flow_for', while: 'flow_while', if: 'flow_if' } as const;
 /** Program -> Blockly serialization, used when code edits are applied back to blocks. */
 const chainS = (ss: Stmt[]): B | undefined => ss.reduceRight<B | undefined>((next, s) => {
-  const b: Record<string, unknown> = { type: s.kind === 'set' ? 'set_var' : s.kind === 'repeat' ? 'flow_repeat' : s.kind === 'if' ? 'flow_if' : s.kind };
-  if (s.kind === 'set' || s.kind === 'push') { b.fields = { NAME: s.name }; b.inputs = { VALUE: eS(s.value) }; }
-  else if (s.kind === 'print') b.inputs = { VALUE: eS(s.value) };
-  else { const body = chainS(s.body); b.inputs = { ...(s.kind === 'repeat' ? { TIMES: eS(s.times) } : { COND: eS(s.cond) }), ...(body ? { DO: body } : {}) }; }
+  const b: Record<string, unknown> = { type: TYPES[s.kind] };
+  const body = (name: string, list: Stmt[]) => { const c = chainS(list); return c ? { [name]: c } : {}; };
+  switch (s.kind) {
+    case 'set': case 'push': case 'change': b.fields = { NAME: s.name }; b.inputs = { VALUE: eS(s.value) }; break;
+    case 'print': b.inputs = { VALUE: eS(s.value) }; break;
+    case 'repeat': b.inputs = { TIMES: eS(s.times), ...body('DO', s.body) }; break;
+    case 'while': b.inputs = { COND: eS(s.cond), ...body('DO', s.body) }; break;
+    case 'for': b.fields = { NAME: s.name }; b.inputs = { FROM: eS(s.from), TO: eS(s.to), ...body('DO', s.body) }; break;
+    case 'if': b.type = s.orelse?.length ? 'flow_ifelse' : 'flow_if'; b.inputs = { COND: eS(s.cond), ...body('DO', s.body), ...(s.orelse?.length ? body('ELSE', s.orelse) : {}) }; break;
+  }
   if (next) b.next = next;
   return { block: b };
 }, undefined);
@@ -60,6 +92,13 @@ const PRESETS: Record<string, Record<string, unknown>> = {
   flow_repeat: { inputs: { TIMES: sh('num', { V: 3 }) } },
   flow_if: { inputs: { COND: sh('binop', { OP: '<' }, { A: sh('var_get', { N: 'x' }), B: sh('num', { V: 10 }) }) } },
   binop: { inputs: { A: sh('num', { V: 1 }), B: sh('num', { V: 1 }) } },
+  flow_ifelse: { inputs: { COND: sh('binop', { OP: '<' }, { A: sh('var_get', { N: 'x' }), B: sh('num', { V: 10 }) }) } },
+  flow_while: { inputs: { COND: sh('binop', { OP: '<' }, { A: sh('var_get', { N: 'x' }), B: sh('num', { V: 10 }) }) } },
+  flow_for: { inputs: { FROM: sh('num', { V: 0 }), TO: sh('num', { V: 5 }) } },
+  change_var: { inputs: { VALUE: sh('num', { V: 1 }) } },
+  not: { inputs: { A: sh('binop', { OP: '<' }, { A: sh('var_get', { N: 'x' }), B: sh('num', { V: 10 }) }) } },
+  len: { inputs: { A: sh('var_get', { N: 'nums' }) } },
+  idx: { inputs: { A: sh('var_get', { N: 'nums' }), B: sh('num', { V: 0 }) } },
 };
 const blockItem = (type: string) => ({ kind: 'block', type, ...(PRESETS[type] ?? {}) });
 const CAT: Record<string, string> = { flow: '#FFAB19', vars: '#FF8C1A', math: '#59C059', io: '#9966FF' };
@@ -68,7 +107,7 @@ const CAT_ICON: Record<string, IconName> = { flow: 'flow', vars: 'vars', math: '
 /** Names currently used in the workspace, so variables can be dragged out of the toolbox instead of retyped. */
 const usedNames = (w: Blockly.Workspace) => {
   const s = new Set<string>();
-  for (const b of w.getAllBlocks(false)) { if (b.type === 'set_var') s.add(String(b.getFieldValue('NAME'))); if (b.type === 'var_get') s.add(String(b.getFieldValue('N'))); }
+  for (const b of w.getAllBlocks(false)) { if (['set_var', 'change_var', 'flow_for', 'push'].includes(b.type)) s.add(String(b.getFieldValue('NAME'))); if (b.type === 'var_get') s.add(String(b.getFieldValue('N'))); }
   return [...s].filter(Boolean).sort();
 };
 const varBlocks = (w: Blockly.Workspace, types: string[]) => {

@@ -1,7 +1,8 @@
 import type { LanguageConfigJSON, StmtKind, Template } from '../types';
 export interface Suggestion { label: string; detail: string; insert: string; cursor: number }
-const DEF: Record<string, string> = { name: 'item', value: '0', times: '3', cond: 'x > 0' };
-const WHAT: Record<StmtKind, string> = { set: 'set a variable', print: 'show output', push: 'add to a list', repeat: 'repeat loop', if: 'if condition' };
+const DEF: Record<string, string> = { name: 'item', value: '0', times: '3', cond: 'x > 0', from: '0', to: '10' };
+const WHAT: Record<StmtKind, string> = { set: 'set a variable', change: 'change a variable', print: 'show output', push: 'add to a list', repeat: 'repeat loop', for: 'count with a variable', while: 'loop while true', if: 'if condition' };
+const BLOCKS: StmtKind[] = ['repeat', 'for', 'while', 'if'];
 
 /** Suggestions come from the active language's templates, so hot-swapping a language changes them too. */
 export function suggest(text: string, caret: number, l: LanguageConfigJSON, force = false): { items: Suggestion[]; start: number } {
@@ -18,7 +19,7 @@ export function suggest(text: string, caret: number, l: LanguageConfigJSON, forc
     for (const [kind, t] of entries) {
       const kw = t.open.match(/^[A-Za-z_.]+/)?.[0] ?? '';
       if (![kw, kind].some((k) => k.toLowerCase().startsWith(p))) continue;
-      const head = fill(t.open); const block = kind === 'repeat' || kind === 'if';
+      const head = fill(t.open); const block = BLOCKS.includes(kind);
       const body = block ? `\n${indent}${l.indent}` : ''; const tail = block && t.close ? `\n${indent}${t.close}` : '';
       out.push({ label: kw || kind, detail: WHAT[kind], insert: head + body + tail, cursor: (head + body).length }); seen.add(kw || kind);
     }
