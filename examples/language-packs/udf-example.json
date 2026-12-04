@@ -1,0 +1,14 @@
+{
+  "format": "graft-udf-pack",
+  "version": 1,
+  "udfs": [
+    {
+      "id": "example-fact",
+      "name": "fact",
+      "params": ["n"],
+      "body": "if(n <= 1, 1, n * fact(n - 1))",
+      "returns": "number",
+      "meta": { "description": "Factorial", "createdAt": "2026-12-04T00:00:00.000Z", "updatedAt": "2026-12-04T00:00:00.000Z" }
+    }
+  ]
+}
