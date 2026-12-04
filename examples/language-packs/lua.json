@@ -1,0 +1,211 @@
+{
+  "id": "lua",
+  "name": "Lua",
+  "version": "1.0",
+  "fileExtension": "lua",
+  "author": "Graft examples",
+  "description": "Lua 5.4. Shows a language with end-terminated blocks, lists that start at 1 and its own custom blocks. No continue block (Lua has none); / is floor division, so results differ from the simulator for negative numbers.",
+  "syntaxHighlightMode": "plain",
+  "highlight": {
+    "keywords": [
+      "and",
+      "break",
+      "do",
+      "else",
+      "elseif",
+      "end",
+      "false",
+      "for",
+      "function",
+      "if",
+      "in",
+      "local",
+      "nil",
+      "not",
+      "or",
+      "repeat",
+      "return",
+      "then",
+      "true",
+      "until",
+      "while",
+      "print",
+      "io",
+      "math",
+      "os"
+    ],
+    "lineComment": "--",
+    "strings": [
+      "\"",
+      "'"
+    ]
+  },
+  "indent": "  ",
+  "binary": "{a} {op} {b}",
+  "ops": {
+    "and": "and",
+    "or": "or",
+    "!=": "~="
+  },
+  "opTemplates": {
+    "/": "({a} // {b})"
+  },
+  "not": "not {a}",
+  "len": "#{a}",
+  "typing": {
+    "hoist": {
+      "list": "{name} = {}"
+    }
+  },
+  "categories": [
+    {
+      "id": "flow",
+      "name": "Flow",
+      "colour": 45,
+      "blocks": [
+        "flow_repeat",
+        "flow_for",
+        "flow_while",
+        "flow_if",
+        "flow_ifelse",
+        "flow_break",
+        "lua_do"
+      ]
+    },
+    {
+      "id": "vars",
+      "name": "Variables",
+      "colour": 330,
+      "blocks": [
+        "set_var",
+        "change_var",
+        "var_get",
+        "push"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math",
+      "colour": 120,
+      "blocks": [
+        "num",
+        "str",
+        "binop",
+        "not",
+        "len",
+        "idx",
+        "lua_floor",
+        "lua_time"
+      ]
+    },
+    {
+      "id": "io",
+      "name": "I/O",
+      "colour": 200,
+      "blocks": [
+        "print",
+        "lua_write"
+      ]
+    }
+  ],
+  "templates": {
+    "set": {
+      "open": "{name} = {value}"
+    },
+    "change": {
+      "open": "{name} = {name} + {value}"
+    },
+    "print": {
+      "open": "print({value})"
+    },
+    "push": {
+      "open": "{name}[#{name} + 1] = {value}"
+    },
+    "repeat": {
+      "open": "for {iter} = 1, {times} do",
+      "close": "end"
+    },
+    "for": {
+      "open": "for {name} = {from}, {to} - 1 do",
+      "close": "end"
+    },
+    "while": {
+      "open": "while {cond} do",
+      "close": "end"
+    },
+    "if": {
+      "open": "if {cond} then",
+      "close": "end",
+      "else": "else",
+      "elseif": "elseif {cond} then"
+    },
+    "break": {
+      "open": "break"
+    }
+  },
+  "customBlocks": [
+    {
+      "id": "lua_do",
+      "category": "flow",
+      "shape": "container",
+      "message": "do block {body}",
+      "tooltip": "A do ... end scope.",
+      "args": [
+        {
+          "name": "body",
+          "kind": "body"
+        }
+      ],
+      "code": {
+        "open": "do",
+        "close": "end"
+      }
+    },
+    {
+      "id": "lua_write",
+      "category": "io",
+      "shape": "statement",
+      "message": "write {value} (no new line)",
+      "args": [
+        {
+          "name": "value",
+          "kind": "input",
+          "default": "hi"
+        }
+      ],
+      "code": {
+        "open": "io.write({value})"
+      },
+      "sim": "print"
+    },
+    {
+      "id": "lua_floor",
+      "category": "math",
+      "shape": "value",
+      "message": "round down {x}",
+      "args": [
+        {
+          "name": "x",
+          "kind": "input"
+        }
+      ],
+      "code": {
+        "open": "math.floor({x})"
+      },
+      "valueType": "int"
+    },
+    {
+      "id": "lua_time",
+      "category": "math",
+      "shape": "value",
+      "message": "seconds since 1970",
+      "args": [],
+      "code": {
+        "open": "os.time()"
+      },
+      "valueType": "int"
+    }
+  ],
+  "indexBase": 1,
+  "idx": "{a}[{b}]"
+}

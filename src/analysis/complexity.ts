@@ -1,4 +1,5 @@
 import type { Expr, Stmt } from '../types';
+import { subBlocks } from '../types/ast';
 import { exprText } from './explain';
 export const isConst = (e: Expr): boolean => e.k === 'num' || e.k === 'str' || (e.k === 'bin' && isConst(e.a) && isConst(e.b)) || (e.k === 'not' && isConst(e.a));
 export interface Complexity { degree: number; time: string; space: string; loops: { id: string; text: string; grows: boolean }[] }
@@ -13,8 +14,7 @@ export function analyzeComplexity(prog: Stmt[]): Complexity {
       if (s.kind === 'repeat') loop(`repeat ${exprText(s.times)} times`, !isConst(s.times), s.body);
       else if (s.kind === 'for') loop(`for ${s.name} from ${exprText(s.from)} to ${exprText(s.to)}`, !(isConst(s.from) && isConst(s.to)), s.body);
       else if (s.kind === 'while') loop(`while ${exprText(s.cond)}`, !isConst(s.cond), s.body);
-      else if (s.kind === 'if') { walk(s.body, d); if (s.orelse) walk(s.orelse, d); }
-      else if (s.kind === 'push' && d > 0) spaceGrows = true;
+      else { subBlocks(s).forEach((b) => walk(b, d)); if (s.kind === 'push' && d > 0) spaceGrows = true; }
     }
   };
   walk(prog, 0);

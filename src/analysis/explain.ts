@@ -1,4 +1,6 @@
 import type { Expr, Stmt } from '../types';
+import { customText } from '../languages/customInfo';
+import { subBlocks } from '../types/ast';
 export const exprText = (e: Expr, top = true): string => {
   switch (e.k) {
     case 'num': return String(e.v);
@@ -8,13 +10,14 @@ export const exprText = (e: Expr, top = true): string => {
     case 'len': return `length of ${exprText(e.a, false)}`;
     case 'idx': return `item ${exprText(e.b, false)} of ${exprText(e.a, false)}`;
     case 'bin': { const s = `${exprText(e.a, false)} ${e.op} ${exprText(e.b, false)}`; return top ? s : `(${s})`; }
+    case 'custom': return customText(e.block, e.fields, e.inputs, (x) => exprText(x, false));
   }
 };
 export interface Line { id: string; depth: number; text: string }
 export interface Concept { name: string; desc: string }
 
-const usesOp = (e: Expr): boolean => e.k === 'bin' || e.k === 'not' || e.k === 'len' || e.k === 'idx';
-const hasStr = (e: Expr): boolean => e.k === 'str' || (e.k === 'bin' && (hasStr(e.a) || hasStr(e.b))) || ((e.k === 'not' || e.k === 'len') && hasStr(e.a)) || (e.k === 'idx' && (hasStr(e.a) || hasStr(e.b)));
+const usesOp = (e: Expr): boolean => e.k === 'bin' || e.k === 'not' || e.k === 'len' || e.k === 'idx' || e.k === 'custom';
+const hasStr = (e: Expr): boolean => e.k === 'str' || (e.k === 'custom' && Object.values(e.inputs).some(hasStr)) || (e.k === 'bin' && (hasStr(e.a) || hasStr(e.b))) || ((e.k === 'not' || e.k === 'len') && hasStr(e.a)) || (e.k === 'idx' && (hasStr(e.a) || hasStr(e.b)));
 
 /** Plain-English walkthrough of the program, one line per block. */
 export function explain(prog: Stmt[]): { items: Line[]; concepts: Concept[] } {
@@ -32,9 +35,12 @@ export function explain(prog: Stmt[]): { items: Line[]; concepts: Concept[] } {
         case 'for': has.add('loop'); has.add('var'); look(s.from, s.to); add(`Count "${s.name}" from ${exprText(s.from)} up to (but not including) ${exprText(s.to)}, running the steps inside each time.`); break;
         case 'while': has.add('loop'); has.add('cond'); look(s.cond); add(`Keep running the steps inside for as long as ${exprText(s.cond)} is true.`); break;
         case 'if': has.add('cond'); look(s.cond); add(`Only if ${exprText(s.cond)} is true, run the steps inside.`); break;
+        case 'break': has.add('loop'); add('Leave the loop right away.'); break;
+        case 'continue': has.add('loop'); add('Skip the rest of this round and start the next one.'); break;
+        case 'custom': look(...Object.values(s.inputs)); add(`Language block: ${customText(s.block, s.fields, s.inputs, (x) => exprText(x, false))}.`); break;
       }
-      if ('body' in s) walk(s.body, depth + 1);
-      if (s.kind === 'if' && s.orelse?.length) { add('Otherwise, run these steps instead:'); walk(s.orelse, depth + 1); }
+      if (s.kind === 'if') { walk(s.body, depth + 1); if (s.orelse?.length) { add('Otherwise, run these steps instead:'); walk(s.orelse, depth + 1); } }
+      else subBlocks(s).forEach((b) => walk(b, depth + 1));
     }
   };
   walk(prog, 0);

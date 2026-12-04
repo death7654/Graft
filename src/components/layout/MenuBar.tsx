@@ -24,7 +24,7 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
   if (compact) return (
     <nav className="menubar">
       <button className="hamburger" aria-label="Menu" aria-expanded={open !== null} onClick={() => setOpen(open === null ? 0 : null)}><Icon d={ICONS.menu} size={20} /></button>
-      <strong className="brand">Blockly IDE</strong>
+      <strong className="brand">Graft</strong>
       {open !== null && <>
         <div className="backdrop" onClick={() => setOpen(null)} />
         <div className="msheet" role="menu">
@@ -35,7 +35,7 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
 
   return (
     <nav className="menubar">
-      <strong className="brand"><Icon d={ICONS.blocks} size={16} />Blockly IDE</strong>
+      <strong className="brand"><Icon d={ICONS.blocks} size={16} />Graft</strong>
       {menus.map((m, i) => (
         <div key={m.label} className="menu">
           <button className={open === i ? 'on' : ''} aria-haspopup="menu" aria-expanded={open === i}

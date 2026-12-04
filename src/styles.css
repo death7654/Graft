@@ -124,3 +124,17 @@ svg{flex:none}button{display:inline-flex;align-items:center;justify-content:cent
 /* gutter must equal the textarea's left padding exactly (border-box includes the number padding) */
 .codeview .ed-back .no{flex:0 0 var(--gutter);width:var(--gutter);min-width:var(--gutter);max-width:var(--gutter)}
 .codeview .ed-back code{flex:none}
+
+/* ---- language packs, code highlighting, notices ---- */
+.tk-p{color:#9cdcfe}.tk-f{color:#dcdcaa}[data-theme=light-plus] .tk-p,[data-theme=paper] .tk-p{color:#0451a5}[data-theme=light-plus] .tk-f,[data-theme=paper] .tk-f{color:#795e26}
+.ln.scaffold{opacity:.55}
+.tag{margin-left:6px;padding:0 6px;border-radius:8px;background:var(--hover);color:var(--mute);font-size:11px;font-style:normal}
+.packinfo{margin:8px 0;padding:8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);color:var(--fg)}.packinfo p{margin:4px 0;color:var(--mute);font-size:12px;word-break:break-word}.packinfo small{color:var(--mute)}
+.hint{margin:8px;color:var(--mute);font-size:12px}.err.small{font-size:12px;margin:4px 8px}
+.errlist,.warnlist{margin:8px 0 0;padding-left:18px;max-height:34vh;overflow:auto;font-size:12px}.errlist{color:#f85149}.warnlist{color:#d9a020}.sheet.small{width:min(520px,92vw)}
+.toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);z-index:120;max-width:90vw;padding:8px 14px;border-radius:6px;background:var(--btn);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:13px}
+@media (max-width:720px){.toast{bottom:76px}}
+/* the toolbox sits on its own opaque background so blocks never show through it */
+.blocklyToolboxDiv{border-right:1px solid var(--line);min-width:112px}
+.blocklyToolboxCategory{padding:2px 4px}.blocklyToolboxCategoryLabel{white-space:nowrap}
+@media (max-width:720px){.blocklyToolboxDiv{min-width:0}.blocklyToolboxCategoryLabel{font-size:12px}.blocklyToolboxCategory{padding:2px 0}}

@@ -4,10 +4,8 @@ import { parseCode } from '../../languages/parser';
 import type { CodeLine, LanguageConfigJSON, Stmt } from '../../types';
 import { ICONS, Icon } from '../layout/Icons';
 
-const KW = 'let|var|int|for|if|else|while|range|in|and|or|not|len|true|false|True|False';
-const hl = (t: string): ReactNode[] => t.split(new RegExp(`(//.*|#.*|"(?:[^"\\\\]|\\\\.)*"|'[^']*'|\\b\\d+\\b|\\b(?:${KW})\\b)`)).map((p, i) =>
-  p.startsWith('//') || p.startsWith('#') ? <span key={i} className="tk-c">{p}</span> : p[0] === '"' || p[0] === "'" ? <span key={i} className="tk-s">{p}</span> : /^\d+$/.test(p) ? <span key={i} className="tk-n">{p}</span>
-  : new RegExp(`^(${KW})$`).test(p) ? <span key={i} className="tk-k">{p}</span> : p);
+import { tokenize } from '../../languages/highlight';
+const hl = (t: string, l: LanguageConfigJSON): ReactNode[] => tokenize(t, l).map((k, i) => (k.cls ? <span key={i} className={k.cls}>{k.text}</span> : k.text));
 
 interface Props { lines: CodeLine[]; activeLine: number; warnings: string[]; lang: LanguageConfigJSON; onApply: (p: Stmt[]) => void }
 const PAD = 10;
@@ -23,7 +21,7 @@ export function CodeView({ lines, activeLine, warnings, lang, onApply }: Props) 
   const res = useMemo(() => (draft === null ? null : parseCode(draft, lang)), [draft, lang]);
   const { items, start } = useMemo(() => suggest(value, caret, lang, force), [value, caret, lang, force]);
   const open = items.length > 0 && !dismissed; const cur = Math.min(sel, Math.max(items.length - 1, 0));
-  const rows = draft === null ? lines.map((l, i) => ({ t: l.text, c: i === activeLine ? 'active' : l.text.includes('// unsupported') ? 'unsup' : '' })) : draft.split('\n').map((t) => ({ t, c: '' }));
+  const rows = draft === null ? lines.map((l, i) => ({ t: l.text, c: i === activeLine ? 'active' : /unsupported: /.test(l.text) ? 'unsup' : l.scaffold ? 'scaffold' : '' })) : draft.split('\n').map((t) => ({ t, c: '' }));
 
   useEffect(() => setDraft(null), [lang.id]);
   useEffect(() => {
@@ -78,7 +76,7 @@ export function CodeView({ lines, activeLine, warnings, lang, onApply }: Props) 
           <button className="primary ibtn" disabled={!res?.prog} title="Ctrl+Enter" onClick={apply}><Icon d={ICONS.apply} size={16} /><span>Apply to blocks</span></button></>}
       </div>
       <div className="ed">
-        <pre ref={back} className="ed-back" aria-hidden>{rows.map((r, i) => <div key={i} className={`ln ${r.c}`}><span className="no">{i + 1}</span><code>{hl(r.t) }{r.t === '' && ' '}</code></div>)}</pre>
+        <pre ref={back} className="ed-back" aria-hidden>{rows.map((r, i) => <div key={i} className={`ln ${r.c}`}><span className="no">{i + 1}</span><code>{hl(r.t, lang)}{r.t === '' && ' '}</code></div>)}</pre>
         <textarea ref={input} className="ed-input" value={value} spellCheck={false} wrap="off" autoCapitalize="off" autoCorrect="off" aria-label="Code editor"
           onChange={(e) => { setDraft(e.target.value); setCaret(e.target.selectionStart); setDismissed(false); setForce(false); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={keys}

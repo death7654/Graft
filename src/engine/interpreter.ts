@@ -3,9 +3,15 @@ type Scalar = number | string;
 type Val = Scalar | { ref: string };
 const truthy = (v: Scalar) => (typeof v === 'string' ? v.length > 0 : v !== 0);
 const num = (v: Scalar) => (typeof v === 'number' ? v : Number(v) || 0);
+class Signal { constructor(readonly kind: 'break' | 'continue') {} }
+class StepLimit extends Error {}
+
+/** What a pack's custom blocks mean to the simulator. Packs only describe their blocks, so these are looked up by the block's key. */
+export interface CustomSim { label: string; sim?: 'none' | 'print'; defines?: { arg: string; type: 'int' | 'str' | 'list' }[]; valueType?: 'int' | 'str' | 'list'; printArg?: string }
+export type CustomLookup = (block: string) => CustomSim | undefined;
 
 /** Deterministic interpreter: records one ExecutionStep (with a memory snapshot) per executed block. */
-export function runProgram(prog: Stmt[], limit = 400): ExecutionStep[] {
+export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined): ExecutionStep[] {
   const vars = new Map<string, Val>(); const heap = new Map<string, Scalar[]>();
   const out: string[] = []; const steps: ExecutionStep[] = []; const stack = ['main()']; let addr = 0x1000;
   const list = (e: Expr) => { if (e.k !== 'var') return null; const v = vars.get(e.n); return typeof v === 'object' ? heap.get(v.ref) ?? null : null; };
@@ -16,6 +22,7 @@ export function runProgram(prog: Stmt[], limit = 400): ExecutionStep[] {
       case 'not': return +!truthy(ev(e.a));
       case 'len': { const l = list(e.a); if (l) return l.length; const v = ev(e.a); return typeof v === 'string' ? v.length : 0; }
       case 'idx': { const i = Math.trunc(num(ev(e.b))); const l = list(e.a); if (l) return l[i] ?? 0; const v = ev(e.a); return typeof v === 'string' ? v[i] ?? '' : 0; }
+      case 'custom': { Object.values(e.inputs).forEach(ev); return custom(e.block)?.valueType === 'str' ? '' : 0; }
       case 'bin': {
         const a = ev(e.a), b = ev(e.b);
         switch (e.op) {
@@ -37,8 +44,15 @@ export function runProgram(prog: Stmt[], limit = 400): ExecutionStep[] {
     return { variables, heap: h, slotsUsed: variables.length + h.reduce((n, o) => n + o.items.length, 0) };
   };
   const emit = (s: Stmt, label: string, changed: string[] = []) => {
-    if (steps.length >= limit) throw new Error('step limit');
+    if (steps.length >= limit) throw new StepLimit('step limit');
     steps.push({ index: steps.length, blockId: s.id, label, stack: [...stack], memory: snap(changed), output: [...out] });
+  };
+  /** Runs a loop body; `break` leaves the loop, `continue` skips to the next round. Returns true when the loop should stop. */
+  const body = (ss: Stmt[], frame: string): boolean => {
+    stack.push(frame);
+    try { exec(ss); return false; }
+    catch (e) { if (e instanceof Signal) return e.kind === 'break'; throw e; }
+    finally { stack.pop(); }
   };
   const exec = (ss: Stmt[]) => {
     for (const s of ss) {
@@ -54,33 +68,44 @@ export function runProgram(prog: Stmt[], limit = 400): ExecutionStep[] {
           if (typeof v !== 'object') { v = { ref: `0x${(addr += 16).toString(16)}` }; heap.set(v.ref, []); vars.set(s.name, v); }
           const x = ev(s.value); heap.get(v.ref)!.push(x); emit(s, `${s.name}.push(${show(x)})`, [s.name]); break;
         }
+        case 'break': emit(s, 'break'); throw new Signal('break');
+        case 'continue': emit(s, 'continue'); throw new Signal('continue');
         case 'repeat': {
           const n = Math.trunc(num(ev(s.times))); emit(s, `repeat ×${n}`);
-          for (let i = 1; i <= n; i++) { stack.push(`repeat ${i}/${n}`); exec(s.body); stack.pop(); }
+          for (let i = 1; i <= n; i++) if (body(s.body, `repeat ${i}/${n}`)) break;
           break;
         }
         case 'for': {
-          const a = Math.trunc(num(ev(s.from))), b = Math.trunc(num(ev(s.to)));
-          for (let i = a; i < b; i++) { vars.set(s.name, i); emit(s, `for ${s.name} = ${i}  (${a} to ${b - 1})`, [s.name]); stack.push(`for ${s.name}=${i}`); exec(s.body); stack.pop(); }
-          if (a >= b) emit(s, `for ${s.name}: nothing to loop over`);
+          const a = Math.trunc(num(ev(s.from))), b = Math.trunc(num(ev(s.to))); let ran = false;
+          for (let i = a; i < b; i++) { ran = true; vars.set(s.name, i); emit(s, `for ${s.name} = ${i}  (${a} to ${b - 1})`, [s.name]); if (body(s.body, `for ${s.name}=${i}`)) break; }
+          if (!ran) emit(s, `for ${s.name}: nothing to loop over`);
           break;
         }
         case 'while': {
           let n = 0;
           for (;;) {
             const c = truthy(ev(s.cond)); emit(s, `while → ${c}`); if (!c) break; // every check is a step, so runaway loops hit the step limit
-            stack.push(`while #${++n}`); exec(s.body); stack.pop();
+            if (body(s.body, `while #${++n}`)) break;
           }
           break;
         }
         case 'if': {
           const c = truthy(ev(s.cond)); emit(s, `if → ${c}`);
-          if (c) { stack.push('if'); exec(s.body); stack.pop(); } else if (s.orelse?.length) { stack.push('else'); exec(s.orelse); stack.pop(); }
+          if (c) { stack.push('if'); try { exec(s.body); } finally { stack.pop(); } }
+          else if (s.orelse?.length) { stack.push('else'); try { exec(s.orelse); } finally { stack.pop(); } }
+          break;
+        }
+        case 'custom': {
+          const m = custom(s.block); const label = m?.label ?? s.block; const vals = Object.values(s.inputs).map(ev); const changed: string[] = [];
+          for (const d of m?.defines ?? []) { const n = s.fields[d.arg]; if (n) { vars.set(n, d.type === 'str' ? '' : 0); changed.push(n); } }
+          if (m?.sim === 'print') { const text = m.printArg && m.printArg in s.fields ? s.fields[m.printArg] : String(vals[0] ?? ''); out.push(text); emit(s, `${label}: print "${text}"`); }
+          else emit(s, `${label} (not simulated${changed.length ? `; ${changed.join(', ')} assumed 0` : ''})`, changed);
+          for (const b of Object.values(s.bodies)) { stack.push(label); try { exec(b); } finally { stack.pop(); } }
           break;
         }
       }
     }
   };
-  try { exec(prog); } catch { /* step limit reached: keep the trace so far */ }
+  try { exec(prog); } catch (e) { if (!(e instanceof StepLimit) && !(e instanceof Signal)) throw e; /* step limit reached: keep the trace so far */ }
   return steps;
 }

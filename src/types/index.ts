@@ -1,6 +1,10 @@
+/* ---------- language-neutral program ---------- */
 export type Expr =
   | { k: 'num'; v: number } | { k: 'str'; v: string } | { k: 'var'; n: string }
-  | { k: 'bin'; op: string; a: Expr; b: Expr } | { k: 'not'; a: Expr } | { k: 'len'; a: Expr } | { k: 'idx'; a: Expr; b: Expr };
+  | { k: 'bin'; op: string; a: Expr; b: Expr } | { k: 'not'; a: Expr } | { k: 'len'; a: Expr } | { k: 'idx'; a: Expr; b: Expr }
+  /** A value block defined by a language pack. `block` is "<packId>.<blockId>". */
+  | { k: 'custom'; block: string; fields: Record<string, string>; inputs: Record<string, Expr> };
+
 export type Stmt =
   | { id: string; kind: 'set'; name: string; value: Expr }
   | { id: string; kind: 'print'; value: Expr }
@@ -9,20 +13,82 @@ export type Stmt =
   | { id: string; kind: 'if'; cond: Expr; body: Stmt[]; orelse?: Stmt[] }
   | { id: string; kind: 'while'; cond: Expr; body: Stmt[] }
   | { id: string; kind: 'for'; name: string; from: Expr; to: Expr; body: Stmt[] }
-  | { id: string; kind: 'change'; name: string; value: Expr };
+  | { id: string; kind: 'change'; name: string; value: Expr }
+  | { id: string; kind: 'break' }
+  | { id: string; kind: 'continue' }
+  /** A statement/container block defined by a language pack. */
+  | { id: string; kind: 'custom'; block: string; fields: Record<string, string>; inputs: Record<string, Expr>; bodies: Record<string, Stmt[]> };
 export type StmtKind = Stmt['kind'];
-/** `else` is the line that separates an if body from its else body, e.g. "} else {" or "else:". */
-export interface Template { open: string; close?: string; else?: string }
+export type BuiltinKind = Exclude<StmtKind, 'custom'>;
+export const BUILTIN_KINDS: BuiltinKind[] = ['set', 'change', 'print', 'push', 'repeat', 'for', 'while', 'if', 'break', 'continue'];
+
+/* ---------- language packs (JSON) ---------- */
+export type VarType = 'int' | 'str' | 'list';
+
+/** `else` is the line that separates an if body from its else body, e.g. "} else {" or "else:".
+ *  `elseif` is the chained form ("elif {cond}:"). `alts` are extra spellings accepted only when reading code back. */
+export interface Template { open: string; close?: string; else?: string; elseif?: string; alts?: string[] }
+
+export interface Typing {
+  /** Strict languages (C, C++, Rust) get warnings when a variable changes type or text is combined with numbers. */
+  strict?: boolean;
+  /** Declaration with an initial value, used when a variable is first set at the top level of the program. */
+  decl?: Partial<Record<VarType, string>>;
+  /** Declaration hoisted to the top of the program (needed when the first use is nested, and always for lists). */
+  hoist?: Partial<Record<VarType, string | string[]>>;
+  /** printf-style conversion for the {fmt} placeholder of print. */
+  fmt?: Partial<Record<VarType, string>>;
+  strConcat?: boolean; strEq?: string; strNe?: string; lenStr?: string;
+}
+
+export type ArgKind = 'field' | 'name' | 'number' | 'dropdown' | 'input' | 'body';
+export interface CustomArg { name: string; kind: ArgKind; default?: string | number; options?: string[] }
+export interface CustomBlockDef {
+  id: string; category: string;
+  shape: 'statement' | 'value' | 'container';
+  /** Text shown on the block; every argument appears once as {name}. */
+  message: string; tooltip?: string; colour?: number | string;
+  args?: CustomArg[];
+  /** Code for the block. For containers `close` ends the body. */
+  code: { open: string; close?: string; alts?: string[] };
+  /** Extra lines (imports/includes) needed whenever the block is used. */
+  needs?: string[];
+  /** Name arguments this block assigns, so lints and declarations know the variable exists. */
+  defines?: { arg: string; type: VarType }[];
+  /** Type produced by a value block. */
+  valueType?: VarType;
+  /** How the step-by-step simulator treats it: "print" shows the first input/field in the console; default is "not simulated". */
+  sim?: 'none' | 'print';
+}
+
+export interface HighlightConfig { keywords?: string[]; lineComment?: string; blockComment?: [string, string]; strings?: string[]; preprocessor?: boolean }
+export interface CategoryDef { id: string; name: string; colour: number | string; blocks: string[] }
 export interface LanguageConfigJSON {
   id: string; name: string; version: string; fileExtension: string;
-  syntaxHighlightMode: 'javascript' | 'python' | 'c';
+  description?: string; author?: string;
+  syntaxHighlightMode?: 'javascript' | 'python' | 'c' | 'cpp' | 'plain';
+  highlight?: HighlightConfig;
   indent: string; binary: string;
-  /** Optional: how neutral operators (and, or) are spelled, and templates for not / length / index expressions. */
-  ops?: Record<string, string>; not?: string; len?: string; idx?: string;
-  categories: { id: string; name: string; colour: number; blocks: string[] }[];
-  templates: Partial<Record<StmtKind, Template>>;
+  /** How neutral operators (and, or, /) are spelled, and templates for not / length / index expressions. */
+  /** Wraps comparisons and and/or/not when their result is stored or printed, so the language shows 0/1 like the simulator (e.g. "int({a})"). */
+  boolToInt?: string;
+  /** 0 for most languages; 1 for languages like Lua whose lists start at 1. Blocks always count from 0. */
+  indexBase?: number;
+  ops?: Record<string, string>; opTemplates?: Record<string, string>; not?: string; len?: string; idx?: string;
+  /** Loop variable names handed out to repeat blocks (default i, j, k…). */
+  iter?: string[];
+  /** Wrapper lines (e.g. includes and `int main() {`). `{imports}` marks where block-specific imports go. */
+  prelude?: string[]; postlude?: string[]; bodyIndent?: number;
+  /** Extra regular expressions (matched against a trimmed line) that code reading should ignore. */
+  skip?: string[];
+  typing?: Typing;
+  categories: CategoryDef[];
+  templates: Partial<Record<BuiltinKind, Template>>;
+  customBlocks?: CustomBlockDef[];
 }
-export interface CodeLine { text: string; blockId?: string }
+
+/* ---------- runtime ---------- */
+export interface CodeLine { text: string; blockId?: string; scaffold?: boolean }
 export interface VariableEntry { name: string; type: string; value: string; scope: string; changed: boolean; ref?: string }
 export interface HeapObject { id: string; kind: 'array'; items: (number | string)[] }
 export interface MemorySnapshot { variables: VariableEntry[]; heap: HeapObject[]; slotsUsed: number }

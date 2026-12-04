@@ -1,0 +1,221 @@
+{
+  "id": "c",
+  "name": "C",
+  "version": "2.0",
+  "fileExtension": "c",
+  "description": "C99 program wrapped in main(). Text is const char*, lists are int arrays with a companion _len counter.",
+  "syntaxHighlightMode": "c",
+  "indent": "    ",
+  "binary": "{a} {op} {b}",
+  "ops": {
+    "and": "&&",
+    "or": "||"
+  },
+  "not": "!{a}",
+  "len": "{a}_len",
+  "idx": "{a}[{b}]",
+  "prelude": [
+    "#include <stdio.h>",
+    "#include <string.h>",
+    "{imports}",
+    "",
+    "int main(void) {"
+  ],
+  "postlude": [
+    "",
+    "    return 0;",
+    "}"
+  ],
+  "bodyIndent": 1,
+  "typing": {
+    "strict": true,
+    "strConcat": false,
+    "strEq": "strcmp({a}, {b}) == 0",
+    "strNe": "strcmp({a}, {b}) != 0",
+    "lenStr": "(int)strlen({a})",
+    "decl": {
+      "int": "int {name} = {value};",
+      "str": "const char *{name} = {value};"
+    },
+    "hoist": {
+      "int": "int {name};",
+      "str": "const char *{name};",
+      "list": [
+        "int {name}[256];",
+        "int {name}_len = 0;"
+      ]
+    },
+    "fmt": {
+      "int": "%d",
+      "str": "%s"
+    }
+  },
+  "categories": [
+    {
+      "id": "flow",
+      "name": "Flow",
+      "colour": 45,
+      "blocks": [
+        "flow_repeat",
+        "flow_for",
+        "flow_while",
+        "flow_if",
+        "flow_ifelse",
+        "flow_break",
+        "flow_continue"
+      ]
+    },
+    {
+      "id": "vars",
+      "name": "Variables",
+      "colour": 330,
+      "blocks": [
+        "set_var",
+        "change_var",
+        "var_get",
+        "push"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math",
+      "colour": 120,
+      "blocks": [
+        "num",
+        "str",
+        "binop",
+        "not",
+        "len",
+        "idx",
+        "c_sqrt",
+        "c_rand"
+      ]
+    },
+    {
+      "id": "io",
+      "name": "I/O",
+      "colour": 200,
+      "blocks": [
+        "print",
+        "c_scanf",
+        "c_puts"
+      ]
+    }
+  ],
+  "templates": {
+    "set": {
+      "open": "{name} = {value};"
+    },
+    "change": {
+      "open": "{name} += {value};"
+    },
+    "print": {
+      "open": "printf(\"{fmt}\\n\", {value});",
+      "alts": []
+    },
+    "push": {
+      "open": "{name}[{name}_len++] = {value};"
+    },
+    "repeat": {
+      "open": "for (int {iter} = 0; {iter} < {times}; {iter}++) {",
+      "close": "}"
+    },
+    "for": {
+      "open": "for (int {name} = {from}; {name} < {to}; {name}++) {",
+      "close": "}"
+    },
+    "while": {
+      "open": "while ({cond}) {",
+      "close": "}"
+    },
+    "if": {
+      "open": "if ({cond}) {",
+      "close": "}",
+      "else": "} else {",
+      "elseif": "} else if ({cond}) {"
+    },
+    "break": {
+      "open": "break;"
+    },
+    "continue": {
+      "open": "continue;"
+    }
+  },
+  "customBlocks": [
+    {
+      "id": "c_scanf",
+      "category": "io",
+      "shape": "statement",
+      "message": "read a whole number into {name}",
+      "tooltip": "scanf(\"%d\", &x): wait for a number to be typed.",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "x"
+        }
+      ],
+      "code": {
+        "open": "scanf(\"%d\", &{name});"
+      },
+      "defines": [
+        {
+          "arg": "name",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "c_puts",
+      "category": "io",
+      "shape": "statement",
+      "message": "print the text {text}",
+      "tooltip": "Print fixed text and start a new line.",
+      "args": [
+        {
+          "name": "text",
+          "kind": "field",
+          "default": "hello"
+        }
+      ],
+      "code": {
+        "open": "puts(\"{text}\");"
+      },
+      "sim": "print"
+    },
+    {
+      "id": "c_sqrt",
+      "category": "math",
+      "shape": "value",
+      "message": "square root of {x}",
+      "tooltip": "sqrt() from math.h (link with -lm).",
+      "args": [
+        {
+          "name": "x",
+          "kind": "input"
+        }
+      ],
+      "code": {
+        "open": "sqrt({x})"
+      },
+      "needs": [
+        "#include <math.h>"
+      ],
+      "valueType": "int"
+    },
+    {
+      "id": "c_rand",
+      "category": "math",
+      "shape": "value",
+      "message": "random number",
+      "args": [],
+      "code": {
+        "open": "rand()"
+      },
+      "needs": [
+        "#include <stdlib.h>"
+      ],
+      "valueType": "int"
+    }
+  ]
+}

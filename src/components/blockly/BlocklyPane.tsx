@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
-import type { Expr, LanguageConfigJSON, Stmt } from '../../types';
+import type { CustomBlockDef, Expr, LanguageConfigJSON, Stmt } from '../../types';
 import { ICONS, Icon, type IconName } from '../layout/Icons';
+import { categoryColour, regByKey, regByType, registerPacks, slug, typeFor } from './customBlocks';
 
 const stmt = { previousStatement: null, nextStatement: null };
 Blockly.defineBlocksWithJsonArray([
@@ -13,22 +14,31 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'change_var', message0: 'change %1 by %2', args0: [{ type: 'field_input', name: 'NAME', text: 'x' }, { type: 'input_value', name: 'VALUE' }], style: 'var_blocks', tooltip: 'Add a value to a variable (use a negative number to subtract).', ...stmt },
   { type: 'flow_while', message0: 'while %1 %2', args0: [{ type: 'input_value', name: 'COND' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Keep running the blocks inside while the condition is true.', ...stmt },
   { type: 'flow_ifelse', message0: 'if %1 then %2 else %3', args0: [{ type: 'input_value', name: 'COND' }, { type: 'input_statement', name: 'DO' }, { type: 'input_statement', name: 'ELSE' }], style: 'flow_blocks', tooltip: 'Run the first blocks if the condition is true, otherwise run the else blocks.', ...stmt },
+  { type: 'flow_break', message0: 'break', args0: [], previousStatement: null, style: 'flow_blocks', tooltip: 'Leave the loop right away.' },
+  { type: 'flow_continue', message0: 'continue', args0: [], previousStatement: null, style: 'flow_blocks', tooltip: 'Skip the rest of this round and start the next one.' },
   { type: 'flow_for', message0: 'for %1 from %2 to %3 %4', args0: [{ type: 'field_input', name: 'NAME', text: 'i' }, { type: 'input_value', name: 'FROM' }, { type: 'input_value', name: 'TO' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Count a variable up from the first number to just below the second.', ...stmt },
   { type: 'str', message0: '“%1”', args0: [{ type: 'field_input', name: 'TEXT', text: 'hello' }], output: 'String', style: 'math_blocks', tooltip: 'A piece of text.' },
   { type: 'not', message0: 'not %1', args0: [{ type: 'input_value', name: 'A' }], output: null, style: 'math_blocks', tooltip: 'Flips true to false and false to true.' },
   { type: 'len', message0: 'length of %1', args0: [{ type: 'input_value', name: 'A' }], output: 'Number', style: 'math_blocks', tooltip: 'How many items are in a list, or letters in a text.' },
   { type: 'idx', message0: 'item %2 of %1', inputsInline: true, args0: [{ type: 'input_value', name: 'A' }, { type: 'input_value', name: 'B' }], output: null, style: 'math_blocks', tooltip: 'The item at a position in a list. The first item is 0.' },
-  { type: 'num', message0: '%1', args0: [{ type: 'field_number', name: 'V', value: 0 }], output: 'Number', style: 'math_blocks', tooltip: 'A number.' },
+  { type: 'num', message0: '%1', args0: [{ type: 'field_number', name: 'V', value: 0, precision: 1 }], output: 'Number', style: 'math_blocks', tooltip: 'A number.' },
   { type: 'var_get', message0: '%1', args0: [{ type: 'field_input', name: 'N', text: 'x' }], output: null, style: 'var_blocks', tooltip: 'The value of a variable.' },
   { type: 'binop', message0: '%1 %2 %3', inputsInline: true, output: null, style: 'math_blocks', tooltip: 'Do maths or compare two values.',
     args0: [{ type: 'input_value', name: 'A' }, { type: 'field_dropdown', name: 'OP', options: ['+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!=', 'and', 'or'].map((o) => [o, o]) }, { type: 'input_value', name: 'B' }] },
 ]);
 
+const customParts = (b: Blockly.Block, def: CustomBlockDef) => {
+  const fields: Record<string, string> = {}; const inputs: Record<string, Expr> = {};
+  for (const a of def.args ?? []) { if (a.kind === 'input') inputs[a.name] = ex(b.getInputTargetBlock(a.name)); else if (a.kind !== 'body') fields[a.name] = String(b.getFieldValue(a.name) ?? ''); }
+  return { fields, inputs };
+};
 const ex = (b: Blockly.Block | null): Expr => {
   if (!b) return { k: 'num', v: 0 };
   if (b.type === 'num') return { k: 'num', v: Number(b.getFieldValue('V')) };
   if (b.type === 'var_get') return { k: 'var', n: String(b.getFieldValue('N')) };
   if (b.type === 'str') return { k: 'str', v: String(b.getFieldValue('TEXT')) };
+  const cr = regByType(b.type);
+  if (cr) return { k: 'custom', block: cr.key, ...customParts(b, cr.def) };
   if (b.type === 'not') return { k: 'not', a: ex(b.getInputTargetBlock('A')) };
   if (b.type === 'len') return { k: 'len', a: ex(b.getInputTargetBlock('A')) };
   if (b.type === 'idx') return { k: 'idx', a: ex(b.getInputTargetBlock('A')), b: ex(b.getInputTargetBlock('B')) };
@@ -50,6 +60,13 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
       case 'flow_while': out.push({ id, kind: 'while', cond: ex(c.getInputTargetBlock('COND')), body: body() }); break;
       case 'flow_for': out.push({ id, kind: 'for', name: String(c.getFieldValue('NAME')), from: ex(c.getInputTargetBlock('FROM')), to: ex(c.getInputTargetBlock('TO')), body: body() }); break;
       case 'change_var': out.push({ id, kind: 'change', name, value: v() }); break;
+      case 'flow_break': out.push({ id, kind: 'break' }); break;
+      case 'flow_continue': out.push({ id, kind: 'continue' }); break;
+      default: {
+        const r = regByType(c.type); if (!r) break;
+        const bodies: Record<string, Stmt[]> = {}; for (const a of r.def.args ?? []) if (a.kind === 'body') bodies[a.name] = stmts(c.getInputTargetBlock(a.name));
+        out.push({ id, kind: 'custom', block: r.key, ...customParts(c, r.def), bodies });
+      }
     }
   }
   return out;
@@ -66,11 +83,28 @@ const eS = (e: Expr): B => {
     case 'len': return { block: { type: 'len', inputs: { A: eS(e.a) } } };
     case 'idx': return { block: { type: 'idx', inputs: { A: eS(e.a), B: eS(e.b) } } };
     case 'bin': return { block: { type: 'binop', fields: { OP: e.op }, inputs: { A: eS(e.a), B: eS(e.b) } } };
+    case 'custom': {
+      const r = regByKey(e.block); if (!r) return { block: { type: 'num', fields: { V: 0 } } };
+      return { block: { type: r.type, ...customS(r.def, e.fields, e.inputs) } };
+    }
   }
 };
-const TYPES = { set: 'set_var', change: 'change_var', push: 'push', print: 'print', repeat: 'flow_repeat', for: 'flow_for', while: 'flow_while', if: 'flow_if' } as const;
+const customS = (def: CustomBlockDef, fields: Record<string, string>, inputs: Record<string, Expr>, bodies: Record<string, Stmt[]> = {}) => {
+  const f: Record<string, unknown> = {}; const i: Record<string, unknown> = {};
+  for (const a of def.args ?? []) {
+    if (a.kind === 'input') { if (inputs[a.name]) i[a.name] = eS(inputs[a.name]); }
+    else if (a.kind === 'body') { const c = chainS(bodies[a.name] ?? []); if (c) i[a.name] = c; }
+    else if (a.name in fields) f[a.name] = a.kind === 'number' ? Number(fields[a.name]) : fields[a.name];
+  }
+  return { fields: f, inputs: i };
+};
+const TYPES = { set: 'set_var', change: 'change_var', push: 'push', print: 'print', repeat: 'flow_repeat', for: 'flow_for', while: 'flow_while', if: 'flow_if', break: 'flow_break', continue: 'flow_continue' } as const;
 /** Program -> Blockly serialization, used when code edits are applied back to blocks. */
 const chainS = (ss: Stmt[]): B | undefined => ss.reduceRight<B | undefined>((next, s) => {
+  if (s.kind === 'custom') {
+    const r = regByKey(s.block); if (!r) return next; // a block from a pack that is not loaded cannot be drawn
+    const cb: Record<string, unknown> = { type: r.type, ...customS(r.def, s.fields, s.inputs, s.bodies) }; if (next) cb.next = next; return { block: cb };
+  }
   const b: Record<string, unknown> = { type: TYPES[s.kind] };
   const body = (name: string, list: Stmt[]) => { const c = chainS(list); return c ? { [name]: c } : {}; };
   switch (s.kind) {
@@ -79,6 +113,7 @@ const chainS = (ss: Stmt[]): B | undefined => ss.reduceRight<B | undefined>((nex
     case 'repeat': b.inputs = { TIMES: eS(s.times), ...body('DO', s.body) }; break;
     case 'while': b.inputs = { COND: eS(s.cond), ...body('DO', s.body) }; break;
     case 'for': b.fields = { NAME: s.name }; b.inputs = { FROM: eS(s.from), TO: eS(s.to), ...body('DO', s.body) }; break;
+    case 'break': case 'continue': break;
     case 'if': b.type = s.orelse?.length ? 'flow_ifelse' : 'flow_if'; b.inputs = { COND: eS(s.cond), ...body('DO', s.body), ...(s.orelse?.length ? body('ELSE', s.orelse) : {}) }; break;
   }
   if (next) b.next = next;
@@ -100,8 +135,12 @@ const PRESETS: Record<string, Record<string, unknown>> = {
   len: { inputs: { A: sh('var_get', { N: 'nums' }) } },
   idx: { inputs: { A: sh('var_get', { N: 'nums' }), B: sh('num', { V: 0 }) } },
 };
-const blockItem = (type: string) => ({ kind: 'block', type, ...(PRESETS[type] ?? {}) });
-const CAT: Record<string, string> = { flow: '#FFAB19', vars: '#FF8C1A', math: '#59C059', io: '#9966FF' };
+const customItem = (l: LanguageConfigJSON, d: CustomBlockDef) => {
+  const inputs: Record<string, unknown> = {};
+  for (const a of d.args ?? []) if (a.kind === 'input') inputs[a.name] = typeof a.default === 'string' ? sh('str', { TEXT: a.default }) : sh('num', { V: Number(a.default ?? 0) || 0 });
+  return { kind: 'block', type: typeFor(l.id, d.id), ...(Object.keys(inputs).length ? { inputs } : {}) };
+};
+const blockItem = (l: LanguageConfigJSON, id: string) => { const d = l.customBlocks?.find((x) => x.id === id); return d ? customItem(l, d) : { kind: 'block', type: id, ...(PRESETS[id] ?? {}) }; };
 const CAT_ICON: Record<string, IconName> = { flow: 'flow', vars: 'vars', math: 'math', io: 'console' };
 
 /** Names currently used in the workspace, so variables can be dragged out of the toolbox instead of retyped. */
@@ -110,19 +149,19 @@ const usedNames = (w: Blockly.Workspace) => {
   for (const b of w.getAllBlocks(false)) { if (['set_var', 'change_var', 'flow_for', 'push'].includes(b.type)) s.add(String(b.getFieldValue('NAME'))); if (b.type === 'var_get') s.add(String(b.getFieldValue('N'))); }
   return [...s].filter(Boolean).sort();
 };
-const varBlocks = (w: Blockly.Workspace, types: string[]) => {
+const varBlocks = (w: Blockly.Workspace, l: LanguageConfigJSON, ids: string[]) => {
   const names = usedNames(w); const out: unknown[] = [];
-  for (const t of types) {
-    if (t === 'var_get') { if (!names.length) out.push(blockItem(t)); else for (const n of names) out.push({ kind: 'block', type: 'var_get', fields: { N: n } }); }
-    else out.push(blockItem(t));
+  for (const t of ids) {
+    if (t === 'var_get') { if (!names.length) out.push(blockItem(l, t)); else for (const n of names) out.push({ kind: 'block', type: 'var_get', fields: { N: n } }); }
+    else out.push(blockItem(l, t));
   }
   return out;
 };
 const toolbox = (l: LanguageConfigJSON) => ({ kind: 'categoryToolbox', contents: l.categories.map((c) => ({
-  kind: 'category', name: c.name, colour: CAT[c.id] ?? String(c.colour), cssConfig: { container: `blocklyToolboxCategory cat-${c.id}` },
-  ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: c.blocks.map(blockItem) }) })) });
+  kind: 'category', name: c.name, colour: categoryColour(c), cssConfig: { container: `blocklyToolboxCategory cat-${slug(c.id)}`, label: 'blocklyTreeLabel blocklyToolboxCategoryLabel' },
+  ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: c.blocks.map((b) => blockItem(l, b)) }) })) });
 const registerLists = (w: Blockly.WorkspaceSvg, l: LanguageConfigJSON) => {
-  for (const c of l.categories) if (c.blocks.includes('var_get')) w.registerToolboxCategoryCallback(`LIST_${c.id}`, (ws) => varBlocks(ws, c.blocks) as never);
+  for (const c of l.categories) if (c.blocks.includes('var_get')) w.registerToolboxCategoryCallback(`LIST_${c.id}`, (ws) => varBlocks(ws, l, c.blocks) as never);
 };
 
 const BS = (p: string, s: string, t: string) => ({ colourPrimary: p, colourSecondary: s, colourTertiary: t });
@@ -132,23 +171,23 @@ const mkTheme = (dark: boolean) => Blockly.Theme.defineTheme(dark ? 'ide-dark' :
   blockStyles: { flow_blocks: BS('#FFAB19', '#FFC04D', '#CF8B17'), var_blocks: BS('#FF8C1A', '#FFA64D', '#DB6E00'),
     math_blocks: BS('#59C059', '#7ED17E', '#389438'), io_blocks: BS('#9966FF', '#B38CFF', '#774DCB') },
   fontStyle: { family: 'Inter, system-ui, sans-serif', weight: '600', size: 11 },
-  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: 'transparent', toolboxForegroundColour: dark ? '#cccccc' : '#3b3b3b',
+  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: dark ? '#252526' : '#f3f3f3', toolboxForegroundColour: dark ? '#cccccc' : '#3b3b3b',
     flyoutBackgroundColour: dark ? '#252526' : '#f3f3f3', flyoutForegroundColour: dark ? '#cccccc' : '#3b3b3b', flyoutOpacity: 0.97, scrollbarColour: dark ? '#79797966' : '#64646466' },
 });
 
-/** Category icons are painted with CSS masks so they inherit the toolbox text colour in every theme. */
-const injectIconCss = () => {
-  if (document.getElementById('blockly-cat-icons')) return;
-  const s = document.createElement('style'); s.id = 'blockly-cat-icons';
-  s.textContent = Object.entries(CAT_ICON).map(([id, name]) => {
-    const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='${ICONS[name]}'/></svg>`;
-    return `.cat-${id} .blocklyToolboxCategoryLabel::before{content:'';display:inline-block;width:16px;height:16px;margin-right:6px;vertical-align:-3px;background:currentColor;-webkit-mask:url("data:image/svg+xml,${encodeURIComponent(svg)}") center/contain no-repeat;mask:url("data:image/svg+xml,${encodeURIComponent(svg)}") center/contain no-repeat}`;
+/** Category icons are painted with CSS masks so they inherit the toolbox text colour in every theme. Packs may add categories, so this is rebuilt per language. */
+const injectIconCss = (cats: { id: string }[]) => {
+  let st = document.getElementById('blockly-cat-icons') as HTMLStyleElement | null;
+  if (!st) { st = document.createElement('style'); st.id = 'blockly-cat-icons'; document.head.appendChild(st); }
+  st.textContent = cats.map(({ id }) => {
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='${ICONS[CAT_ICON[id] ?? 'code']}'/></svg>`;
+    const url = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+    return `.cat-${slug(id)} .blocklyToolboxCategoryLabel::before{content:'';display:inline-block;width:16px;height:16px;margin-right:6px;vertical-align:-3px;background:currentColor;-webkit-mask:${url} center/contain no-repeat;mask:${url} center/contain no-repeat}`;
   }).join('\n');
-  document.head.appendChild(s);
 };
 
 const n = (v: number) => ({ block: { type: 'num', fields: { V: v } } });
-const sample = () => ({ blocks: { languageVersion: 0, blocks: [{ type: 'set_var', fields: { NAME: 'total' }, inputs: { VALUE: n(0) }, next: { block: {
+const sample = () => ({ blocks: { languageVersion: 0, blocks: [{ x: 32, y: 56, type: 'set_var', fields: { NAME: 'total' }, inputs: { VALUE: n(0) }, next: { block: {
   type: 'flow_repeat', inputs: { TIMES: n(4), DO: { block: { type: 'set_var', fields: { NAME: 'total' }, inputs: { VALUE: { block: { type: 'binop', fields: { OP: '+' },
     inputs: { A: { block: { type: 'var_get', fields: { N: 'total' } } }, B: n(2) } } } }, next: { block: { type: 'push', fields: { NAME: 'nums' }, inputs: { VALUE: { block: { type: 'var_get', fields: { N: 'total' } } } } } } } } },
   next: { block: { type: 'flow_if', inputs: { COND: { block: { type: 'binop', fields: { OP: '>' }, inputs: { A: { block: { type: 'var_get', fields: { N: 'total' } } }, B: n(5) } } },
@@ -193,13 +232,14 @@ function BinPreview({ items, dark, onPick }: { items: Bin[]; dark: boolean; onPi
   return <div ref={el} className="bk-bin-view" style={{ height: h }} title="Tap a block to restore it" />;
 }
 
-interface Props { lang: LanguageConfigJSON; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
+interface Props { lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
 
-export function BlocklyPane({ lang, dark, activeId, load, onProgram }: Props) {
+export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const ws = useRef<Blockly.WorkspaceSvg | null>(null);
   const cb = useRef(onProgram); cb.current = onProgram;
   const langRef = useRef(lang); langRef.current = lang;
+  const packsRef = useRef(packs); packsRef.current = packs;
   const darkRef = useRef(dark); darkRef.current = dark;
   const selected = useRef<string | null>(null);
   const [compact, setCompact] = useState(isCompact);
@@ -210,7 +250,7 @@ export function BlocklyPane({ lang, dark, activeId, load, onProgram }: Props) {
 
   // (Re)build the workspace when the layout class changes so phones get touch-sized controls; content survives via serialization.
   useEffect(() => {
-    injectIconCss();
+    registerPacks(packsRef.current); injectIconCss(langRef.current.categories);
     const prev = ws.current ? Blockly.serialization.workspaces.save(ws.current) : null;
     const w = Blockly.inject(host.current!, { toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current), sounds: false,
       grid: { spacing: 24, length: 2, colour: 'rgba(128,128,128,.18)', snap: true },
@@ -218,7 +258,12 @@ export function BlocklyPane({ lang, dark, activeId, load, onProgram }: Props) {
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });
     ws.current = w; registerLists(w, langRef.current);
     Blockly.Events.disable();
-    try { Blockly.serialization.workspaces.load(prev ?? readSaved() ?? sample(), w); } catch { Blockly.serialization.workspaces.load(sample(), w); }
+    const saved = prev ?? readSaved();
+    try { Blockly.serialization.workspaces.load(saved ?? sample(), w); }
+    catch { // never overwrite work we could not read (e.g. it uses a language pack that is gone): keep a copy and start from the sample
+      if (saved && !prev) { try { localStorage.setItem(`${KEY}-unreadable`, JSON.stringify(saved)); } catch { /* storage unavailable */ } }
+      w.clear(); Blockly.serialization.workspaces.load(sample(), w);
+    }
     Blockly.Events.enable();
     cb.current(toProgram(w));
     let raf = 0; let timer = 0;
@@ -238,7 +283,16 @@ export function BlocklyPane({ lang, dark, activeId, load, onProgram }: Props) {
     return () => { cancelAnimationFrame(raf); window.clearTimeout(timer); writeSaved(Blockly.serialization.workspaces.save(w)); ro.disconnect(); w.dispose(); if (ws.current === w) ws.current = null; };
   }, [compact]);
 
-  useEffect(() => { const w = ws.current; if (!w) return; registerLists(w, lang); w.updateToolbox(toolbox(lang) as never); }, [lang]);
+  useEffect(() => { const w = ws.current; if (!w) return; injectIconCss(lang.categories); registerLists(w, lang); w.updateToolbox(toolbox(lang) as never); }, [lang]);
+  // Packs were added, removed or edited: re-register their blocks, then rebuild the workspace from the neutral program so every block matches its new definition.
+  useEffect(() => {
+    const w = ws.current; if (!w) return;
+    const prog = toProgram(w); if (!registerPacks(packs)) return;
+    Blockly.Events.disable();
+    try { w.clear(); const top = chainS(prog); Blockly.serialization.workspaces.load({ blocks: { languageVersion: 0, blocks: top ? [{ ...top.block, x: 32, y: 56 }] : [] } }, w); } finally { Blockly.Events.enable(); }
+    registerLists(w, langRef.current); w.updateToolbox(toolbox(langRef.current) as never);
+    cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w));
+  }, [packs]);
   useEffect(() => { ws.current?.setTheme(mkTheme(dark)); }, [dark]);
   useEffect(() => {
     const w = ws.current; if (!w) return;
@@ -253,7 +307,7 @@ export function BlocklyPane({ lang, dark, activeId, load, onProgram }: Props) {
     if (load.n < 1 || !ws.current) return;
     const top = load.prog ? chainS(load.prog) : undefined;
     const w = ws.current; Blockly.Events.disable(); // replacing the whole program is not "throwing blocks away"
-    try { w.clear(); Blockly.serialization.workspaces.load(load.prog ? { blocks: { languageVersion: 0, blocks: top ? [top.block] : [] } } : sample(), w); } finally { Blockly.Events.enable(); }
+    try { w.clear(); Blockly.serialization.workspaces.load(load.prog ? { blocks: { languageVersion: 0, blocks: top ? [{ ...top.block, x: 32, y: 56 }] : [] } } : sample(), w); } finally { Blockly.Events.enable(); }
     cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w)); setBin([]);
   }, [load.n]); // eslint-disable-line react-hooks/exhaustive-deps
 

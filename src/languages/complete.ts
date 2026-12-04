@@ -1,10 +1,12 @@
-import type { LanguageConfigJSON, StmtKind, Template } from '../types';
+import type { BuiltinKind, LanguageConfigJSON } from '../types';
+import { highlightOf } from './highlight';
 export interface Suggestion { label: string; detail: string; insert: string; cursor: number }
-const DEF: Record<string, string> = { name: 'item', value: '0', times: '3', cond: 'x > 0', from: '0', to: '10' };
-const WHAT: Record<StmtKind, string> = { set: 'set a variable', change: 'change a variable', print: 'show output', push: 'add to a list', repeat: 'repeat loop', for: 'count with a variable', while: 'loop while true', if: 'if condition' };
-const BLOCKS: StmtKind[] = ['repeat', 'for', 'while', 'if'];
+const DEF: Record<string, string> = { name: 'item', value: '0', times: '3', cond: 'x > 0', from: '0', to: '10', iter: 'i', fmt: '%d' };
+const WHAT: Record<BuiltinKind, string> = { set: 'set a variable', change: 'change a variable', print: 'show output', push: 'add to a list', repeat: 'repeat loop', for: 'count with a variable', while: 'loop while true', if: 'if condition', break: 'leave the loop', continue: 'next round' };
+const BLOCKS: BuiltinKind[] = ['repeat', 'for', 'while', 'if'];
+interface Entry { id: string; open: string; close?: string; detail: string; block: boolean; defs: Record<string, string> }
 
-/** Suggestions come from the active language's templates, so hot-swapping a language changes them too. */
+/** Suggestions come from the active language's templates and custom blocks, so hot-swapping a language changes them too. */
 export function suggest(text: string, caret: number, l: LanguageConfigJSON, force = false): { items: Suggestion[]; start: number } {
   const before = text.slice(0, caret);
   const prefix = before.match(/[A-Za-z_]\w*$/)?.[0] ?? ''; const start = caret - prefix.length;
@@ -13,19 +15,24 @@ export function suggest(text: string, caret: number, l: LanguageConfigJSON, forc
   const indent = before.slice(lineStart).match(/^\s*/)![0];
   const atLineStart = before.slice(lineStart, start).trim() === '';
   const p = prefix.toLowerCase(); const out: Suggestion[] = []; const seen = new Set<string>();
-  const fill = (t: string) => t.replace(/\{(\w+)\}/g, (_, k: string) => DEF[k] ?? k);
-  const entries = Object.entries(l.templates) as [StmtKind, Template][];
+  const entries: Entry[] = [];
+  for (const [kind, t] of Object.entries(l.templates) as [BuiltinKind, { open: string; close?: string }][]) entries.push({ id: kind, open: t.open, close: t.close, detail: WHAT[kind], block: BLOCKS.includes(kind), defs: DEF });
+  for (const d of l.customBlocks ?? []) {
+    if (d.shape === 'value') continue;
+    const defs = { ...DEF, ...Object.fromEntries((d.args ?? []).map((a) => [a.name, String(a.default ?? (a.kind === 'name' ? 'x' : a.kind === 'dropdown' ? a.options?.[0] ?? '' : 0))])) };
+    entries.push({ id: d.id, open: d.code.open, close: d.code.close, detail: d.message.replace(/\{(\w+)\}/g, '…'), block: d.shape === 'container', defs });
+  }
   if (atLineStart) {
-    for (const [kind, t] of entries) {
-      const kw = t.open.match(/^[A-Za-z_.]+/)?.[0] ?? '';
-      if (![kw, kind].some((k) => k.toLowerCase().startsWith(p))) continue;
-      const head = fill(t.open); const block = BLOCKS.includes(kind);
-      const body = block ? `\n${indent}${l.indent}` : ''; const tail = block && t.close ? `\n${indent}${t.close}` : '';
-      out.push({ label: kw || kind, detail: WHAT[kind], insert: head + body + tail, cursor: (head + body).length }); seen.add(kw || kind);
+    for (const e of entries) {
+      const kw = e.open.match(/^[A-Za-z_.:]+/)?.[0] ?? '';
+      if (![kw, e.id].some((k) => k.toLowerCase().startsWith(p))) continue;
+      const head = e.open.replace(/\{(\w+)\}/g, (_, k: string) => e.defs[k] ?? k);
+      const body = e.block ? `\n${indent}${l.indent}` : ''; const tail = e.block && e.close ? `\n${indent}${e.close}` : '';
+      out.push({ label: kw || e.id, detail: e.detail, insert: head + body + tail, cursor: (head + body).length }); seen.add(kw || e.id);
     }
   }
-  const kws = new Set<string>();
-  entries.forEach(([, t]) => t.open.replace(/\{\w+\}/g, ' ').match(/[A-Za-z_]\w*/g)?.forEach((w) => kws.add(w)));
+  const kws = new Set<string>(highlightOf(l).keywords);
+  entries.forEach((e) => e.open.replace(/\{\w+\}/g, ' ').match(/[A-Za-z_]\w*/g)?.forEach((w) => kws.add(w)));
   const rest = `${text.slice(0, start)} ${text.slice(caret)}`;
   new Set(rest.match(/(?<![.\w])[A-Za-z_]\w*/g) ?? []).forEach((w) => {
     if (!kws.has(w) && w !== prefix && w.toLowerCase().startsWith(p)) { out.push({ label: w, detail: 'variable', insert: w, cursor: w.length }); seen.add(w); }

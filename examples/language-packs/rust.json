@@ -1,0 +1,182 @@
+{
+  "id": "rust",
+  "name": "Rust",
+  "version": "1.0",
+  "fileExtension": "rs",
+  "author": "Graft examples",
+  "description": "Rust 2021. Shows a strictly typed language: typed declarations, hoisting and a main() wrapper.",
+  "syntaxHighlightMode": "plain",
+  "highlight": {
+    "keywords": [
+      "as",
+      "break",
+      "const",
+      "continue",
+      "else",
+      "fn",
+      "for",
+      "if",
+      "in",
+      "let",
+      "loop",
+      "match",
+      "mut",
+      "return",
+      "struct",
+      "true",
+      "false",
+      "while",
+      "i32",
+      "usize",
+      "String",
+      "Vec",
+      "println",
+      "assert"
+    ],
+    "lineComment": "//",
+    "blockComment": [
+      "/*",
+      "*/"
+    ],
+    "strings": [
+      "\""
+    ]
+  },
+  "indent": "    ",
+  "binary": "{a} {op} {b}",
+  "ops": {
+    "and": "&&",
+    "or": "||"
+  },
+  "not": "!{a}",
+  "len": "({a}.len() as i32)",
+  "boolToInt": "i32::from({a})",
+  "prelude": [
+    "#![allow(unused_variables, unused_assignments, unused_mut)]",
+    "",
+    "fn main() {"
+  ],
+  "postlude": [
+    "}"
+  ],
+  "bodyIndent": 1,
+  "typing": {
+    "strict": true,
+    "strConcat": false,
+    "lenStr": "({a}.len() as i32)",
+    "decl": {
+      "int": "let mut {name} = {value};",
+      "str": "let mut {name} = {value};"
+    },
+    "hoist": {
+      "int": "let mut {name}: i32 = 0;",
+      "str": "let mut {name}: &str = \"\";",
+      "list": "let mut {name}: Vec<i32> = Vec::new();"
+    }
+  },
+  "categories": [
+    {
+      "id": "flow",
+      "name": "Flow",
+      "colour": 45,
+      "blocks": [
+        "flow_repeat",
+        "flow_for",
+        "flow_while",
+        "flow_if",
+        "flow_ifelse",
+        "flow_break",
+        "flow_continue"
+      ]
+    },
+    {
+      "id": "vars",
+      "name": "Variables",
+      "colour": 330,
+      "blocks": [
+        "set_var",
+        "change_var",
+        "var_get",
+        "push"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math",
+      "colour": 120,
+      "blocks": [
+        "num",
+        "str",
+        "binop",
+        "not",
+        "len"
+      ]
+    },
+    {
+      "id": "io",
+      "name": "I/O",
+      "colour": 200,
+      "blocks": [
+        "print",
+        "rs_assert"
+      ]
+    }
+  ],
+  "templates": {
+    "set": {
+      "open": "{name} = {value};"
+    },
+    "change": {
+      "open": "{name} += {value};"
+    },
+    "print": {
+      "open": "println!(\"{}\", {value});"
+    },
+    "push": {
+      "open": "{name}.push({value});"
+    },
+    "repeat": {
+      "open": "for {iter} in 0..{times} {",
+      "close": "}"
+    },
+    "for": {
+      "open": "for {name} in {from}..{to} {",
+      "close": "}"
+    },
+    "while": {
+      "open": "while {cond} {",
+      "close": "}"
+    },
+    "if": {
+      "open": "if {cond} {",
+      "close": "}",
+      "else": "} else {",
+      "elseif": "} else if {cond} {"
+    },
+    "break": {
+      "open": "break;"
+    },
+    "continue": {
+      "open": "continue;"
+    }
+  },
+  "customBlocks": [
+    {
+      "id": "rs_assert",
+      "category": "io",
+      "shape": "statement",
+      "message": "assert {cond}",
+      "tooltip": "Stop the program if this is false.",
+      "args": [
+        {
+          "name": "cond",
+          "kind": "input",
+          "default": 1
+        }
+      ],
+      "code": {
+        "open": "assert!({cond});"
+      }
+    }
+  ]
+}

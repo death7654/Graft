@@ -1,0 +1,170 @@
+{
+  "id": "python",
+  "name": "Python",
+  "version": "2.0",
+  "fileExtension": "py",
+  "description": "Python 3. Lists are declared at the top, loops use range().",
+  "syntaxHighlightMode": "python",
+  "indent": "    ",
+  "binary": "{a} {op} {b}",
+  "ops": {
+    "and": "and",
+    "or": "or"
+  },
+  "opTemplates": {
+    "/": "int({a} / {b})"
+  },
+  "not": "not {a}",
+  "len": "len({a})",
+  "idx": "{a}[{b}]",
+  "iter": [
+    "_"
+  ],
+  "typing": {
+    "hoist": {
+      "list": "{name} = []"
+    }
+  },
+  "categories": [
+    {
+      "id": "flow",
+      "name": "Flow",
+      "colour": 45,
+      "blocks": [
+        "flow_repeat",
+        "flow_for",
+        "flow_while",
+        "flow_if",
+        "flow_ifelse",
+        "flow_break",
+        "flow_continue"
+      ]
+    },
+    {
+      "id": "vars",
+      "name": "Variables",
+      "colour": 330,
+      "blocks": [
+        "set_var",
+        "change_var",
+        "var_get",
+        "push"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math",
+      "colour": 120,
+      "blocks": [
+        "num",
+        "str",
+        "binop",
+        "not",
+        "len",
+        "idx",
+        "py_int",
+        "py_abs"
+      ]
+    },
+    {
+      "id": "io",
+      "name": "I/O",
+      "colour": 200,
+      "blocks": [
+        "print",
+        "py_input_text"
+      ]
+    }
+  ],
+  "templates": {
+    "set": {
+      "open": "{name} = {value}"
+    },
+    "change": {
+      "open": "{name} += {value}"
+    },
+    "print": {
+      "open": "print({value})"
+    },
+    "push": {
+      "open": "{name}.append({value})"
+    },
+    "repeat": {
+      "open": "for {iter} in range({times}):"
+    },
+    "for": {
+      "open": "for {name} in range({from}, {to}):",
+      "alts": [
+        "for {name} in range({to}):"
+      ]
+    },
+    "while": {
+      "open": "while {cond}:"
+    },
+    "if": {
+      "open": "if {cond}:",
+      "else": "else:",
+      "elseif": "elif {cond}:"
+    },
+    "break": {
+      "open": "break"
+    },
+    "continue": {
+      "open": "continue"
+    }
+  },
+  "customBlocks": [
+    {
+      "id": "py_input_text",
+      "category": "io",
+      "shape": "value",
+      "message": "ask for text {prompt}",
+      "tooltip": "Wait for the user to type a line and give it back as text.",
+      "args": [
+        {
+          "name": "prompt",
+          "kind": "input",
+          "default": 0
+        }
+      ],
+      "code": {
+        "open": "input({prompt})"
+      },
+      "valueType": "str"
+    },
+    {
+      "id": "py_int",
+      "category": "math",
+      "shape": "value",
+      "message": "whole number of {x}",
+      "tooltip": "Convert text or a value to a whole number.",
+      "args": [
+        {
+          "name": "x",
+          "kind": "input"
+        }
+      ],
+      "code": {
+        "open": "int({x})"
+      },
+      "valueType": "int"
+    },
+    {
+      "id": "py_abs",
+      "category": "math",
+      "shape": "value",
+      "message": "absolute value of {x}",
+      "args": [
+        {
+          "name": "x",
+          "kind": "input"
+        }
+      ],
+      "code": {
+        "open": "abs({x})"
+      },
+      "valueType": "int"
+    }
+  ],
+  "boolToInt": "int({a})"
+}
