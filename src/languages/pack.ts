@@ -1,0 +1,115 @@
+import { BUILTIN_KINDS, type BuiltinKind, type CustomBlockDef, type LanguageConfigJSON } from '../types';
+
+/** Built-in block ids a pack's categories may list, and the statement kind each one generates. */
+export const BUILTIN_BLOCKS: Record<string, BuiltinKind | 'expr'> = {
+  set_var: 'set', change_var: 'change', print: 'print', push: 'push', flow_repeat: 'repeat', flow_for: 'for', flow_while: 'while',
+  flow_if: 'if', flow_ifelse: 'if', flow_break: 'break', flow_continue: 'continue',
+  var_get: 'expr', num: 'expr', str: 'expr', binop: 'expr', not: 'expr', len: 'expr', idx: 'expr',
+};
+
+/** Placeholders each built-in template may use; anything else in braces is kept as literal text. */
+export const PLACEHOLDERS: Record<BuiltinKind, string[]> = {
+  set: ['name', 'value'], change: ['name', 'value'], print: ['value', 'fmt'], push: ['name', 'value'], repeat: ['times', 'iter'],
+  for: ['name', 'from', 'to'], while: ['cond'], if: ['cond'], break: [], continue: [],
+};
+
+export const placeholdersOf = (t: string): string[] => [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+const IDENT = /^[A-Za-z_]\w*$/;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export interface PackReport { pack?: LanguageConfigJSON; errors: string[]; warnings: string[] }
+
+/** Checks a language pack and says exactly what is wrong, with the JSON path. Never throws. */
+export function validatePack(raw: unknown): PackReport {
+  const errors: string[] = []; const warnings: string[] = [];
+  const err = (p: string, m: string) => errors.push(`${p}: ${m}`); const warn = (p: string, m: string) => warnings.push(`${p}: ${m}`);
+  if (!isObj(raw)) return { errors: ['The file must contain one JSON object (a language pack).'], warnings };
+  const p = raw as Record<string, unknown>;
+  const str = (k: string, req = true) => { const v = p[k]; if (typeof v === 'string' && v) return v; if (req) err(k, 'required text is missing'); return undefined; };
+  const id = str('id'); const name = str('name');
+  if (id && !/^[A-Za-z][\w-]*$/.test(id)) err('id', 'use letters, digits, - and _ only, starting with a letter');
+  if (typeof p.indent !== 'string' || !p.indent) err('indent', 'required, e.g. "    " (four spaces)');
+  const binary = str('binary'); if (binary && !['{a}', '{op}', '{b}'].every((x) => binary.includes(x))) err('binary', 'must contain {a}, {op} and {b}, e.g. "{a} {op} {b}"');
+  let ext = typeof p.fileExtension === 'string' ? p.fileExtension.replace(/^\./, '') : ''; if (!ext) { err('fileExtension', 'required, e.g. "py"'); ext = 'txt'; }
+
+  const customs: CustomBlockDef[] = Array.isArray(p.customBlocks) ? (p.customBlocks as CustomBlockDef[]) : [];
+  if (p.customBlocks !== undefined && !Array.isArray(p.customBlocks)) err('customBlocks', 'must be an array');
+  const customIds = new Set<string>();
+
+  customs.forEach((b, i) => {
+    const at = `customBlocks[${i}]`;
+    if (!isObj(b)) return err(at, 'must be an object');
+    if (typeof b.id !== 'string' || !IDENT.test(b.id)) return err(`${at}.id`, 'required identifier (letters, digits, _)');
+    if (customIds.has(b.id) || b.id in BUILTIN_BLOCKS) err(`${at}.id`, `"${b.id}" is already used`); customIds.add(b.id);
+    if (!['statement', 'value', 'container'].includes(b.shape)) err(`${at}.shape`, 'must be "statement", "value" or "container"');
+    if (typeof b.message !== 'string' || !b.message) err(`${at}.message`, 'required, e.g. "read number into {name}"');
+    if (!isObj(b.code) || typeof b.code.open !== 'string') return err(`${at}.code.open`, 'required: the code this block generates');
+    if (typeof b.category !== 'string') err(`${at}.category`, 'required');
+    const args = Array.isArray(b.args) ? b.args : [];
+    const names = new Set<string>();
+    args.forEach((a, j) => {
+      const aa = `${at}.args[${j}]`;
+      if (!isObj(a) || typeof a.name !== 'string' || !IDENT.test(a.name)) return err(aa, 'needs an identifier "name"');
+      if (names.has(a.name)) err(aa, `duplicate argument "${a.name}"`); names.add(a.name);
+      if (!['field', 'name', 'number', 'dropdown', 'input', 'body'].includes(a.kind)) err(`${aa}.kind`, 'must be field, name, number, dropdown, input or body');
+      if (a.kind === 'dropdown' && (!Array.isArray(a.options) || !a.options.length)) err(`${aa}.options`, 'a dropdown needs a list of options');
+    });
+    const inMsg = typeof b.message === 'string' ? placeholdersOf(b.message) : [];
+    names.forEach((n) => { const c = inMsg.filter((x) => x === n).length; if (c !== 1) err(`${at}.message`, `{${n}} must appear exactly once (found ${c})`); });
+    inMsg.forEach((n) => { if (!names.has(n)) err(`${at}.message`, `{${n}} is not a declared argument`); });
+    const bodies = args.filter((a) => a?.kind === 'body').length;
+    if (b.shape === 'container' && bodies !== 1) err(`${at}.args`, 'a container needs exactly one "body" argument');
+    if (b.shape !== 'container' && bodies) err(`${at}.args`, 'only containers can have a "body" argument');
+    [b.code.open, ...(b.code.alts ?? []), ...(b.code.close ? [b.code.close] : [])].forEach((t) => placeholdersOf(t).forEach((n) => { if (!names.has(n)) warn(`${at}.code`, `{${n}} is not an argument, so it is written literally`); }));
+    (b.defines ?? []).forEach((d, j) => { const a = args.find((x) => x?.name === d.arg); if (!a || a.kind !== 'name') err(`${at}.defines[${j}]`, `"${d.arg}" must be an argument of kind "name"`); });
+    if (b.shape === 'value' && !/^[A-Za-z_][\w.:]*\((\{\w+\}(,\s*\{\w+\})*)?\)$/.test(b.code.open)) warn(`${at}.code.open`, 'value blocks are only recognised when typed code uses the form name({a}, {b}); this one is generate-only');
+  });
+
+  const templates = isObj(p.templates) ? p.templates : (err('templates', 'required object, e.g. { "set": { "open": "{name} = {value}" } }'), {});
+  for (const [k, t] of Object.entries(templates)) {
+    const at = `templates.${k}`;
+    if (!(BUILTIN_KINDS as string[]).includes(k)) { err(at, `unknown statement "${k}" (use ${BUILTIN_KINDS.join(', ')}); blocks from your own language go in customBlocks`); continue; }
+    if (!isObj(t) || typeof t.open !== 'string') { err(`${at}.open`, 'required'); continue; }
+    const ok = PLACEHOLDERS[k as BuiltinKind];
+    for (const f of ['open', 'close', 'else', 'elseif'] as const) { const v = (t as Record<string, unknown>)[f]; if (v !== undefined && typeof v !== 'string') err(`${at}.${f}`, 'must be text'); else if (typeof v === 'string') placeholdersOf(v).forEach((n) => { if (!ok.includes(n) && !(f === 'elseif' && n === 'cond')) warn(`${at}.${f}`, `{${n}} is not a placeholder here, so it is written literally`); }); }
+    if (typeof t.open === 'string' && k === 'set' && !t.open.includes('{name}')) err(`${at}.open`, 'needs {name}');
+  }
+
+  const cats = Array.isArray(p.categories) ? p.categories : (err('categories', 'required array'), []);
+  const catIds = new Set<string>();
+  cats.forEach((c, i) => {
+    const at = `categories[${i}]`;
+    if (!isObj(c) || typeof c.id !== 'string' || typeof c.name !== 'string' || !Array.isArray(c.blocks)) return err(at, 'needs id, name, colour and a blocks array');
+    catIds.add(c.id);
+    if (typeof c.colour !== 'number' && typeof c.colour !== 'string') err(`${at}.colour`, 'required: a hue 0-360 or a "#rrggbb" colour');
+    (c.blocks as unknown[]).forEach((bid) => {
+      if (typeof bid !== 'string') return err(`${at}.blocks`, 'block ids must be text');
+      const kind = BUILTIN_BLOCKS[bid];
+      if (!kind && !customIds.has(bid)) err(`${at}.blocks`, `unknown block "${bid}"`);
+      else if (kind && kind !== 'expr' && !(templates as Record<string, unknown>)[kind]) warn(`${at}.blocks`, `"${bid}" is in the toolbox but ${name ?? 'this language'} has no "${kind}" template, so it will be marked unsupported`);
+    });
+  });
+  customs.forEach((b, i) => { if (isObj(b) && typeof b.category === 'string' && !catIds.has(b.category)) err(`customBlocks[${i}].category`, `no category "${b.category}"`); });
+  customs.forEach((b) => { if (isObj(b) && typeof b.id === 'string' && ![...cats].some((c) => isObj(c) && Array.isArray(c.blocks) && c.blocks.includes(b.id))) warn(`customBlocks.${b.id}`, 'is not listed in any category, so it will not appear in the toolbox'); });
+
+  if (p.boolToInt !== undefined) { if (typeof p.boolToInt !== 'string' || !p.boolToInt.includes('{a}')) err('boolToInt', 'must be text containing {a}, e.g. "int({a})"'); else if (!/^[A-Za-z_][\w.:]*\(\{a\}\)$/.test(p.boolToInt)) warn('boolToInt', 'use the form name({a}); other forms cannot be read back from typed code and will pile up on every edit'); }
+  if (p.indexBase !== undefined && !Number.isInteger(p.indexBase)) err('indexBase', 'must be a whole number (0 or 1)');
+  if (p.opTemplates !== undefined) { if (!isObj(p.opTemplates)) err('opTemplates', 'must be an object like { "/": "int({a} / {b})" }'); else for (const [o, t] of Object.entries(p.opTemplates)) if (typeof t !== 'string' || !t.includes('{a}') || !t.includes('{b}')) err(`opTemplates.${o}`, 'must contain {a} and {b}'); }
+  if (p.iter !== undefined && !(Array.isArray(p.iter) && p.iter.every((x) => typeof x === 'string' && IDENT.test(x)))) err('iter', 'must be an array of identifiers');
+  for (const k of ['prelude', 'postlude', 'skip'] as const) if (p[k] !== undefined && !(Array.isArray(p[k]) && (p[k] as unknown[]).every((x) => typeof x === 'string'))) err(k, 'must be an array of text lines');
+  if (Array.isArray(p.skip)) (p.skip as string[]).forEach((s, i) => { try { new RegExp(s); } catch { err(`skip[${i}]`, 'is not a valid regular expression'); } });
+  if (p.bodyIndent !== undefined && !(Number.isInteger(p.bodyIndent) && (p.bodyIndent as number) >= 0)) err('bodyIndent', 'must be a whole number, 0 or more');
+  if ((p.prelude as string[] | undefined)?.length && p.bodyIndent === undefined && (p.prelude as string[]).some((l) => l.trimEnd().endsWith('{'))) warn('bodyIndent', 'prelude opens a block; set "bodyIndent": 1 to indent the program inside it');
+
+  if (errors.length) return { errors, warnings };
+  const pack = { ...(p as unknown as LanguageConfigJSON), version: typeof p.version === 'string' ? p.version : '1.0', fileExtension: ext, customBlocks: customs };
+  return { pack, errors, warnings };
+}
+
+export interface CustomRef { pack: LanguageConfigJSON; def: CustomBlockDef; key: string }
+export const customKey = (packId: string, blockId: string) => `${packId}.${blockId}`;
+export const indexCustom = (packs: LanguageConfigJSON[]): Map<string, CustomRef> => {
+  const m = new Map<string, CustomRef>();
+  for (const pack of packs) for (const def of pack.customBlocks ?? []) m.set(customKey(pack.id, def.id), { pack, def, key: customKey(pack.id, def.id) });
+  return m;
+};
