@@ -217,6 +217,14 @@ export function parseCode(text: string, l: LanguageConfigJSON): { prog?: Stmt[];
       for (const k of C.skips) { const m = s.match(k.re); if (!m) continue; if (k.companion && !(m[1] && listNames.has(m[1]))) continue; if (!k.companion && m[1]) listNames.add(m[1]); skipped = true; break; }
       if (skipped) continue;
       const id = `L${ln + 1}`;
+      // Python's special statements (especially `def`) must be attached only after
+      // closing any blocks whose indentation has ended. Otherwise a function
+      // written after an if/loop is accidentally appended to that block's body.
+      // Keep else/elif attached to the preceding if; closeIf() handles those.
+      const isElseLine = !!((C.elseRe && C.elseRe.test(s)) || (C.elseifRe && C.elseifRe.test(s)));
+      if (l.id === 'python' && !isElseLine) {
+        while (top().mode === 'indent' && top().col >= col && top().col >= 0) stack.pop();
+      }
       // Python function definitions are part of the neutral AST, not custom language-pack statements.
       if (l.id === 'python') {
         const fm = s.match(/^def\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*:\s*$/);
