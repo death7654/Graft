@@ -1,0 +1,218 @@
+mod runner;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Emitter, Manager};
+
+/// Language packs live as one `<id>.json` file each in `<app config dir>/languages`.
+/// Users can also drop a pack file in that folder by hand; it is picked up on the next start.
+fn packs_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| e.to_string())?
+        .join("languages");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// A pack id becomes a file name, so only plain letters, digits, '-' and '_' are accepted.
+fn safe_stem(id: &str) -> Result<String, String> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        Ok(id.to_string())
+    } else {
+        Err(format!("\"{id}\" is not a valid language id"))
+    }
+}
+
+/// Keeps only the file-name part and refuses names that are empty or hidden.
+fn safe_file_name(name: &str) -> Result<String, String> {
+    let base = Path::new(name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if base.is_empty() || base.starts_with('.') {
+        Err(format!("\"{name}\" is not a valid file name"))
+    } else {
+        Ok(base)
+    }
+}
+
+/// `program.py` -> `program (1).py` when the name is already taken.
+fn unique_path(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = Path::new(name);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|e| format!(".{e}"))
+        .unwrap_or_default();
+    (1..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|c| !c.exists())
+        .expect("an unused name always exists")
+}
+
+#[tauri::command]
+fn language_packs_dir(app: AppHandle) -> Result<String, String> {
+    Ok(packs_dir(&app)?.to_string_lossy().into_owned())
+}
+
+/// Returns `(file name, file text)` for every `*.json` in the packs folder, sorted by name.
+/// Unreadable files are skipped; the front end validates what it receives.
+#[tauri::command]
+fn list_language_packs(app: AppHandle) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(packs_dir(&app)?).map_err(|e| e.to_string())? {
+        let path = match entry {
+            Ok(e) => e.path(),
+            Err(_) => continue,
+        };
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let (Some(name), Ok(text)) = (
+            path.file_name().and_then(|n| n.to_str()),
+            fs::read_to_string(&path),
+        ) {
+            out.push((name.to_string(), text));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+/// Writes through a temporary file so a crash never leaves half a pack behind.
+#[tauri::command]
+fn save_language_pack(app: AppHandle, id: String, content: String) -> Result<(), String> {
+    let dir = packs_dir(&app)?;
+    let stem = safe_stem(&id)?;
+    let tmp = dir.join(format!("{stem}.json.tmp"));
+    fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dir.join(format!("{stem}.json"))).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_language_pack(app: AppHandle, id: String) -> Result<(), String> {
+    let path = packs_dir(&app)?.join(format!("{}.json", safe_stem(&id)?));
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Saves exported code or projects into the Downloads folder and returns the full path.
+#[tauri::command]
+fn save_text(app: AppHandle, filename: String, content: String) -> Result<String, String> {
+    let name = safe_file_name(&filename)?;
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = unique_path(&dir, &name);
+    fs::write(&path, content).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Writes a whole project into a new folder in Downloads and returns its path.
+#[tauri::command]
+fn export_project(app: AppHandle, name: String, files: Vec<runner::ProjectFile>) -> Result<String, String> {
+    let base = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| e.to_string())?;
+    fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let dir = unique_path(&base, &safe_file_name(&name)?);
+    fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    runner::write_files(&files, &dir)?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// Runs on a worker thread, in a fresh folder that is removed afterwards.
+#[tauri::command]
+async fn run_native(app: AppHandle, request: runner::RunRequest) -> Result<runner::RunResult, String> {
+    let stamp = std::time::UNIX_EPOCH.elapsed().map_err(|e| e.to_string())?.as_nanos();
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join(format!("run-{stamp}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let live: runner::Live = std::sync::Arc::new(move |chunk: &str| {
+        let _ = app.emit("run-output", chunk);
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = runner::run(&request, &dir, live);
+        let _ = fs::remove_dir_all(&dir);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn stop_native() {
+    runner::STOP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            language_packs_dir,
+            list_language_packs,
+            save_language_pack,
+            remove_language_pack,
+            save_text,
+            export_project,
+            run_native,
+            stop_native
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pack_ids_cannot_escape_the_folder() {
+        assert!(safe_stem("lua").is_ok());
+        assert!(safe_stem("my-pack_2").is_ok());
+        for bad in ["", "../x", "a/b", "a\\b", ".hidden", "a b", "x.json"] {
+            assert!(safe_stem(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn export_names_keep_only_the_file_part() {
+        assert_eq!(safe_file_name("program.py").unwrap(), "program.py");
+        assert_eq!(safe_file_name("../../etc/passwd").unwrap(), "passwd");
+        assert!(safe_file_name("").is_err());
+        assert!(safe_file_name(".bashrc").is_err());
+    }
+
+    #[test]
+    fn taken_names_get_a_counter() {
+        let dir = std::env::temp_dir().join(format!("graft-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("program.py"), "").unwrap();
+        fs::write(dir.join("program (1).py"), "").unwrap();
+        assert_eq!(unique_path(&dir, "program.py"), dir.join("program (2).py"));
+        assert_eq!(unique_path(&dir, "other.c"), dir.join("other.c"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
