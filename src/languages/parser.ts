@@ -4,7 +4,7 @@ import { commentPrefix, DEFAULT_ITER } from './generator';
 
 const LEVELS = [['or'], ['and'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/', '%']];
 const WORD: Record<string, string> = { '||': 'or', or: 'or', '&&': 'and', and: 'and', '//': '/', '~=': '!=' };
-const TOKEN = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+|[A-Za-z_]\w*|==|!=|<=|>=|&&|\|\||~=|\/\/|[-+*/%<>()!\[\].,:]/g;
+const TOKEN = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+(?:\.\d+)?|[A-Za-z_]\w*|==|!=|<=|>=|&&|\|\||~=|\/\/|[-+*/%<>()!\[\].,:]/g;
 const IDENT = '[A-Za-z_]\\w*';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -83,15 +83,17 @@ function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
       }
     }
     if (x === '(') { const e = lvl(0); close(); return e; }
-    if (/^\d+$/.test(x)) return { k: 'num', v: +x };
+    if (/^\d+(\.\d+)?$/.test(x)) return { k: 'num', v: +x };
     if (x[0] === '"' || x[0] === "'") return { k: 'str', v: x.slice(1, -1).replace(/\\(.)/g, '$1') };
     if (/^(true|True)$/.test(x)) return { k: 'num', v: 1 };
     if (/^(false|False)$/.test(x)) return { k: 'num', v: 0 };
     if (x === 'len' && t[i] === '(') { i++; const a = lvl(0); close(); return { k: 'len', a }; }
-    if (/^[A-Za-z_]\w*$/.test(x) && t[i] === '(') {
+    let name = x;
+    while (/^[A-Za-z_]/.test(x) && t[i] === '.' && t[i + 1] !== 'length' && /^[A-Za-z_]/.test(t[i + 1] ?? '')) { name += `.${t[i + 1]}`; i += 2; }
+    if (/^[A-Za-z_][\w.]*$/.test(name) && t[i] === '(') {
       i++; const args: Expr[] = [];
       if (t[i] !== ')') { for (;;) { args.push(lvl(0)); if (t[i] === ')') break; if (t[i++] !== ',') throw new Error('Expected a comma between arguments'); } }
-      close(); return { k: 'call', name: x, args };
+      close(); return { k: 'call', name, args };
     }
     if (/^[A-Za-z_]/.test(x)) return { k: 'var', n: x };
     throw new Error(`Unexpected "${x}"`);
@@ -159,6 +161,7 @@ function compileLanguage(l: LanguageConfigJSON): Compiled {
     const ls = (Array.isArray(h) ? h : [h]).flatMap((x) => x.split('\n'));
     ls.forEach((line, i) => skips.push({ re: compile(line.trim(), (k) => (k === 'name' ? { kind: 'name' } : { kind: 'ignore' })).re, companion: i > 0 }));
   }
+  if (l.functions?.def.close) closers.add(l.functions.def.close.trim());
   const ie = l.templates.if; let elseifKeys: string[] = [];
   const elseifC = ie?.elseif ? compile(ie.elseif.trim(), builtinSlot) : undefined; if (elseifC) elseifKeys = elseifC.groups.map((g) => g.key);
   const out: Compiled = { rules, skips, elseRe: ie?.else ? new RegExp(`^${esc(ie.else.trim()).replace(/\s+/g, '\\s*')}$`) : undefined, elseifRe: elseifC?.re, elseifKeys, closers };
@@ -199,7 +202,7 @@ function normalise(ss: Stmt[], l: LanguageConfigJSON): Stmt[] {
   });
 }
 
-interface Frame { mode: 'brace' | 'indent'; col: number; body: Stmt[]; ifStmt?: Extract<Stmt, { kind: 'if' }> }
+interface Frame { fn?: boolean; mode: 'brace' | 'indent'; col: number; body: Stmt[]; ifStmt?: Extract<Stmt, { kind: 'if' }> }
 
 /** Reads code written in the active language back into the neutral program (the inverse of generate()). */
 export function parseCode(text: string, l: LanguageConfigJSON): { prog?: Stmt[]; error?: { line: number; msg: string } } {
@@ -213,43 +216,40 @@ export function parseCode(text: string, l: LanguageConfigJSON): { prog?: Stmt[];
     const col = raw.length - raw.trimStart().length;
     try {
       if (C.closers.has(s)) { while (top().mode === 'indent' && top().col >= 0) stack.pop(); if (top().mode === 'brace') stack.pop(); continue; }
+      const id = `L${ln + 1}`;
+      const fx = l.functions;
+      const isElseLine = !!((C.elseRe && C.elseRe.test(s)) || (C.elseifRe && C.elseifRe.test(s)));
+      const dedent = () => { if (!isElseLine) while (top().mode === 'indent' && top().col >= col && top().col >= 0) stack.pop(); };
+      if (fx?.top && s.endsWith(');') && new RegExp(`^(${Object.values(fx.types ?? {}).map(esc).join('|')})\\s*[A-Za-z_]\\w*\\s*\\(`).test(s)) continue; // prototype
+      if (fx) { // functions are read before skip rules, so "return 0;" inside a function is kept
+        const types = fx.types ? Object.values(fx.types).map(esc).join('|') : '';
+        const slots: Record<string, string> = { name: `(?<name>${IDENT})`, params: '(?<params>.*?)', type: `(?:${types})`, value: '(?<value>.+?)', args: '(?<args>.*)' };
+        const match = (tpl: string) => s.match(new RegExp(`^${tplRegex(tpl, (k) => slots[k] ?? '.*?')}$`));
+        const def = match(fx.def.open)?.groups;
+        if (def && def.name !== 'main') {
+          const pre = (fx.param ?? '{name}').split('{name}')[0];
+          const raw = def.params.trim();
+          const params = !raw || raw === fx.noParams ? [] : raw.split(',').map((x) => (fx.param?.includes('{type}') ? /[A-Za-z_]\w*$/.exec(x.trim())?.[0] ?? '' : x.trim().replace(pre, '')));
+          if (params.some((x) => !/^[A-Za-z_]\w*$/.test(x)) || new Set(params).size !== params.length) throw new Error('Invalid or duplicate function parameter');
+          dedent();
+          const fn: Stmt = { id, kind: 'function', name: def.name, params, body: [] };
+          top().body.push(fn); stack.push({ mode: fx.def.close ? 'brace' : 'indent', col, body: fn.body, fn: true }); continue;
+        }
+        if (!fx.def.close) dedent();
+        if (stack.some((f) => f.fn)) {
+          if (s === fx.returnVoid) { top().body.push({ id, kind: 'return' }); continue; }
+          const r = match(fx.return)?.groups;
+          if (r) { top().body.push({ id, kind: 'return', value: parseExpr(r.value, l) }); continue; }
+        }
+      }
       let skipped = false;
       for (const k of C.skips) { const m = s.match(k.re); if (!m) continue; if (k.companion && !(m[1] && listNames.has(m[1]))) continue; if (!k.companion && m[1]) listNames.add(m[1]); skipped = true; break; }
       if (skipped) continue;
-      const id = `L${ln + 1}`;
-      // Python's special statements (especially `def`) must be attached only after
-      // closing any blocks whose indentation has ended. Otherwise a function
-      // written after an if/loop is accidentally appended to that block's body.
-      // Keep else/elif attached to the preceding if; closeIf() handles those.
-      const isElseLine = !!((C.elseRe && C.elseRe.test(s)) || (C.elseifRe && C.elseifRe.test(s)));
-      if (l.id === 'python' && !isElseLine) {
-        while (top().mode === 'indent' && top().col >= col && top().col >= 0) stack.pop();
-      }
-      // Python function definitions are part of the neutral AST, not custom language-pack statements.
-      if (l.id === 'python') {
-        const fm = s.match(/^def\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*:\s*$/);
-        if (fm) {
-          const params = fm[2].trim() ? fm[2].split(',').map((x) => x.trim()) : [];
-          if (params.some((x) => !/^[A-Za-z_]\w*$/.test(x)) || new Set(params).size !== params.length) throw new Error('Invalid or duplicate function parameter');
-          const fn: Stmt = { id, kind: 'function', name: fm[1], params, body: [] };
-          top().body.push(fn); stack.push({ mode: 'indent', col, body: fn.body }); continue;
-        }
-        const rm = s.match(/^return(?:\s+(.+))?$/);
-        if (rm) { top().body.push({ id, kind: 'return', value: rm[1] ? parseExpr(rm[1], l) : undefined }); continue; }
-        // Do not treat language statements such as print(...) as UDF calls.
-        // Built-in statement templates must get the first chance to parse the line;
-        // otherwise `print(...)` inside a function body becomes an invocation of a
-        // user-defined function named `print`, which crashes the simulator.
-        const matchesBuiltinStatement = C.rules.some((r) => r.re.test(s));
-        const cm = matchesBuiltinStatement ? null : s.match(/^([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
-        if (cm) {
-          const args: Expr[] = [];
-          if (cm[2].trim()) { // split only commas at the outer call level
-            let depth = 0, quote = '', part = '';
-            for (const ch of cm[2]) { if (quote) { part += ch; if (ch === quote) quote = ''; continue; } if (ch === '"' || ch === "'") { quote = ch; part += ch; } else if ('(['.includes(ch)) { depth++; part += ch; } else if (')]'.includes(ch)) { depth--; part += ch; } else if (ch === ',' && depth === 0) { args.push(parseExpr(part, l)); part = ''; } else part += ch; }
-            if (part.trim()) args.push(parseExpr(part, l));
-          }
-          top().body.push({ id, kind: 'invoke', name: cm[1], args }); continue;
+      if (fx && !C.rules.some((r) => r.re.test(s))) {
+        const call = s.match(new RegExp(`^${tplRegex(fx.call, (k) => (k === 'name' ? `(?<name>${IDENT}(?:\\.${IDENT})*)` : '(?<args>.*)'))}$`))?.groups;
+        if (call) {
+          const e = parseExpr(`${call.name}(${call.args})`, l);
+          if (e.k === 'call') { dedent(); top().body.push({ id, kind: 'invoke', name: e.name, args: e.args }); continue; }
         }
       }
       const closeIf = () => {

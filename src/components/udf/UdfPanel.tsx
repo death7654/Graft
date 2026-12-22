@@ -24,7 +24,7 @@ function parseCases(text: string): { cases: UdfTestCase[]; error?: string } {
   return { cases };
 }
 
-export function UdfPanel({ api }: { api: Api }) {
+export function UdfPanel({ api, onUse }: { api: Api; onUse: (u: UdfDefinition) => string | null }) {
   const [form, setForm] = useState(blank);
   const [tests, setTests] = useState("[5]\n[0] => 1");
   const [msgs, setMsgs] = useState<{ kind: "err" | "ok" | "warn"; text: string }[]>([]);
@@ -48,7 +48,8 @@ export function UdfPanel({ api }: { api: Api }) {
     const r = api.save(draft);
     if (!r.ok) return setMsgs(r.errors.map((text) => ({ kind: "err", text })));
     setForm({ ...form, id: r.udf.id });
-    setMsgs([{ kind: "ok", text: `Saved ${r.udf.name}()` }, ...r.warnings.map((text) => ({ kind: "warn" as const, text }))]);
+    const problem = onUse(r.udf);
+    setMsgs([{ kind: problem ? "err" : "ok", text: problem ?? `Saved ${r.udf.name}() and added its blocks` }, ...r.warnings.map((text) => ({ kind: "warn" as const, text }))]);
   };
 
   const del = (u: UdfDefinition) => {

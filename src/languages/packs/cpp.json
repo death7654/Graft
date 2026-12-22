@@ -33,12 +33,14 @@
     "strConcat": true,
     "decl": {
       "int": "int {name} = {value};",
-      "str": "std::string {name} = {value};"
+      "str": "std::string {name} = {value};",
+      "float": "double {name} = {value};"
     },
     "hoist": {
       "int": "int {name}{};",
       "str": "std::string {name};",
-      "list": "std::vector<int> {name};"
+      "list": "std::vector<int> {name};",
+      "float": "double {name};"
     }
   },
   "categories": [
@@ -158,7 +160,8 @@
           "arg": "name",
           "type": "int"
         }
-      ]
+      ],
+      "sim": "input"
     },
     {
       "id": "cpp_endl",
@@ -199,6 +202,29 @@
   ],
   "boolToInt": "int({a})",
   "skip": [
-    "^(?:int|std::string) [A-Za-z_]\\w*;$"
-  ]
+    "^(?:int|std::string) [A-Za-z_]\\w*;$",
+    "^#include .+$"
+  ],
+  "functions": {
+    "def": {
+      "open": "{type} {name}({params}) {",
+      "close": "}"
+    },
+    "call": "{name}({args});",
+    "return": "return {value};",
+    "returnVoid": "return;",
+    "param": "{type} {name}",
+    "top": true,
+    "types": {
+      "int": "int",
+      "float": "double",
+      "str": "std::string",
+      "void": "void"
+    }
+  },
+  "modules": {
+    "import": "#include \"{module}.h\"",
+    "library": "#include <{lib}>",
+    "header": true
+  }
 }

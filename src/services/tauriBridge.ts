@@ -10,6 +10,17 @@ const download = (filename: string, content: string) => {
   a.download = filename; a.click(); URL.revokeObjectURL(a.href);
 };
 
+export interface RunRequest { code: string; ext: string; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
+export interface RunResult { stage: 'compile' | 'run'; code: number | null; stdout: string; stderr: string }
+export const canRunNative = inTauri;
+export const runNative = (request: RunRequest) => invoke<RunResult>('run_native', { request });
+
+export const stopNative = () => invoke<void>('stop_native');
+export async function onRunOutput(f: (chunk: string) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<string>('run-output', (e) => f(e.payload));
+}
+
 /** Desktop: writes into the user's Downloads folder and returns the path. Browser: starts a download and returns null. */
 export async function saveText(filename: string, content: string): Promise<string | null> {
   if (inTauri()) { try { return await invoke<string>('save_text', { filename, content }); } catch { /* command not available: fall through to download */ } }

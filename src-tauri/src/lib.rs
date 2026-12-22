@@ -1,6 +1,8 @@
+mod runner;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// Language packs live as one `<id>.json` file each in `<app config dir>/languages`.
 /// Users can also drop a pack file in that folder by hand; it is picked up on the next start.
@@ -126,6 +128,29 @@ fn save_text(app: AppHandle, filename: String, content: String) -> Result<String
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Runs on a worker thread, in a fresh folder that is removed afterwards.
+#[tauri::command]
+async fn run_native(app: AppHandle, request: runner::RunRequest) -> Result<runner::RunResult, String> {
+    let stamp = std::time::UNIX_EPOCH.elapsed().map_err(|e| e.to_string())?.as_nanos();
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join(format!("run-{stamp}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let live: runner::Live = std::sync::Arc::new(move |chunk: &str| {
+        let _ = app.emit("run-output", chunk);
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = runner::run(&request, &dir, live);
+        let _ = fs::remove_dir_all(&dir);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn stop_native() {
+    runner::STOP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -135,7 +160,9 @@ pub fn run() {
             list_language_packs,
             save_language_pack,
             remove_language_pack,
-            save_text
+            save_text,
+            run_native,
+            stop_native
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

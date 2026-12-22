@@ -166,5 +166,22 @@
       "valueType": "int"
     }
   ],
-  "boolToInt": "int({a})"
+  "boolToInt": "int({a})",
+  "functions": {
+    "def": {
+      "open": "def {name}({params}):"
+    },
+    "call": "{name}({args})",
+    "return": "return {value}",
+    "returnVoid": "return",
+    "global": "global {name}"
+  },
+  "skip": [
+    "^global \\w+$",
+    "^(from [\\w.]+ )?import .+$"
+  ],
+  "modules": {
+    "import": "from {module} import {names}",
+    "library": "import {lib}"
+  }
 }

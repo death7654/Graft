@@ -118,5 +118,22 @@
       "open": "continue;"
     }
   },
-  "boolToInt": "Number({a})"
+  "boolToInt": "Number({a})",
+  "functions": {
+    "def": {
+      "open": "function {name}({params}) {",
+      "close": "}"
+    },
+    "call": "{name}({args});",
+    "return": "return {value};",
+    "returnVoid": "return;"
+  },
+  "modules": {
+    "import": "const { {names} } = require(\"./{module}\");",
+    "library": "const {lib} = require(\"{lib}\");",
+    "export": "module.exports = { {names} };"
+  },
+  "skip": [
+    "^(const .*= require\\(.*\\);?|module\\.exports.*)$"
+  ]
 }

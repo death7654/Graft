@@ -1,0 +1,144 @@
+{
+  "id": "lua",
+  "name": "Lua",
+  "version": "2.0",
+  "fileExtension": "lua",
+  "description": "Lua 5.3+. Lists start at 1.",
+  "syntaxHighlightMode": "plain",
+  "indent": "    ",
+  "binary": "{a} {op} {b}",
+  "ops": {
+    "!=": "~="
+  },
+  "len": "#{a}",
+  "idx": "{a}[{b}]",
+  "categories": [
+    {
+      "id": "flow",
+      "name": "Flow",
+      "colour": 45,
+      "blocks": [
+        "flow_repeat",
+        "flow_for",
+        "flow_while",
+        "flow_if",
+        "flow_ifelse",
+        "flow_break"
+      ]
+    },
+    {
+      "id": "vars",
+      "name": "Variables",
+      "colour": 330,
+      "blocks": [
+        "set_var",
+        "change_var",
+        "var_get",
+        "push"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math",
+      "colour": 120,
+      "blocks": [
+        "num",
+        "str",
+        "binop",
+        "not",
+        "len",
+        "idx"
+      ]
+    },
+    {
+      "id": "io",
+      "name": "I/O",
+      "colour": 200,
+      "blocks": [
+        "print"
+      ]
+    }
+  ],
+  "templates": {
+    "set": {
+      "open": "{name} = {value}"
+    },
+    "change": {
+      "open": "{name} = {name} + {value}"
+    },
+    "print": {
+      "open": "print({value})"
+    },
+    "push": {
+      "open": "table.insert({name}, {value})"
+    },
+    "repeat": {
+      "open": "for {iter} = 1, {times} do",
+      "close": "end"
+    },
+    "for": {
+      "open": "for {name} = {from}, {to} - 1 do",
+      "close": "end"
+    },
+    "while": {
+      "open": "while {cond} do",
+      "close": "end"
+    },
+    "if": {
+      "open": "if {cond} then",
+      "close": "end",
+      "else": "else",
+      "elseif": "elseif {cond} then"
+    },
+    "break": {
+      "open": "break"
+    }
+  },
+  "functions": {
+    "def": {
+      "open": "function {name}({params})",
+      "close": "end"
+    },
+    "call": "{name}({args})",
+    "return": "return {value}",
+    "returnVoid": "return"
+  },
+  "highlight": {
+    "lineComment": "--",
+    "keywords": [
+      "and",
+      "break",
+      "do",
+      "else",
+      "elseif",
+      "end",
+      "for",
+      "function",
+      "if",
+      "local",
+      "not",
+      "or",
+      "return",
+      "then",
+      "while"
+    ]
+  },
+  "opTemplates": {
+    "/": "math.floor({a} / {b})"
+  },
+  "not": "not {a}",
+  "indexBase": 1,
+  "typing": {
+    "strConcat": false,
+    "hoist": {
+      "list": "local {name} = {}"
+    }
+  },
+  "modules": {
+    "import": "require(\"{module}\")",
+    "library": "local {lib} = require(\"{lib}\")"
+  },
+  "skip": [
+    "^(local \\w+ = )?require\\(.*\\)$"
+  ]
+}

@@ -27,7 +27,13 @@ export type BuiltinKind = Exclude<StmtKind, 'custom' | 'function' | 'return' | '
 export const BUILTIN_KINDS: BuiltinKind[] = ['set', 'change', 'print', 'push', 'repeat', 'for', 'while', 'if', 'break', 'continue'];
 
 /* ---------- language packs (JSON) ---------- */
-export type VarType = 'int' | 'str' | 'list';
+export type VarType = 'int' | 'float' | 'str' | 'list';
+
+/** How a language writes functions. `param` and `types` are for typed languages; `top` puts definitions above main(). */
+export interface FunctionSyntax {
+  def: { open: string; close?: string }; call: string; return: string; returnVoid: string;
+  param?: string; noParams?: string; global?: string; types?: { int: string; float: string; str: string; void: string }; top?: boolean;
+}
 
 /** `else` is the line that separates an if body from its else body, e.g. "} else {" or "else:".
  *  `elseif` is the chained form ("elif {cond}:"). `alts` are extra spellings accepted only when reading code back. */
@@ -62,7 +68,7 @@ export interface CustomBlockDef {
   /** Type produced by a value block. */
   valueType?: VarType;
   /** How the step-by-step simulator treats it: "print" shows the first input/field in the console; default is "not simulated". */
-  sim?: 'none' | 'print';
+  sim?: 'none' | 'print' | 'input';
 }
 
 export interface HighlightConfig { keywords?: string[]; lineComment?: string; blockComment?: [string, string]; strings?: string[]; preprocessor?: boolean }
@@ -86,6 +92,8 @@ export interface LanguageConfigJSON {
   /** Extra regular expressions (matched against a trimmed line) that code reading should ignore. */
   skip?: string[];
   typing?: Typing;
+  functions?: FunctionSyntax;
+  modules?: { import: string; library: string; export?: string; header?: boolean };
   categories: CategoryDef[];
   templates: Partial<Record<BuiltinKind, Template>>;
   customBlocks?: CustomBlockDef[];
@@ -97,5 +105,5 @@ export interface VariableEntry { name: string; type: string; value: string; scop
 export interface HeapObject { id: string; kind: 'array'; items: (number | string)[] }
 export interface MemorySnapshot { variables: VariableEntry[]; heap: HeapObject[]; slotsUsed: number }
 export interface ExecutionStep { index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
-export type PanelId = 'exec' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';
+export type PanelId = 'exec' | 'native' | 'tasks' | 'udf' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';
 export interface WorkspaceLayout { swapped: boolean; split: number; dock: PanelId[] }

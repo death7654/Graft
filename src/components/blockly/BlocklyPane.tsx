@@ -1,3 +1,4 @@
+import { walkStmts } from '../../types/ast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import type { CustomBlockDef, Expr, LanguageConfigJSON, Stmt } from '../../types';
@@ -21,11 +22,11 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'not', message0: 'not %1', args0: [{ type: 'input_value', name: 'A' }], output: null, style: 'math_blocks', tooltip: 'Flips true to false and false to true.' },
   { type: 'len', message0: 'length of %1', args0: [{ type: 'input_value', name: 'A' }], output: 'Number', style: 'math_blocks', tooltip: 'How many items are in a list, or letters in a text.' },
   { type: 'idx', message0: 'item %2 of %1', inputsInline: true, args0: [{ type: 'input_value', name: 'A' }, { type: 'input_value', name: 'B' }], output: null, style: 'math_blocks', tooltip: 'The item at a position in a list. The first item is 0.' },
-  { type: 'num', message0: '%1', args0: [{ type: 'field_number', name: 'V', value: 0, precision: 1 }], output: 'Number', style: 'math_blocks', tooltip: 'A number.' },
+  { type: 'num', message0: '%1', args0: [{ type: 'field_number', name: 'V', value: 0 }], output: 'Number', style: 'math_blocks', tooltip: 'A number.' },
   { type: 'var_get', message0: '%1', args0: [{ type: 'field_input', name: 'N', text: 'x' }], output: null, style: 'var_blocks', tooltip: 'The value of a variable.' },
   { type: 'binop', message0: '%1 %2 %3', inputsInline: true, output: null, style: 'math_blocks', tooltip: 'Do maths or compare two values.',
     args0: [{ type: 'input_value', name: 'A' }, { type: 'field_dropdown', name: 'OP', options: ['+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!=', 'and', 'or'].map((o) => [o, o]) }, { type: 'input_value', name: 'B' }] },
-  { type: 'function_def', message0: 'define function %1 parameters %2 %3', args0: [{ type: 'field_input', name: 'NAME', text: 'greet' }, { type: 'field_input', name: 'PARAMS', text: '' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Define a reusable function. Separate parameter names with commas.', ...stmt },
+  { type: 'function_def', message0: 'define function %1 parameters %2 %3', args0: [{ type: 'field_input', name: 'NAME', text: 'greet' }, { type: 'field_input', name: 'PARAMS', text: '' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Define a reusable function. Separate parameter names with commas.' },
   { type: 'function_call', message0: 'call function %1 with arguments %2', args0: [{ type: 'field_input', name: 'NAME', text: 'greet' }, { type: 'field_input', name: 'ARGS', text: '' }], style: 'flow_blocks', tooltip: 'Call a function. Enter comma-separated arguments.', ...stmt },
   { type: 'function_call_value', message0: 'result of %1 with arguments %2', args0: [{ type: 'field_input', name: 'NAME', text: 'add' }, { type: 'field_input', name: 'ARGS', text: '' }], output: null, style: 'math_blocks', tooltip: 'Call a function that returns a value.' },
   { type: 'function_return', message0: 'return %1', args0: [{ type: 'input_value', name: 'VALUE' }], style: 'flow_blocks', tooltip: 'Return a value from the current function.', ...stmt },
@@ -83,7 +84,39 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
   }
   return out;
 };
-const toProgram = (w: Blockly.Workspace): Stmt[] => w.getTopBlocks(true).flatMap((b) => stmts(b));
+const toProgram = (w: Blockly.Workspace): Stmt[] => w.getTopBlocks(true).flatMap((b) => stmts(b))
+  .sort((a, b) => Number(b.kind === 'function') - Number(a.kind === 'function')); // definitions first
+
+/** The main stack on the left, each function as a separate stack beside it. */
+const layout = (prog: Stmt[]) => {
+  const fns: Extract<Stmt, { kind: 'function' }>[] = [];
+  walkStmts(prog, (s) => { if (s.kind === 'function') fns.push(s); });
+  const main = chainS(prog);
+  let y = 56;
+  const blocks = fns.map((f) => {
+    const body = chainS(f.body);
+    const block = { type: 'function_def', x: main ? 460 : 32, y, fields: { NAME: f.name, PARAMS: f.params.join(', ') }, inputs: body ? { DO: body } : {} };
+    y += 140 + f.body.length * 50;
+    return block;
+  });
+  return { blocks: { languageVersion: 0, blocks: [...(main ? [{ ...main.block, x: 32, y: 56 }] : []), ...blocks] } };
+};
+
+/** Workspaces saved before definitions were separate have them inside stacks; pull them out. */
+const detach = (saved: object): object => {
+  const copy = JSON.parse(JSON.stringify(saved)); const out: any[] = [];
+  const clean = (b: any): any => {
+    if (!b) return b;
+    for (const i of Object.values<any>(b.inputs ?? {})) if (i.block) { const c = clean(i.block); if (c) i.block = c; else delete i.block; }
+    const next = b.next ? clean(b.next.block) : undefined;
+    if (next) b.next = { block: next }; else delete b.next;
+    if (b.type !== 'function_def') return b;
+    delete b.next; out.push({ ...b, x: 460, y: 56 + out.length * 200 }); return next;
+  };
+  const tops = (copy.blocks?.blocks ?? []).map((b: any) => { const { x, y } = b; const c = clean(b); return c && { ...c, x, y }; }).filter(Boolean);
+  if (copy.blocks) copy.blocks.blocks = [...tops, ...out];
+  return copy;
+};
 
 type B = { block: Record<string, unknown> };
 const eS = (e: Expr): B => {
@@ -114,7 +147,7 @@ const customS = (def: CustomBlockDef, fields: Record<string, string>, inputs: Re
 const TYPES = { set: 'set_var', change: 'change_var', push: 'push', print: 'print', repeat: 'flow_repeat', for: 'flow_for', while: 'flow_while', if: 'flow_if', break: 'flow_break', continue: 'flow_continue' } as const;
 /** Program -> Blockly serialization, used when code edits are applied back to blocks. */
 const chainS = (ss: Stmt[]): B | undefined => ss.reduceRight<B | undefined>((next, s) => {
-  if (s.kind === 'function') { const cb: Record<string, unknown> = { type: 'function_def', fields: { NAME: s.name, PARAMS: s.params.join(', ') }, inputs: {} }; const c = chainS(s.body); if (c) (cb.inputs as Record<string, unknown>).DO = c; if (next) cb.next = next; return { block: cb }; }
+  if (s.kind === 'function') return next; // definitions are their own stacks (see layout)
   if (s.kind === 'invoke') { const cb: Record<string, unknown> = { type: 'function_call', fields: { NAME: s.name, ARGS: s.args.map((a) => a.k === 'num' ? String(a.v) : a.k === 'str' ? JSON.stringify(a.v) : a.k === 'var' ? a.n : '0').join(', ') } }; if (next) cb.next = next; return { block: cb }; }
   if (s.kind === 'return') { const cb: Record<string, unknown> = { type: 'function_return', inputs: s.value ? { VALUE: eS(s.value) } : {} }; if (next) cb.next = next; return { block: cb }; }
   if (s.kind === 'custom') {
@@ -274,7 +307,7 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });
     ws.current = w; registerLists(w, langRef.current);
     Blockly.Events.disable();
-    const saved = prev ?? readSaved();
+    const raw = prev ?? readSaved(); const saved = raw ? detach(raw) : null;
     try { Blockly.serialization.workspaces.load(saved ?? sample(), w); }
     catch { // never overwrite work we could not read (e.g. it uses a language pack that is gone): keep a copy and start from the sample
       if (saved && !prev) { try { localStorage.setItem(`${KEY}-unreadable`, JSON.stringify(saved)); } catch { /* storage unavailable */ } }
@@ -305,7 +338,7 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
     const w = ws.current; if (!w) return;
     const prog = toProgram(w); if (!registerPacks(packs)) return;
     Blockly.Events.disable();
-    try { w.clear(); const top = chainS(prog); Blockly.serialization.workspaces.load({ blocks: { languageVersion: 0, blocks: top ? [{ ...top.block, x: 32, y: 56 }] : [] } }, w); } finally { Blockly.Events.enable(); }
+    try { w.clear(); Blockly.serialization.workspaces.load(layout(prog), w); } finally { Blockly.Events.enable(); }
     registerLists(w, langRef.current); w.updateToolbox(toolbox(langRef.current) as never);
     cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w));
   }, [packs]);
@@ -321,9 +354,8 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
   }, [activeId]);
   useEffect(() => {
     if (load.n < 1 || !ws.current) return;
-    const top = load.prog ? chainS(load.prog) : undefined;
-    const w = ws.current; Blockly.Events.disable(); // replacing the whole program is not "throwing blocks away"
-    try { w.clear(); Blockly.serialization.workspaces.load(load.prog ? { blocks: { languageVersion: 0, blocks: top ? [{ ...top.block, x: 32, y: 56 }] : [] } } : sample(), w); } finally { Blockly.Events.enable(); }
+        const w = ws.current; Blockly.Events.disable(); // replacing the whole program is not "throwing blocks away"
+    try { w.clear(); Blockly.serialization.workspaces.load(load.prog ? layout(load.prog) : sample(), w); } finally { Blockly.Events.enable(); }
     cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w)); setBin([]);
   }, [load.n]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -1,6 +1,8 @@
 import type { CodeLine, CustomBlockDef, Expr, LanguageConfigJSON, Stmt, VarType } from '../types';
 import { exprsOf, walkExpr, walkStmts } from '../types/ast';
 
+type Fn = Extract<Stmt, { kind: 'function' }>;
+
 type Vars = Record<string, string>;
 /** Only known placeholders are replaced, so literal braces such as Rust's "{}" survive. */
 const fill = (t: string, m: Vars) => t.replace(/\{(\w+)\}/g, (s, k: string) => (k in m ? m[k] : s));
@@ -15,20 +17,22 @@ export const ownDef = (l: LanguageConfigJSON, block: string): CustomBlockDef | u
 const fieldVal = (def: CustomBlockDef, fields: Record<string, string>, n: string) => fields[n] ?? String(def.args?.find((a) => a.name === n)?.default ?? '');
 
 /** Regenerates code from the language-neutral program; the block program is never touched on hot-swap. */
-export function generate(prog: Stmt[], l: LanguageConfigJSON): { lines: CodeLine[]; warnings: string[] } {
+export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; module?: boolean } = {}): { lines: CodeLine[]; warnings: string[] } {
   const lines: CodeLine[] = []; const warnings: string[] = []; const seen = new Set<string>();
   const warn = (m: string) => { if (!seen.has(m)) { seen.add(m); warnings.push(m); } };
   const T = l.typing; const strict = !!T?.strict; const always = /^\(.*\)$/.test(l.binary.trim());
-  const vars = new Map<string, VarInfo>(); const imports: string[] = [];
+  let vars = new Map<string, VarInfo>(); const retTypes = new Map<string, VarType>(); const imports: string[] = [];
   const cmt = commentPrefix(l);
 
   /* ---- type inference (flow-insensitive, in program order) ---- */
   const typeOf = (e: Expr): VarType => {
     switch (e.k) {
       case 'str': return 'str';
+      case 'num': return Number.isInteger(e.v) ? 'int' : 'float';
+      case 'call': return retTypes.get(e.name) ?? 'int';
       case 'var': { const t = vars.get(e.n)?.type; return t === 'list' ? 'int' : t ?? 'int'; }
       case 'idx': { const b = e.a.k === 'var' ? vars.get(e.a.n)?.type : typeOf(e.a); return b === 'str' ? 'str' : 'int'; }
-      case 'bin': return e.op === '+' && (typeOf(e.a) === 'str' || typeOf(e.b) === 'str') ? 'str' : 'int';
+      case 'bin': return e.op === '+' && (typeOf(e.a) === 'str' || typeOf(e.b) === 'str') ? 'str' : ['+', '-', '*', '/', '%'].includes(e.op) && (typeOf(e.a) === 'float' || typeOf(e.b) === 'float') ? 'float' : 'int';
       case 'custom': return ownDef(l, e.block)?.valueType ?? 'int';
       default: return 'int';
     }
@@ -37,10 +41,11 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON): { lines: CodeLine
     const v = vars.get(name);
     if (!v) { vars.set(name, { type, mixed: false, firstBinder: binder, firstTop: binder === 'set' && depth === 0, binders: new Set([binder]) }); return; }
     v.binders.add(binder);
+    if ((v.type === 'int' && type === 'float') || (v.type === 'float' && type === 'int')) { v.type = 'float'; return; }
     if (v.type !== type) { v.mixed = true; if (strict) warn(`"${name}" holds both ${v.type === 'str' ? 'text' : v.type === 'list' ? 'a list' : 'numbers'} and ${type === 'str' ? 'text' : type === 'list' ? 'a list' : 'numbers'}, but ${l.name} needs one type per variable`); }
   };
   const need = (def: CustomBlockDef | undefined) => def?.needs?.forEach((n) => { if (!imports.includes(n)) imports.push(n); });
-  walkStmts(prog, (s, depth) => {
+  const visit = (s: Stmt, depth: number) => {
     switch (s.kind) {
       case 'set': bind(s.name, typeOf(s.value), 'set', depth); break;
       case 'change': bind(s.name, vars.get(s.name)?.type ?? 'int', 'change', depth); break;
@@ -49,7 +54,43 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON): { lines: CodeLine
       case 'custom': { const d = ownDef(l, s.block); need(d); d?.defines?.forEach((x) => { const n = fieldVal(d, s.fields, x.arg); if (n) bind(n, x.type, 'custom', depth); }); break; }
     }
     exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'custom') need(ownDef(l, x.block)); }));
+  };
+  /* Each function has its own variables, so declarations land inside it. */
+  const scopes = new Map<string, Map<string, VarInfo>>();
+  const globals = vars;
+  const known = [...(opts.externs ?? []), ...prog];
+  for (const f of known.filter((s): s is Fn => s.kind === 'function')) {
+    vars = new Map(f.params.map((p) => [p, { type: 'int' as VarType, mixed: false, firstBinder: 'param', firstTop: false, binders: new Set(['param']) }]));
+    scopes.set(f.name, vars);
+    walkStmts(f.body, visit);
+    walkStmts(f.body, (s) => { if (s.kind === 'return' && s.value && !retTypes.has(f.name)) retTypes.set(f.name, typeOf(s.value)); });
+  }
+  vars = globals;
+  walkStmts(prog.filter((s) => s.kind !== 'function'), visit);
+  const fns = known.filter((s): s is Fn => s.kind === 'function');
+  /* Parameter types come from the calls made by the main program. */
+  const paramTypes = new Map<string, VarType[]>();
+  const noteCall = (name: string, args: Expr[]) => { if (!paramTypes.has(name)) paramTypes.set(name, args.map(typeOf)); };
+  walkStmts(opts.callers ?? prog.filter((s) => s.kind !== 'function'), (s) => {
+    if (s.kind === 'invoke') noteCall(s.name, s.args);
+    exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'call') noteCall(x.name, x.args); }));
   });
+  /* A name a function uses but never sets itself is the program-level variable. */
+  const shared = new Set<string>(); const writes = new Map<string, Set<string>>();
+  for (const f of fns) {
+    const scope = scopes.get(f.name)!; const own = new Set(f.params); const used = new Set(scope.keys()); const w = new Set<string>();
+    f.params.forEach((p, i) => { const v = scope.get(p)!; v.type = paramTypes.get(f.name)?.[i] ?? v.type; });
+    walkStmts(f.body, (s) => {
+      if (s.kind === 'set' || s.kind === 'for') own.add(s.name);
+      if (s.kind === 'change') w.add(s.name);
+      exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'var') used.add(x.n); }));
+    });
+    used.forEach((n) => { const g = globals.get(n); if (g && !own.has(n)) { shared.add(n); scope.set(n, { ...g, firstBinder: 'global' }); } });
+    writes.set(f.name, new Set([...w].filter((n) => shared.has(n))));
+    vars = scope; retTypes.delete(f.name);
+    walkStmts(f.body, (s) => { if (s.kind === 'return' && s.value && !retTypes.has(f.name)) retTypes.set(f.name, typeOf(s.value)); });
+    vars = globals;
+  }
 
   /* ---- expressions ---- */
   const lenOf = (a: Expr, name: string) => { const t = a.k === 'var' ? vars.get(a.n)?.type : typeOf(a); return fill(t === 'str' && T?.lenStr ? T.lenStr : l.len ?? 'len({a})', { a: name }); };
@@ -84,7 +125,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON): { lines: CodeLine
           else if (e.op === '==' || e.op === '!=') { const t = e.op === '==' ? T?.strEq : T?.strNe; if (t && ta === tb) { const s = fill(t, { a: ex(e.a), b: ex(e.b) }); return P >= 3 ? `(${s})` : s; } }
           else if (strict && p === 4) warn(`Comparing text with ${e.op} is not supported in ${l.name}`);
         }
-        const o = l.opTemplates?.[e.op];
+        const o = ta === 'float' || tb === 'float' ? undefined : l.opTemplates?.[e.op];
         if (o) return fill(o, { a: arg(e.a, e.op, p, false), b: arg(e.b, e.op, p, true) });
         const text = fill(l.binary, { a: arg(e.a, e.op, p, false), b: arg(e.b, e.op, p, true), op: l.ops?.[e.op] ?? e.op });
         if (always) return text;
@@ -102,14 +143,20 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON): { lines: CodeLine
   };
 
   /* ---- declarations ---- */
-  const hoisted: string[] = []; const inline = new Set<string>(); const declared = new Set<string>();
+  const inline = new Set<string>(); const declared = new Set<string>();
   const lines_ = (t: string | string[]) => (Array.isArray(t) ? t : [t]).flatMap((x) => x.split('\n'));
-  vars.forEach((v, name) => {
-    const decl = T?.decl?.[v.type]; const hoist = T?.hoist?.[v.type];
-    if (v.type !== 'list' && v.firstBinder === 'set' && v.firstTop && decl) { inline.add(name); return; }
-    if (v.type !== 'list' && v.binders.size === 1 && v.binders.has('for')) return; // the loop declares it
-    if (hoist) lines_(hoist).forEach((h) => hoisted.push(fill(h, { name })));
-  });
+  /** Picks inline declarations for the current scope and returns the lines to hoist. */
+  const declare = (): string[] => {
+    const hoisted: string[] = []; inline.clear(); declared.clear();
+    vars.forEach((v, name) => {
+      const decl = T?.decl?.[v.type]; const hoist = T?.hoist?.[v.type];
+      if (v.firstBinder === 'param' || v.firstBinder === 'global') return;
+      if (v.type !== 'list' && v.firstBinder === 'set' && v.firstTop && decl) { inline.add(name); return; }
+      if (v.type !== 'list' && v.binders.size === 1 && v.binders.has('for')) return; // the loop declares it
+      if (hoist) lines_(hoist).forEach((h) => hoisted.push(fill(h, { name })));
+    });
+    return hoisted;
+  };
 
   /* ---- statements ---- */
   const bodyIndent = l.bodyIndent ?? 0; const active: string[] = [];
@@ -121,17 +168,26 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON): { lines: CodeLine
 
   const walk = (ss: Stmt[], d: number) => {
     for (const s of ss) {
+      const fx = l.functions;
+      if (!fx && (s.kind === 'function' || s.kind === 'return' || s.kind === 'invoke')) { unsupported(d, s.kind, s.id); continue; }
       if (s.kind === 'function') {
-        const isC = l.id === 'c' || l.id === 'cpp';
-        const hasReturn = s.body.some((x) => x.kind === 'return');
-        const params = s.params.map((p) => isC ? `int ${p}` : p).join(', ');
-        const head = l.id === 'python' ? `def ${s.name}(${s.params.join(', ')}):` : isC ? `${hasReturn ? 'int' : 'void'} ${s.name}(${params || 'void'}) {` : `${s.name}(${params}) {`;
-        const previous = outputLines; if (isC) outputLines = functionLines;
-        put(isC ? 0 : d, head, s.id); walk(s.body, isC ? 1 : d + 1); if (isC) put(0, '}');
+        const ret = retTypes.get(s.name);
+        const type = fx!.types?.[ret === 'str' || ret === 'float' ? ret : ret ? 'int' : 'void'] ?? '';
+        const params = s.params.map((p, i) => fill(fx!.param ?? '{name}', { name: p, type: fx!.types?.[paramTypes.get(s.name)?.[i] === 'str' ? 'str' : paramTypes.get(s.name)?.[i] === 'float' ? 'float' : 'int'] ?? '' })).join(', ') || fx!.noParams || '';
+        const previous = outputLines; const outer = vars; const saved = [new Set(inline), new Set(declared)];
+        if (fx!.top) outputLines = functionLines;
+        const at = fx!.top ? 0 : d;
+        put(at, fill(fx!.def.open, { name: s.name, params, type }), s.id);
+        vars = scopes.get(s.name) ?? vars;
+        if (fx!.global) writes.get(s.name)?.forEach((name) => put(at + 1, fill(fx!.global!, { name })));
+        declare().forEach((h) => put(at + 1, h));
+        walk(s.body, at + 1);
+        if (fx!.def.close) put(at, fx!.def.close);
+        vars = outer; inline.clear(); declared.clear(); saved[0].forEach((x) => inline.add(x)); saved[1].forEach((x) => declared.add(x));
         outputLines = previous; continue;
       }
-      if (s.kind === 'return') { put(d, s.value ? `return ${sink(s.value)}${l.id === 'python' ? '' : ';'}` : 'return;', s.id); continue; }
-      if (s.kind === 'invoke') { put(d, `${s.name}(${s.args.map((a) => ex(a)).join(', ')})${l.id === 'python' ? '' : ';'}`, s.id); continue; }
+      if (s.kind === 'return') { put(d, s.value ? fill(fx!.return, { value: sink(s.value) }) : fx!.returnVoid, s.id); continue; }
+      if (s.kind === 'invoke') { put(d, fill(fx!.call, { name: s.name, args: s.args.map((a) => ex(a)).join(', ') }), s.id); continue; }
       if (s.kind === 'custom') {
         const def = ownDef(l, s.block);
         if (!def) { warn(`Block "${s.block}" is not available in ${l.name}`); put(d, `${cmt} unsupported: ${s.block}`, s.id); continue; }
@@ -184,14 +240,37 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON): { lines: CodeLine
   const pre = l.prelude ?? []; const preSet = new Set(pre.map((x) => x.trim()));
   const extra = imports.filter((x) => !preSet.has(x.trim()));
   const scaffold = (x: string) => lines.push({ text: x, scaffold: true });
+  // Build the body first, so function definitions exist before the prelude is written.
+  const body: CodeLine[] = []; outputLines = body;
+  if (l.functions?.top && shared.size) { // shared variables live at file scope, above the functions
+    const all = vars; vars = new Map([...all].filter(([n]) => shared.has(n)).map(([n, v]) => [n, { ...v, firstTop: false }]));
+    outputLines = functionLines; declare().forEach((h) => put(0, h)); outputLines = body;
+    vars = new Map([...all].map(([n, v]) => [n, shared.has(n) ? { ...v, firstBinder: 'global' } : v])); 
+  }
+  const mainVars = vars;
+  declare().forEach((h) => put(bodyIndent, h));
+  const local = prog.filter((s): s is Fn => s.kind === 'function');
+  if (l.functions?.top && local.length > 1) { // prototypes, so call order does not matter
+    for (const f of local) {
+      const before = functionLines.length; const at = outputLines;
+      walk([{ ...f, body: [] }], 0); outputLines = at; vars = mainVars;
+      const head = functionLines.splice(before)[0];
+      functionLines.splice(local.indexOf(f), 0, { text: head.text.replace(/\s*\{$/, ';'), scaffold: true });
+    }
+    declare();
+  }
+  walk(prog, bodyIndent);
+  if (opts.module) { // a module has the includes and the functions, but no entry point
+    const top = [...extra, ...pre].filter((x) => /^(#include|import |using )/.test(x)).map((text) => ({ text, scaffold: true }));
+    return { lines: [...top, ...functionLines, ...body.filter((x) => x.text.trim())], warnings };
+  }
   if (extra.length && !pre.some((x) => x.trim() === '{imports}')) extra.forEach(scaffold);
   pre.forEach((x) => {
     if (x.trim() === '{imports}') { extra.forEach(scaffold); return; }
-    if (functionLines.length && /^int\s+main\s*\(/.test(x.trim())) { lines.push(...functionLines, { text: '' }); }
+    if (functionLines.length && /^int\s+main\s*\(/.test(x.trim())) { lines.push(...functionLines, { text: '' }); functionLines.length = 0; }
     scaffold(x);
   });
-  hoisted.forEach((h) => put(bodyIndent, h));
-  walk(prog, bodyIndent);
+  lines.push(...functionLines, ...body);
   (l.postlude ?? []).forEach(scaffold);
   return { lines, warnings };
 }
