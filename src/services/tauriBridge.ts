@@ -38,6 +38,19 @@ export const workspace = {
 };
 
 /** Lets the user pick one or more files and returns their text. Resolves to [] when the dialog is cancelled. */
+/** Picks a whole folder; `keep` decides which files are read. */
+export function openFolder(keep: (path: string, size: number) => boolean): Promise<{ path: string; text: string }[]> {
+  return new Promise((resolve) => {
+    const i = document.createElement('input'); i.type = 'file'; i.setAttribute('webkitdirectory', '');
+    i.onchange = async () => {
+      const chosen = [...(i.files ?? [])].map((f) => ({ f, path: f.webkitRelativePath || f.name })).filter((x) => keep(x.path, x.f.size)).slice(0, 200);
+      resolve(await Promise.all(chosen.map(async (x) => ({ path: x.path, text: await x.f.text() }))));
+    };
+    i.oncancel = () => resolve([]);
+    i.click();
+  });
+}
+
 export function openTextFiles(accept = '.json', multiple = true): Promise<{ name: string; text: string }[]> {
   return new Promise((resolve) => {
     const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple;

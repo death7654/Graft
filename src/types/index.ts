@@ -106,5 +106,5 @@ export interface VariableEntry { name: string; type: string; value: string; scop
 export interface HeapObject { id: string; kind: 'array'; items: (number | string)[] }
 export interface MemorySnapshot { variables: VariableEntry[]; heap: HeapObject[]; slotsUsed: number }
 export interface ExecutionStep { index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
-export type PanelId = 'exec' | 'native' | 'tasks' | 'udf' | 'projects' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';
+export type PanelId = 'exec' | 'native' | 'tasks' | 'udf' | 'projects' | 'files' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';
 export interface WorkspaceLayout { swapped: boolean; split: number; dock: PanelId[] }
