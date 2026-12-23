@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BlocklyPane } from './components/blockly/BlocklyPane';
 import { CodeView } from './components/code/CodeView';
 import { ActivityBar } from './components/layout/ActivityBar';
@@ -10,10 +10,11 @@ import { MemoryVisualizer } from './components/visualizers/MemoryVisualizer';
 import { runProgram } from './engine/interpreter';
 import { useLanguagePacks } from './hooks/useLanguagePacks';
 import { setCustomIndex, simLookup } from './languages/customInfo';
-import { openTextFiles, packStore, saveText } from './services/tauriBridge';
+import { openTextFiles, packStore, saveText, workspace } from './services/tauriBridge';
 import { ChallengePanel } from './components/learn/ChallengePanel';
 import { DebugExtras } from './components/debug/DebugExtras';
 import { breakpoints, registerBreakpointMenu } from './components/debug/breakpoints';
+import { ProjectPanel } from './components/project/ProjectPanel';
 import { UdfPanel } from './components/udf/UdfPanel';
 import { useUdfs } from './hooks/useUdfs';
 import { parseCode } from './languages/parser';
@@ -27,8 +28,8 @@ import { lint } from './analysis/lint';
 import { ComplexityPanel, LearnPanel, QualityPanel } from './components/analysis/Panels';
 import type { PanelId, Stmt, WorkspaceLayout } from './types';
 
-const DEFAULT_LAYOUT: WorkspaceLayout = { swapped: false, split: 0.58, dock: ['exec', 'native', 'tasks', 'udf', 'mem', 'console', 'learn', 'quality', 'bigo', 'lang', 'theme'] };
-const TITLES: Record<PanelId, string> = { exec: 'Run & Debug', native: 'Native Run', tasks: 'Challenges', udf: 'My Functions', mem: 'Memory', console: 'Console', learn: 'Learn', quality: 'Code Quality', bigo: 'Big-O', lang: 'Language', theme: 'Theme' };
+const DEFAULT_LAYOUT: WorkspaceLayout = { swapped: false, split: 0.58, dock: ['exec', 'native', 'tasks', 'udf', 'projects', 'mem', 'console', 'learn', 'quality', 'bigo', 'lang', 'theme'] };
+const TITLES: Record<PanelId, string> = { exec: 'Run & Debug', native: 'Native Run', tasks: 'Challenges', udf: 'My Functions', projects: 'Projects', mem: 'Memory', console: 'Console', learn: 'Learn', quality: 'Code Quality', bigo: 'Big-O', lang: 'Language', theme: 'Theme' };
 const stored = () => { try { return localStorage.getItem('theme') ?? 'dark-plus'; } catch { return 'dark-plus'; } };
 const storedLang = () => { try { return localStorage.getItem('graft-lang') ?? 'python'; } catch { return 'python'; } };
 registerBreakpointMenu();
@@ -79,9 +80,13 @@ export default function App() {
   }, [files, active, program]);
   const full = useMemo(() => [...shared, ...program], [shared, program]);
   const udfs = useUdfs();
+  const [projectName, setProjectName] = useState(() => localStorage.getItem('graft-project-name') ?? 'my-project');
+  const nameProject = (n: string) => { setProjectName(n); try { localStorage.setItem('graft-project-name', n); } catch { /* storage unavailable */ } };
+  const [root, setRoot] = useState(() => localStorage.getItem('graft-root') ?? '');
+  const changeRoot = (r: string) => { setRoot(r); try { localStorage.setItem('graft-root', r); } catch { /* storage unavailable */ } };
   const [mode, setMode] = useState<ImportMode>('import');
   const [shown, setShown] = useState(0);
-  const { outputs, warnings } = useMemo(() => buildProject(saved, active, lang, mode), [saved, active, lang, mode]);
+  const { outputs, warnings } = useMemo(() => buildProject(saved, active, lang, mode, projectName), [saved, active, lang, mode, projectName]);
   const lines = outputs[0].lines;
   const output = outputs[shown] ?? outputs[0];
   const [simInput, setSimInput] = useState('');
@@ -179,19 +184,44 @@ export default function App() {
   };
   const loadPack = async () => { for (const f of await openTextFiles('.json', true)) await installText(f.text, f.name); };
   const dropFiles = async (files: FileList) => { for (const f of [...files].filter((x) => /\.json$/i.test(x.name))) await installText(await f.text(), f.name); };
-  const openProject = async () => {
-    const [f] = await openTextFiles('.json', false); if (!f) return;
+  /* Block ids change on reload, so they are left out when looking for changes. */
+  const snapshot = JSON.stringify({ name: projectName, language: lang.id, mode, files: saved }, (k, v) => (k === 'id' ? undefined : v));
+  const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
+  const [clean, setClean] = useState(() => localStorage.getItem('graft-clean') ?? '');
+  const markClean = (s: string) => { setClean(s); try { localStorage.setItem('graft-clean', s); } catch { /* storage unavailable */ } };
+  const markCleanSoon = () => window.setTimeout(() => markClean(snapshotRef.current), 500); // after the blocks have loaded
+  const newProject = () => { remember(); nameProject('my-project'); show([{ name: 'main', program: [] }], 0); markCleanSoon(); };
+  const saveFolder = async () => {
+    const json = JSON.stringify({ name: projectName, language: lang.id, mode, files: saved, active }, null, 2);
+    const now = snapshot;
     try {
-      const data = JSON.parse(f.text) as { language?: string; program?: Stmt[]; files?: SourceFile[]; active?: number };
+      const path = await workspace.save(root, projectName, [['project.json', json], ...outputs.map((o): [string, string] => [o.name, o.lines.map((l) => l.text).join('\n')])]);
+      markClean(now); setToast(`Saved ${path}`);
+    } catch (e) { setToast(String(e)); }
+  };
+  const openProject = async () => {
+    const [f] = await openTextFiles('.json', false); if (f) loadProject(f.text, f.name);
+  };
+  const loadProject = (text: string, source: string) => {
+    try {
+      const data = JSON.parse(text) as { language?: string; program?: Stmt[]; files?: SourceFile[]; active?: number; name?: string; mode?: ImportMode };
+      if (data.mode === 'import' || data.mode === 'copy') setMode(data.mode);
+      if (typeof data.name === 'string') nameProject(data.name);
       if (data.files?.every((x) => typeof x.name === 'string' && Array.isArray(x.program)) && data.files.length) {
         remember(); if (langs.some((l) => l.id === data.language)) setLangId(data.language!);
-        show(data.files, data.files[data.active ?? 0] ? data.active ?? 0 : 0); return;
+        show(data.files, data.files[data.active ?? 0] ? data.active ?? 0 : 0); markCleanSoon(); return;
       }
       if (!Array.isArray(data.program)) throw new Error('no program in this file');
       if (data.language && langs.some((l) => l.id === data.language)) setLangId(data.language);
       remember(); setLoad((s) => ({ n: s.n + 1, prog: data.program })); setTab('blocks');
-    } catch (e) { setToast(`Could not open ${f.name}: ${e instanceof Error ? e.message : 'invalid file'}`); }
+    } catch (e) { setToast(`Could not open ${source}: ${e instanceof Error ? e.message : 'invalid file'}`); }
   };
+  const saveRef = useRef(saveFolder); saveRef.current = saveFolder;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void saveRef.current(); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
   const exportPack = async () => { const path = await saveText(`${lang.id}.json`, JSON.stringify(lang, null, 2)); setToast(path ? `Saved ${path}` : `Exported ${lang.id}.json`); };
   const removePack = async () => { const was = lang.name; await remove(lang.id); setToast(isBuiltin(lang.id) ? `${was} restored to the built-in version` : `Removed ${was}`); if (!isBuiltin(lang.id)) setLangId('python'); };
 
@@ -199,7 +229,7 @@ export default function App() {
     { label: 'File', items: [
       { label: 'New workspace', icon: 'file', onClick: blank }, { label: 'Open sample program', icon: 'sparkle', onClick: sample }, { label: 'Open project…', icon: 'upload', onClick: openProject }, ...recent.map((r) => ({ label: `Recent: ${r.at}`, icon: 'file' as const, onClick: () => reopen(r) })), { label: 'Load language pack…', icon: 'upload', onClick: loadPack },
       { label: 'Export language pack (JSON)', icon: 'download', onClick: exportPack },
-      { label: 'Export code', icon: 'download', onClick: async () => { for (const o of outputs) await saveText(o.name, o.lines.map((l) => l.text).join('\n')); } },
+      { label: 'Save project folder', icon: 'download', onClick: saveFolder }, { label: 'Export code', icon: 'download', onClick: async () => { for (const o of outputs) await saveText(o.name, o.lines.map((l) => l.text).join('\n')); } },
       { label: 'Export project (JSON)', icon: 'download', onClick: () => saveText('project.json', JSON.stringify({ language: lang.id, files: saved, active }, null, 2)) } ] },
     { label: 'View', items: [
       { label: 'Swap blocks & code', icon: 'swap', kbd: 'Ctrl+\\', onClick: swap }, { label: 'Reset layout', icon: 'reset', onClick: () => setLayout(DEFAULT_LAYOUT) },
@@ -211,7 +241,8 @@ export default function App() {
   const side: Record<PanelId, React.ReactNode> = {
     exec: <><ExecutionVisualizer steps={steps} idx={idx} speed={speed} onSpeed={setSpeed} onSeek={seek} />
       <DebugExtras mem={cur?.memory} input={simInput} onInput={setSimInput} /> </>,
-    native: <RunnerPanel extra={outputs.slice(1).map((o) => ({ name: o.name, content: o.lines.map((l) => l.text).join('\n') }))} stdin={simInput} onStdin={setSimInput} key={lang.id} langId={lang.id} ext={lang.fileExtension} lines={lines} expected={(steps[steps.length - 1]?.output ?? []).join('\n')} onError={(id) => { reset(); setFocus(id); }} />,
+    native: <RunnerPanel extra={outputs.slice(1).map((o) => ({ name: o.name, content: o.lines.map((l) => l.text).join('\n') }))} stdin={simInput} onStdin={setSimInput} key={lang.id} langId={lang.id} entry={outputs[0].name} lines={lines} expected={(steps[steps.length - 1]?.output ?? []).join('\n')} onError={(id) => { reset(); setFocus(id); }} />,
+    projects: <ProjectPanel dirty={snapshot !== clean} onNew={newProject} root={root} onRoot={changeRoot} name={projectName} onName={nameProject} onSave={saveFolder} onOpen={(json) => loadProject(json, projectName)} />,
     udf: <UdfPanel api={udfs} onUse={useFunction} />,
     tasks: <ChallengePanel looped={JSON.stringify(program).match(/"kind":"(for|while|repeat)"/) !== null} output={(steps[steps.length - 1]?.output ?? []).join('\n')} />,
     mem: <MemoryVisualizer mem={cur?.memory} prev={steps[idx - 1]?.memory} />,
@@ -267,7 +298,7 @@ export default function App() {
           <SplitView swapped={layout.swapped} split={layout.split} onSplit={(split) => setLayout((l) => ({ ...l, split }))} single={mobile ? tab : null}
             blocks={<div className="col"><div className="tabstrip">{saved.map((f, i) => (i === active
               ? <span key={i} className="tab"><input aria-label="File name" value={f.name} size={Math.max(f.name.length, 4)} onChange={(e) => rename(e.target.value)} style={{ background: 'transparent', border: 0, color: 'inherit', font: 'inherit' }} />{saved.length > 1 && <button className="ibtn" title="Delete file (kept in Recent)" onClick={closeFile}>×</button>}</span>
-              : <button key={i} className="ibtn" onClick={() => show(saved, i)}>{f.name}</button>))}<button className="ibtn" title="New file" onClick={addFile}>+</button><span className="spacer" />
+              : <button key={i} className="ibtn" onClick={() => show(saved, i)}>{f.name}</button>))}<button className="ibtn" title="New file" onClick={addFile}>+</button><span className="spacer" />{snapshot !== clean && <span title="Unsaved changes">●</span>}<input aria-label="Project name" title="Project name" value={projectName} size={14} data-dirty={snapshot !== clean} onChange={(e) => nameProject(e.target.value)} /><span className="spacer" />
               <button className="ibtn hide-sm" title="Load the sample program" onClick={sample}><Icon d={ICONS.sparkle} size={16} /><span>Sample</span></button></div>
               <div className="fill">{ready ? <BlocklyPane lang={lang} packs={langs} dark={theme.dark} activeId={cur?.blockId ?? focus} load={load} onProgram={setProgram} /> : <p className="hint">Loading languages…</p>}</div></div>}
             code={<div className="col"><div className="tabstrip">

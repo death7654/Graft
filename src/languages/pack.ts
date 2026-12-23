@@ -96,6 +96,10 @@ export function validatePack(raw: unknown): PackReport {
     const f = p.functions;
     if (!isObj(f) || !isObj(f.def) || typeof f.def.open !== 'string' || !['call', 'return', 'returnVoid'].every((k) => typeof f[k] === 'string')) err('functions', 'needs def.open, call, return and returnVoid');
   }
+  if (p.project !== undefined) {
+    const j = p.project;
+    if (!isObj(j) || !['entry', 'source', 'dependency'].every((k) => typeof j[k] === 'string') || !isObj(j.files) || !Object.values(j.files).every((x) => typeof x === 'string')) err('project', 'needs entry, source, dependency and files');
+  }
   if (p.boolToInt !== undefined) { if (typeof p.boolToInt !== 'string' || !p.boolToInt.includes('{a}')) err('boolToInt', 'must be text containing {a}, e.g. "int({a})"'); else if (!/^[A-Za-z_][\w.:]*\(\{a\}\)$/.test(p.boolToInt)) warn('boolToInt', 'use the form name({a}); other forms cannot be read back from typed code and will pile up on every edit'); }
   if (p.indexBase !== undefined && !Number.isInteger(p.indexBase)) err('indexBase', 'must be a whole number (0 or 1)');
   if (p.opTemplates !== undefined) { if (!isObj(p.opTemplates)) err('opTemplates', 'must be an object like { "/": "int({a} / {b})" }'); else for (const [o, t] of Object.entries(p.opTemplates)) if (typeof t !== 'string' || !t.includes('{a}') || !t.includes('{b}')) err(`opTemplates.${o}`, 'must contain {a} and {b}'); }

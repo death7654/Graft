@@ -19,7 +19,19 @@ const libLines = (libs: string | undefined, l: LanguageConfigJSON) => (libs ?? '
   .map((lib) => line(/^(#|import |from |const |local )|require/.test(lib) ? lib : (l.modules?.library ?? '{lib}').replace(/\{lib\}/g, lib)));
 
 /** The source files a project turns into. The first one is the file being edited, and the one that runs. */
-export function buildProject(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode): { outputs: OutputFile[]; warnings: string[] } {
+/** Arranges the files the way the language's `project` section asks, and adds its own files. */
+export function buildProject(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode, name = 'my-project'): { outputs: OutputFile[]; warnings: string[] } {
+  const p = l.project;
+  if (!p) return buildSources(files, active, l, mode, name);
+  const deps = [...new Set(files.flatMap((f) => (f.libs ?? '').split(',')).map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]+$/.test(x)))];
+  const built = buildSources(files.map((f) => ({ ...f, libs: '' })), active, l, mode, name);
+  const fill = (t: string) => t.replace(/\{name\}/g, name.replace(/[^A-Za-z0-9_-]/g, '_')).replace(/\{deps\}/g, deps.map((d) => p.dependency.replace('{lib}', d)).join('\n'));
+  const outputs = built.outputs.map((o, i) => ({ ...o, name: i === 0 ? p.entry : p.source.replace('{file}', o.name) }));
+  Object.entries(p.files).forEach(([file, text]) => outputs.push({ name: file, lines: fill(text).split('\n').map(line) }));
+  return { outputs, warnings: built.warnings };
+}
+
+function buildSources(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode, name = 'my-project'): { outputs: OutputFile[]; warnings: string[] } {
   const me = files[active]; const m = l.modules; const others = files.filter((_, i) => i !== active);
   const own = new Set(fnsOf(me.program).map((f) => f.name));
   const externs = others.flatMap((f) => fnsOf(f.program)).filter((f) => !own.has(f.name));

@@ -1,5 +1,6 @@
 export const ICONS = {
   exec: 'M12 8a4 4 0 014 4v3a4 4 0 01-8 0v-3a4 4 0 014-4z M9 5l2 3 M15 5l-2 3 M4 12h4 M16 12h4 M5 19l3-2 M19 19l-3-2',
+  projects: 'M3 6h6l2 2h10v11H3z',
   udf: 'M9 4H7v6l-3 2 3 2v6h2 M15 4h2v6l3 2-3 2v6h-2',
   tasks: 'M5 4h14v16H5z M8 12l3 3 5-6',
   native: 'M4 5h16v14H4z M7 9l3 3-3 3 M13 15h4',

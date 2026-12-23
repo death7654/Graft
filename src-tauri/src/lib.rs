@@ -1,4 +1,5 @@
 mod runner;
+mod workspace;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -128,6 +129,48 @@ fn save_text(app: AppHandle, filename: String, content: String) -> Result<String
     Ok(path.to_string_lossy().into_owned())
 }
 
+fn root_dir(app: &AppHandle, root: &str) -> Result<PathBuf, String> {
+    if !root.trim().is_empty() {
+        return Ok(PathBuf::from(root.trim()));
+    }
+    Ok(app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(|e| e.to_string())?.join("Graft"))
+}
+
+/// The system folder dialog. None when it is cancelled.
+#[tauri::command]
+async fn pick_folder(app: AppHandle) -> Option<String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        app.dialog().file().blocking_pick_folder().map(|p| p.to_string())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+#[tauri::command]
+fn save_project(app: AppHandle, root: String, name: String, files: Vec<(String, String)>) -> Result<String, String> {
+    Ok(workspace::save(&root_dir(&app, &root)?, &name, &files)?.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn list_projects(app: AppHandle, root: String) -> Result<Vec<String>, String> {
+    Ok(workspace::list(&root_dir(&app, &root)?))
+}
+
+#[tauri::command]
+fn load_project(app: AppHandle, root: String, name: String) -> Result<String, String> {
+    workspace::load(&root_dir(&app, &root)?, &name)
+}
+
+#[tauri::command]
+fn remove_project(app: AppHandle, root: String, name: String) -> Result<bool, String> {
+    workspace::remove(&root_dir(&app, &root)?, &name)
+}
+
 /// Runs on a worker thread, in a fresh folder that is removed afterwards.
 #[tauri::command]
 async fn run_native(app: AppHandle, request: runner::RunRequest) -> Result<runner::RunResult, String> {
@@ -155,12 +198,18 @@ fn stop_native() {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             language_packs_dir,
             list_language_packs,
             save_language_pack,
             remove_language_pack,
             save_text,
+            save_project,
+            pick_folder,
+            list_projects,
+            load_project,
+            remove_project,
             run_native,
             stop_native
         ])

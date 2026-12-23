@@ -16,7 +16,8 @@ pub type Live = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 #[serde(rename_all = "camelCase")]
 pub struct RunRequest {
     pub code: String,
-    pub ext: String,
+    pub entry: String,
+    pub project: bool,
     pub command: String,
     pub flags: Vec<String>,
     pub libs: Vec<String>,
@@ -58,13 +59,31 @@ fn drain(r: impl Read + Send + 'static, live: Live) -> mpsc::Receiver<String> {
     rx
 }
 
+fn install_hint(command: &str) -> &'static str {
+    match command {
+        "gcc" | "g++" => "Install GCC (MinGW-w64 on Windows, build-essential on Ubuntu) and add it to PATH.",
+        "clang" | "clang++" => "Install LLVM/Clang and add it to PATH.",
+        "python" | "python3" => "Install Python 3. On Windows choose the \"python\" preset.",
+        "node" => "Install Node.js from nodejs.org.",
+        "lua" | "lua5.4" | "luajit" => "Install Lua and add it to PATH.",
+        _ => "Install it, or enter its full path in Native Run.",
+    }
+}
+
 fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: u64, live: &Live) -> Result<RunResult, String> {
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Could not start {:?}: {e}", cmd.get_program()))?;
+        .map_err(|e| {
+            let name = cmd.get_program().to_string_lossy().into_owned();
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!("\"{name}\" was not found. {}", install_hint(&name))
+            } else {
+                format!("Could not start \"{name}\": {e}")
+            }
+        })?;
     let out = drain(child.stdout.take().unwrap(), live.clone());
     let err = drain(child.stderr.take().unwrap(), live.clone());
     let mut pipe = child.stdin.take().unwrap();
@@ -95,25 +114,34 @@ pub fn run(req: &RunRequest, dir: &Path, live: Live) -> Result<RunResult, String
     if req.command.trim().is_empty() {
         return Err("Choose a compiler or interpreter first".into());
     }
-    if req.ext.is_empty() || !req.ext.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return Err("Invalid file extension".into());
-    }
-    let src = dir.join(format!("main.{}", req.ext));
+    // Cargo would run a build script by itself, so a language pack may not supply one.
+    let place = |name: &str| -> Result<std::path::PathBuf, String> {
+        let rel = crate::workspace::safe_rel(name)?;
+        if rel.ends_with("build.rs") {
+            return Err("build.rs is not allowed".into());
+        }
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap_or(dir)).map_err(|e| e.to_string())?;
+        Ok(path)
+    };
+    let src = place(&req.entry)?;
     std::fs::write(&src, &req.code).map_err(|e| e.to_string())?;
+    let ext = src.extension().map(|e| e.to_owned());
     let mut sources = Vec::new();
     for f in &req.extra {
-        if !f.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') || f.name.starts_with('.') {
-            return Err("Invalid file name".into());
-        }
-        std::fs::write(dir.join(&f.name), &f.content).map_err(|e| e.to_string())?;
-        if f.name.ends_with(&format!(".{}", req.ext)) {
-            sources.push(dir.join(&f.name));
+        let path = place(&f.name)?;
+        std::fs::write(&path, &f.content).map_err(|e| e.to_string())?;
+        if path.extension() == ext.as_deref() {
+            sources.push(path);
         }
     }
     let limit = Duration::from_secs(req.timeout_secs.clamp(1, 60));
     let mut tool = Command::new(&req.command);
-    tool.current_dir(dir).args(&req.flags).arg(&src);
-    if !req.compiled {
+    tool.current_dir(dir).args(&req.flags);
+    if !req.project {
+        tool.arg(&src);
+    }
+    if req.project || !req.compiled {
         tool.args(&req.libs);
         return exec(tool, "run", &req.stdin, limit, stop, &live);
     }

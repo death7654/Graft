@@ -10,7 +10,7 @@ const download = (filename: string, content: string) => {
   a.download = filename; a.click(); URL.revokeObjectURL(a.href);
 };
 
-export interface RunRequest { code: string; ext: string; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
+export interface RunRequest { code: string; entry: string; project: boolean; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
 export interface RunResult { stage: 'compile' | 'run'; code: number | null; stdout: string; stderr: string }
 export const canRunNative = inTauri;
 export const runNative = (request: RunRequest) => invoke<RunResult>('run_native', { request });
@@ -26,6 +26,16 @@ export async function saveText(filename: string, content: string): Promise<strin
   if (inTauri()) { try { return await invoke<string>('save_text', { filename, content }); } catch { /* command not available: fall through to download */ } }
   download(filename, content); return null;
 }
+
+/** Projects in the working folder. Desktop only. */
+const desktop = <T>(cmd: string, args: Record<string, unknown>) => (inTauri() ? invoke<T>(cmd, args) : Promise.reject(new Error('Project folders need the desktop app')));
+export const workspace = {
+  pick: () => desktop<string | null>('pick_folder', {}),
+  save: (root: string, name: string, files: [string, string][]) => desktop<string>('save_project', { root, name, files }),
+  list: (root: string) => desktop<string[]>('list_projects', { root }),
+  load: (root: string, name: string) => desktop<string>('load_project', { root, name }),
+  remove: (root: string, name: string) => desktop<boolean>('remove_project', { root, name }),
+};
 
 /** Lets the user pick one or more files and returns their text. Resolves to [] when the dialog is cancelled. */
 export function openTextFiles(accept = '.json', multiple = true): Promise<{ name: string; text: string }[]> {

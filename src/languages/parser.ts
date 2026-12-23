@@ -229,7 +229,7 @@ export function parseCode(text: string, l: LanguageConfigJSON): { prog?: Stmt[];
         if (def && def.name !== 'main') {
           const pre = (fx.param ?? '{name}').split('{name}')[0];
           const raw = def.params.trim();
-          const params = !raw || raw === fx.noParams ? [] : raw.split(',').map((x) => (fx.param?.includes('{type}') ? /[A-Za-z_]\w*$/.exec(x.trim())?.[0] ?? '' : x.trim().replace(pre, '')));
+          const params = !raw || raw === fx.noParams ? [] : raw.split(',').map((x) => (fx.param?.includes('{type}') && !fx.param.startsWith('{name}') ? /[A-Za-z_]\w*$/.exec(x.trim())?.[0] ?? '' : fx.param?.startsWith('{name}') ? x.trim().split(':')[0].trim() : x.trim().replace(pre, '')));
           if (params.some((x) => !/^[A-Za-z_]\w*$/.test(x)) || new Set(params).size !== params.length) throw new Error('Invalid or duplicate function parameter');
           dedent();
           const fn: Stmt = { id, kind: 'function', name: def.name, params, body: [] };

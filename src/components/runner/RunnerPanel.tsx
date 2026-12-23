@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { CodeLine } from '../../types';
 import { canRunNative, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
 
-interface Config { command: string; flags: string; libs: string; compiled: boolean; timeout: number }
+interface Config { command: string; flags: string; libs: string; compiled: boolean; timeout: number; project?: boolean }
 const c = (command: string, flags = '', libs = '', compiled = false): Config => ({ command, flags, libs, compiled, timeout: 5 });
 
 /** Commands live here and in the user's settings, never in language packs, so a downloaded pack cannot choose what runs. */
@@ -11,13 +11,24 @@ const PRESETS: Record<string, Config[]> = {
   cpp: [c('g++', '-std=c++17 -Wall -O2', '', true), c('clang++', '-std=c++17 -Wall -O2', '', true)],
   python: [c('python3', '-u'), c('python', '-u'), c('pypy3', '-u')],
   javascript: [c('node'), c('deno', 'run'), c('bun')],
+  rust: [{ ...c('cargo', 'run --quiet'), timeout: 60, project: true }],
   lua: [c('lua'), c('luajit'), c('lua5.4')],
+};
+
+/** Same output, treating 5 and 5.0 (or C's rounded %g) as the same number. */
+const sameOutput = (a: string, b: string) => {
+  const x = a.trim().split(/\r?\n/), y = b.trim().split(/\r?\n/);
+  return x.length === y.length && x.every((l, i) => {
+    if (l === y[i]) return true;
+    const p = Number(l), q = Number(y[i]);
+    return l.trim() !== '' && y[i].trim() !== '' && Math.abs(p - q) <= 1e-5 * Math.max(Math.abs(p), Math.abs(q)) && !(Number.isInteger(p) && Number.isInteger(q) && p !== q);
+  });
 };
 
 /** Splits on spaces; quotes keep a part together. */
 const split = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 
-export function RunnerPanel({ langId, ext, lines, expected, onError, stdin, onStdin, extra }: { extra: { name: string; content: string }[]; stdin: string; onStdin: (s: string) => void; langId: string; ext: string; lines: CodeLine[]; expected: string; onError: (blockId: string) => void }) {
+export function RunnerPanel({ langId, entry, lines, expected, onError, stdin, onStdin, extra }: { extra: { name: string; content: string }[]; stdin: string; onStdin: (s: string) => void; langId: string; entry: string; lines: CodeLine[]; expected: string; onError: (blockId: string) => void }) {
   const code = lines.map((l) => l.text).join('\n');
   const [live, setLive] = useState('');
   const key = `graft-runner-${langId}`;
@@ -38,11 +49,11 @@ export function RunnerPanel({ langId, ext, lines, expected, onError, stdin, onSt
     let off: (() => void) | undefined;
     try {
       off = await onRunOutput((chunk) => setLive((s) => (s + chunk).slice(-65536)));
-      const done: RunResult = await runNative({ code, ext, command: cfg.command.trim(), flags: split(cfg.flags), libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra });
+      const done: RunResult = await runNative({ code, entry, project: !!cfg.project, command: cfg.command.trim(), flags: split(cfg.flags), libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra });
       setResult(done);
       // main.c:12: (compilers, node, lua) or main.py", line 12
       const rows = done.stderr.split('\n').filter((r) => /main\.\w+("?, line |:)\d+/.test(r));
-      const row = ext === 'py' ? rows[rows.length - 1] : rows.find((r) => r.includes('error')) ?? rows[0];
+      const row = entry.endsWith('.py') ? rows[rows.length - 1] : rows.find((r) => r.includes('error')) ?? rows[0];
       if (row && done.code !== 0) {
         for (let i = Number(/main\.\w+(?:"?, line |:)(\d+)/.exec(row)![1]) - 1; i >= 0; i--) {
           const id = lines[i]?.blockId; if (id) { onError(id); break; }
@@ -71,8 +82,8 @@ export function RunnerPanel({ langId, ext, lines, expected, onError, stdin, onSt
       <button className="item link" disabled={busy || !code.trim()} onClick={() => void run()}>{busy ? 'Running…' : 'Compile and run'}</button>
       {busy && <><button className="item link" onClick={() => void stopNative()}>Stop</button><pre className="console">{live}</pre></>}
       {result?.stage === 'run' && <>
-        <p className={result.stdout.trim() === expected.trim() ? 'hint' : 'err small'}>{result.stdout.trim() === expected.trim() ? 'Matches the simulator.' : 'Differs from the simulator, which printed:'}</p>
-        {result.stdout.trim() !== expected.trim() && <pre className="console">{expected || '(nothing)'}</pre>}
+        <p className={sameOutput(result.stdout, expected) ? 'hint' : 'err small'}>{sameOutput(result.stdout, expected) ? 'Matches the simulator.' : 'Differs from the simulator, which printed:'}</p>
+        {!sameOutput(result.stdout, expected) && <pre className="console">{expected || '(nothing)'}</pre>}
       </>}
       {error && <p className="err small">{error}</p>}
       {result && <>

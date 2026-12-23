@@ -1,0 +1,154 @@
+{
+  "id": "rust",
+  "name": "Rust",
+  "version": "2.0",
+  "fileExtension": "rs",
+  "description": "Rust with a Cargo project. No lists yet.",
+  "syntaxHighlightMode": "plain",
+  "indent": "    ",
+  "binary": "{a} {op} {b}",
+  "ops": {
+    "and": "&&",
+    "or": "||"
+  },
+  "categories": [
+    {
+      "id": "flow",
+      "name": "Flow",
+      "colour": 45,
+      "blocks": [
+        "flow_repeat",
+        "flow_for",
+        "flow_while",
+        "flow_if",
+        "flow_ifelse",
+        "flow_break"
+      ]
+    },
+    {
+      "id": "vars",
+      "name": "Variables",
+      "colour": 330,
+      "blocks": [
+        "set_var",
+        "change_var",
+        "var_get"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math",
+      "colour": 120,
+      "blocks": [
+        "num",
+        "str",
+        "binop",
+        "not"
+      ]
+    },
+    {
+      "id": "io",
+      "name": "I/O",
+      "colour": 200,
+      "blocks": [
+        "print"
+      ]
+    }
+  ],
+  "templates": {
+    "set": {
+      "open": "{name} = {value};"
+    },
+    "change": {
+      "open": "{name} += {value};"
+    },
+    "print": {
+      "open": "println!(\"{}\", {value});"
+    },
+    "repeat": {
+      "open": "for {iter} in 0..{times} {",
+      "close": "}"
+    },
+    "for": {
+      "open": "for {name} in {from}..{to} {",
+      "close": "}"
+    },
+    "while": {
+      "open": "while {cond} {",
+      "close": "}"
+    },
+    "if": {
+      "open": "if {cond} {",
+      "close": "}",
+      "else": "} else {",
+      "elseif": "} else if {cond} {"
+    },
+    "break": {
+      "open": "break;"
+    },
+    "continue": {
+      "open": "continue;"
+    }
+  },
+  "functions": {
+    "def": {
+      "open": "fn {name}({params}) -> {type} {",
+      "close": "}"
+    },
+    "param": "{name}: {type}",
+    "types": {
+      "int": "i64",
+      "float": "f64",
+      "str": "&str",
+      "void": "()"
+    },
+    "call": "{name}({args});",
+    "return": "return {value};",
+    "returnVoid": "return;"
+  },
+  "highlight": {
+    "lineComment": "//",
+    "keywords": [
+      "fn",
+      "let",
+      "mut",
+      "if",
+      "else",
+      "while",
+      "for",
+      "in",
+      "break",
+      "continue",
+      "return"
+    ]
+  },
+  "not": "!({a})",
+  "typing": {
+    "strConcat": false,
+    "decl": {
+      "int": "let mut {name} = {value};",
+      "float": "let mut {name} = {value};",
+      "str": "let mut {name} = {value};"
+    },
+    "hoist": {
+      "int": "let mut {name}: i64 = 0;",
+      "float": "let mut {name}: f64 = 0.0;",
+      "str": "let mut {name}: &str = \"\";"
+    }
+  },
+  "bodyIndent": 1,
+  "prelude": [
+    "fn main() {"
+  ],
+  "postlude": [
+    "}"
+  ],
+  "project": {
+    "entry": "src/main.rs",
+    "source": "src/{file}",
+    "dependency": "{lib} = \"*\"",
+    "files": {
+      "Cargo.toml": "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n{deps}"
+    }
+  }
+}
