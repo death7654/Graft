@@ -1,9 +1,10 @@
+
 {
   "id": "c",
   "name": "C",
-  "version": "2.0",
+  "version": "2.1",
   "fileExtension": "c",
-  "description": "C99 program wrapped in main(). Text is const char*, lists are int arrays with a companion _len counter.",
+  "description": "C99 program wrapped in main(). Text is const char*, lists are int arrays with a companion _len counter and safe capacity-checked push operations.",
   "syntaxHighlightMode": "c",
   "indent": "    ",
   "binary": "{a} {op} {b}",
@@ -17,7 +18,17 @@
   "prelude": [
     "#include <stdio.h>",
     "#include <string.h>",
+    "#include <stdlib.h>",
     "{imports}",
+    "",
+    "#define GRAFT_PUSH(array, length, value) do { \\",
+    "    if ((length) < 256) { \\",
+    "        (array)[(length)++] = (value); \\",
+    "    } else { \\",
+    "        fprintf(stderr, \"Graft Error: Array capacity of 256 exceeded.\\n\"); \\",
+    "        exit(EXIT_FAILURE); \\",
+    "    } \\",
+    "} while (0)",
     "",
     "int main(void) {"
   ],
@@ -117,7 +128,7 @@
       "alts": []
     },
     "push": {
-      "open": "{name}[{name}_len++] = {value};"
+      "open": "GRAFT_PUSH({name}, {name}_len, {value});"
     },
     "repeat": {
       "open": "for (int {iter} = 0; {iter} < {times}; {iter}++) {",

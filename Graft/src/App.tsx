@@ -38,6 +38,7 @@ const storedFiles = (): { files: SourceFile[]; active: number } => {
   return { files: [{ name: 'main', program: [] }], active: 0 };
 };
 const MQ = '(max-width: 720px)';
+const MAX_SIMULATION_STEPS = 2000;
 const isMobile = () => typeof window !== 'undefined' && window.matchMedia(MQ).matches;
 
 function useMobile() {
@@ -87,7 +88,7 @@ export default function App() {
   const output = outputs[shown] ?? outputs[0];
   const [simInput, setSimInput] = useState('');
   const execution = useMemo(() => {
-    try { return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), saved.some((f) => f.libs?.trim())), error: '' }; }
+    try { return { steps: runProgram(full, MAX_SIMULATION_STEPS, simLookup, simInput.split(/\s+/).filter(Boolean), saved.some((f) => f.libs?.trim())), error: '' }; }
     catch (error) {
       // A malformed or unsupported program must not crash the React render tree.
       return { steps: [] as ReturnType<typeof runProgram>, error: error instanceof Error ? error.message : 'Program execution failed' };
