@@ -65,22 +65,21 @@ export function RunnerPanel({ langId, entry, lines, expected, onError, stdin, on
   };
 
   if (!canRunNative()) return <p className="hint">Native run needs the desktop app.</p>;
-  const field = { display: 'block', width: '100%', boxSizing: 'border-box' as const, marginBottom: 8 };
   return (
-    <div className="list">
+    <div className="list form">
       <label>Preset
-        <select style={field} value={presets.some((p) => p.command === cfg.command) ? cfg.command : ''} onChange={(e) => { const p = presets.find((x) => x.command === e.target.value); if (p) update(p); }}>
+        <select value={presets.some((p) => p.command === cfg.command) ? cfg.command : ''} onChange={(e) => { const p = presets.find((x) => x.command === e.target.value); if (p) update(p); }}>
           <option value="">Custom</option>
           {presets.filter((p) => p.command).map((p) => <option key={p.command} value={p.command}>{p.command}</option>)}
         </select></label>
-      <label>Compiler or interpreter (name or full path)<input style={field} value={cfg.command} onChange={(e) => update({ command: e.target.value })} /></label>
-      <label><input type="checkbox" checked={cfg.compiled} onChange={(e) => update({ compiled: e.target.checked })} /> Compiles to a binary (uses -o)</label>
-      <label>Flags<input style={field} value={cfg.flags} onChange={(e) => update({ flags: e.target.value })} /></label>
-      <label>{cfg.compiled ? 'Libraries (after the source file)' : 'Program arguments'}<input style={field} value={cfg.libs} onChange={(e) => update({ libs: e.target.value })} /></label>
-      <label>Time limit (seconds)<input style={field} type="number" min={1} max={60} value={cfg.timeout} onChange={(e) => update({ timeout: Number(e.target.value) || 5 })} /></label>
-      <label>Input (stdin)<textarea style={field} rows={3} value={stdin} onChange={(e) => onStdin(e.target.value)} /></label>
-      <button className="item link" disabled={busy || !code.trim()} onClick={() => void run()}>{busy ? 'Running…' : 'Compile and run'}</button>
-      {busy && <><button className="item link" onClick={() => void stopNative()}>Stop</button><pre className="console">{live}</pre></>}
+      <label>Compiler or interpreter (name or full path)<input value={cfg.command} onChange={(e) => update({ command: e.target.value })} /></label>
+      <label className="check"><input type="checkbox" checked={cfg.compiled} onChange={(e) => update({ compiled: e.target.checked })} /> Compiles to a binary (uses -o)</label>
+      <label>Flags<input value={cfg.flags} onChange={(e) => update({ flags: e.target.value })} /></label>
+      <label>{cfg.compiled ? 'Libraries (after the source file)' : 'Program arguments'}<input value={cfg.libs} onChange={(e) => update({ libs: e.target.value })} /></label>
+      <label>Time limit (seconds)<input type="number" min={1} max={60} value={cfg.timeout} onChange={(e) => update({ timeout: Number(e.target.value) || 5 })} /></label>
+      <label>Input (stdin)<textarea rows={3} value={stdin} onChange={(e) => onStdin(e.target.value)} /></label>
+      <button className="primary" disabled={busy || !code.trim()} onClick={() => void run()}>{busy ? 'Running…' : 'Compile and run'}</button>
+      {busy && <><button className="btn" onClick={() => void stopNative()}>Stop</button><pre className="console">{live}</pre></>}
       {result?.stage === 'run' && <>
         <p className={sameOutput(result.stdout, expected) ? 'hint' : 'err small'}>{sameOutput(result.stdout, expected) ? 'Matches the simulator.' : 'Differs from the simulator, which printed:'}</p>
         {!sameOutput(result.stdout, expected) && <pre className="console">{expected || '(nothing)'}</pre>}

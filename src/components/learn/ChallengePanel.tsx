@@ -12,9 +12,9 @@ export function ChallengePanel({ output, looped }: { output: string; looped: boo
   const [i, setI] = useState(0);
   const [checked, setChecked] = useState<boolean | null>(null);
   return (
-    <div className="list">
+    <div className="list form">
       {TASKS.map((t, n) => <button key={t.title} className={`item ${n === i ? 'on' : ''}`} onClick={() => { setI(n); setChecked(null); }}>{t.title}</button>)}
-      <button className="item link" onClick={() => setChecked(looped && output.trim() === TASKS[i].out)}>Check my blocks</button>
+      <button className="primary" onClick={() => setChecked(looped && output.trim() === TASKS[i].out)}>Check my blocks</button>
       {checked !== null && <p className="hint">{checked ? 'Correct!' : 'Not yet. Use a loop and compare your output in the Console.'}</p>}
     </div>
   );

@@ -84,11 +84,10 @@ export function UdfPanel({ api, onUse }: { api: Api; onUse: (u: UdfDefinition) =
   };
 
   const color = { err: "#c0392b", ok: "#27ae60", warn: "#b9770e" };
-  const box: React.CSSProperties = { display: "block", width: "100%", boxSizing: "border-box", marginBottom: 8, fontFamily: "monospace" };
 
   return (
-    <section style={{ display: "flex", gap: 16, padding: 12 }}>
-      <aside style={{ width: 220 }}>
+    <section className="form udf">
+      <aside>
         <h3>Functions ({api.udfs.length})</h3>
         <button onClick={() => { setForm(blank); setMsgs([]); }}>+ New</button>{" "}
         <button onClick={exportJson} disabled={!api.udfs.length}>Export</button>{" "}
@@ -105,12 +104,12 @@ export function UdfPanel({ api, onUse }: { api: Api; onUse: (u: UdfDefinition) =
         </ul>
       </aside>
 
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div>
         <h3>{form.id ? "Edit function" : "New function"}</h3>
-        <input style={box} placeholder="name (e.g. fact)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <input style={box} placeholder="params, comma-separated (e.g. n)" value={form.params} onChange={(e) => setForm({ ...form, params: e.target.value })} />
-        <textarea style={box} rows={3} placeholder="body expression, e.g. if(n <= 1, 1, n * fact(n - 1))" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
-        <input style={box} placeholder="description (optional)" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        <input placeholder="name (e.g. fact)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <input placeholder="params, comma-separated (e.g. n)" value={form.params} onChange={(e) => setForm({ ...form, params: e.target.value })} />
+        <textarea rows={3} placeholder="body expression, e.g. if(n <= 1, 1, n * fact(n - 1))" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
+        <input placeholder="description (optional)" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         <button onClick={save} disabled={live.validation.errors.length > 0}>Save</button>
 
         {live.validation.errors.map((t) => <div key={t} style={{ color: color.err }}>{t}</div>)}
@@ -118,7 +117,7 @@ export function UdfPanel({ api, onUse }: { api: Api; onUse: (u: UdfDefinition) =
         {msgs.map((m, i) => <div key={i} style={{ color: color[m.kind] }}>{m.text}</div>)}
 
         <h4>Test runner</h4>
-        <textarea style={box} rows={4} value={tests} onChange={(e) => setTests(e.target.value)} placeholder={"[5] => 120"} />
+        <textarea rows={4} value={tests} onChange={(e) => setTests(e.target.value)} placeholder={"[5] => 120"} />
         {live.parsed.error && <div style={{ color: color.err }}>{live.parsed.error}</div>}
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
           <tbody>

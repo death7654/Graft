@@ -13,7 +13,7 @@ export function DebugExtras({ mem, input, onInput }: { mem?: MemorySnapshot; inp
     return list ? `[${list.items.join(', ')}]` : v.value;
   };
   return (
-    <div className="list">
+    <div className="list form">
       <label>Program input (read in order)<textarea rows={2} value={input} onChange={(e) => onInput(e.target.value)} /></label>
       <label>Watch (names, comma separated)<input value={watch} onChange={(e) => setWatch(e.target.value)} /></label>
       {watch.split(',').map((w) => w.trim()).filter(Boolean).map((w) => <p key={w}>{w} = {value(w)}</p>)}

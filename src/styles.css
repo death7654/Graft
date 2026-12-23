@@ -138,3 +138,38 @@ svg{flex:none}button{display:inline-flex;align-items:center;justify-content:cent
 .blocklyToolboxDiv{border-right:1px solid var(--line);min-width:112px}
 .blocklyToolboxCategory{padding:2px 4px}.blocklyToolboxCategoryLabel{white-space:nowrap}
 @media (max-width:720px){.blocklyToolboxDiv{min-width:0}.blocklyToolboxCategoryLabel{font-size:12px}.blocklyToolboxCategory{padding:2px 0}}
+
+/* ---- form controls: one look for every text box, list and button in the app ---- */
+:root{--r:6px;--field-h:30px}
+.app :is(input:not([type]),input[type=text],input[type=number],select,textarea):not(.ed-input):not(.editor){font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:4px 9px;min-height:var(--field-h);min-width:0;outline:0;transition:border-color .12s,box-shadow .12s}
+.app :is(input,select,textarea):not(.ed-input):not(.editor):hover:not(:focus){border-color:color-mix(in srgb,var(--fg) 30%,var(--line))}
+.app :is(input,select,textarea):not(.ed-input):not(.editor):focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent)}
+.app textarea:not(.ed-input):not(.editor){resize:vertical;font:12px/1.6 var(--mono)}
+.app select{cursor:pointer}.app option{background:var(--side);color:var(--fg)}
+.app ::placeholder{color:var(--mute);opacity:.8}
+.app input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:var(--acc)}
+
+/* side panel forms */
+.list.form{margin:0;gap:12px}
+.form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--mute)}
+.form label.check{flex-direction:row;align-items:center;gap:8px;color:var(--fg)}
+.form :is(input,select,textarea){width:100%}
+.form p{margin:0}
+.form .hint{margin:0}
+.btn{border:1px solid var(--line);border-radius:var(--r);min-height:var(--field-h);padding:4px 12px}
+.app button.primary{border-radius:var(--r);min-height:var(--field-h);font-weight:600}
+.project-row{display:flex;gap:6px;align-items:center}.project-row .item{flex:1;min-width:0;border-radius:var(--r)}
+pre.console{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;max-height:220px;overflow:auto;white-space:pre-wrap}
+
+/* file tabs and the bar above the code */
+.tabstrip .tab input[aria-label="File name"]{background:transparent!important;border-color:transparent!important;min-height:24px;padding:1px 4px}
+.tabstrip .tab input[aria-label="File name"]:focus{border-color:var(--acc)!important;background:var(--bg)!important}
+.tabstrip input[aria-label="Project name"]{min-height:26px;font-size:12px;width:160px}
+.codebar{padding:4px 8px}.codebar :is(select,input){min-height:26px!important;font-size:12px}
+.codebar button{font:12px var(--mono);border-radius:var(--r)}.codebar button.on{background:var(--bg);box-shadow:inset 0 -2px var(--acc)}
+@media (pointer:coarse){:root{--field-h:40px}}
+
+/* My Functions: one column, so it fits the sidebar */
+.udf{display:flex;flex-direction:column;gap:14px}.udf h3{margin:0 0 6px;font-size:13px}.udf ul{padding-left:0;list-style:none;margin:6px 0 0}
+.udf aside button,.udf aside label{display:inline-block;border:1px solid var(--line);border-radius:var(--r);padding:3px 10px;font-size:12px;color:var(--fg);cursor:pointer;text-decoration:none!important}
+.udf>div{display:flex;flex-direction:column;gap:8px;min-width:0}
