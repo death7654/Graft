@@ -42,7 +42,7 @@ function tablesFor(l: LanguageConfigJSON): Tables {
 /* ---------- expressions ---------- */
 /** Language-neutral expression reader: accepts && / and, || / or, ! / not, len(x) / x.length, x[i], -n and the pack's value blocks. */
 function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
-  const tb = tablesFor(l); let src = src0;
+  const tb = tablesFor(l); let src = src0.replace(/\[\(([^\[\]]*)\) as usize\]/g, '[$1]'); // Rust indexing
   tb.wrappers.forEach((w) => { src = src.replace(w, '('); });
   tb.rewrites.forEach(([re, to]) => { src = src.replace(re, to); });
   const bad = src.replace(TOKEN, '').trim(); if (bad) throw new Error(`Unexpected "${bad[0]}"`);
@@ -84,7 +84,7 @@ function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
     }
     if (x === '(') { const e = lvl(0); close(); return e; }
     if (/^\d+(\.\d+)?$/.test(x)) return { k: 'num', v: +x };
-    if (x[0] === '"' || x[0] === "'") return { k: 'str', v: x.slice(1, -1).replace(/\\(.)/g, '$1') };
+    if (x[0] === '"' || x[0] === "'") return { k: 'str', v: x.slice(1, -1).replace(/\\(.)/g, (_, c: string) => (({ n: '\n', t: '\t', r: '\r' } as Record<string, string>)[c] ?? c)) };
     if (/^(true|True)$/.test(x)) return { k: 'num', v: 1 };
     if (/^(false|False)$/.test(x)) return { k: 'num', v: 0 };
     if (x === 'len' && t[i] === '(') { i++; const a = lvl(0); close(); return { k: 'len', a }; }
@@ -95,7 +95,7 @@ function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
       if (t[i] !== ')') { for (;;) { args.push(lvl(0)); if (t[i] === ')') break; if (t[i++] !== ',') throw new Error('Expected a comma between arguments'); } }
       close(); return { k: 'call', name, args };
     }
-    if (/^[A-Za-z_]/.test(x)) return { k: 'var', n: x };
+    if (/^[A-Za-z_]/.test(x) && name === x) return { k: 'var', n: x };
     throw new Error(`Unexpected "${x}"`);
   };
   const e = lvl(0);
@@ -106,7 +106,7 @@ function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
 /* ---------- line rules ---------- */
 type Group = { key: string; kind: 'name' | 'expr' | 'text' | 'number' | 'choice' | 'ignore' };
 /** Compiles a template into a line matcher. Whitespace is forgiving, and a repeated name (as in "for i … i < n … i++") must match itself. */
-function compile(tpl: string, kindOf: (k: string) => { kind: Group['kind']; options?: string[] }) {
+function compile(tpl: string, kindOf: (k: string) => { kind: Group['kind']; options?: string[]; pattern?: string }) {
   const groups: Group[] = []; const first = new Map<string, number>(); let src = ''; let last = 0; let n = 0;
   const wordish = (c: string | undefined) => !!c && /[\w{}]/.test(c);
   const lit = (s: string, before: string, after: string) => {
@@ -124,16 +124,16 @@ function compile(tpl: string, kindOf: (k: string) => { kind: Group['kind']; opti
     if (info.kind === 'ignore' ) { src += '%[-\\w.]+'; return; }
     if (first.has(k) && (info.kind === 'name')) { src += `\\${first.get(k)}`; return; }
     n++; first.set(k, n); groups.push({ key: k, kind: info.kind });
-    src += info.kind === 'name' ? `(${IDENT})` : info.kind === 'number' ? '(-?\\d+)' : info.kind === 'choice' ? `(${(info.options ?? []).map(esc).join('|')})` : info.kind === 'text' ? '(.+?)' : '(.+?)';
+    src += info.pattern ? `(${info.pattern})` : info.kind === 'name' ? `(${IDENT})` : info.kind === 'number' ? '(-?\\d+)' : info.kind === 'choice' ? `(${(info.options ?? []).map(esc).join('|')})` : info.kind === 'text' ? '(.+?)' : '(.+?)';
   });
   src += lit(tpl.slice(last), parts.length ? '}' : '', '');
   return { re: new RegExp(`^${src}$`), groups };
 }
 
 const builtinSlot = (k: string): { kind: Group['kind'] } => (k === 'name' || k === 'iter' ? { kind: 'name' } : k === 'fmt' ? { kind: 'ignore' } : { kind: 'expr' });
-const argSlot = (args: CustomArg[]) => (k: string): { kind: Group['kind']; options?: string[] } => {
+const argSlot = (args: CustomArg[]) => (k: string): { kind: Group['kind']; options?: string[]; pattern?: string } => {
   const a = args.find((x) => x.name === k); if (!a) return { kind: 'ignore' };
-  return a.kind === 'input' ? { kind: 'expr' } : a.kind === 'name' ? { kind: 'name' } : a.kind === 'number' ? { kind: 'number' } : a.kind === 'dropdown' ? { kind: 'choice', options: a.options } : { kind: 'text' };
+  return a.kind === 'input' ? { kind: 'expr' } : a.kind === 'name' ? { kind: 'name' } : a.kind === 'number' ? { kind: 'number' } : a.kind === 'dropdown' ? { kind: 'choice', options: a.options } : { kind: 'text', pattern: a.pattern };
 };
 
 interface Rule { kind: string; re: RegExp; groups: Group[]; def?: CustomBlockDef }
@@ -149,7 +149,7 @@ function compileLanguage(l: LanguageConfigJSON): Compiled {
     for (const p of pats) { const c = compile(p.trim(), builtinSlot); rules.push({ kind, ...c }); }
   }
   for (const d of l.customBlocks ?? []) {
-    if (d.shape === 'value') continue; if (d.code.close) closers.add(d.code.close.trim());
+    if (d.shape === 'value' || d.dynamic) continue; if (d.code.close) closers.add(d.code.close.trim());
     for (const p of [d.code.open, ...(d.code.alts ?? [])]) { const c = compile(p.trim(), argSlot(d.args ?? [])); rules.push({ kind: 'custom', ...c, def: d }); }
   }
   // lines the generator writes around the program, which code reading should ignore
@@ -187,7 +187,7 @@ const build = (rule: Rule, f: Record<string, string>, id: string, l: LanguageCon
 };
 
 /** `for i = 0 .. n` with an unused loop-counter name is what a repeat block writes, so read it back as repeat. */
-function normalise(ss: Stmt[], l: LanguageConfigJSON): Stmt[] {
+export function normalise(ss: Stmt[], l: LanguageConfigJSON): Stmt[] {
   const names = l.iter?.length ? l.iter : DEFAULT_ITER;
   return ss.map((s): Stmt => {
     if (s.kind === 'for') {
@@ -205,7 +205,9 @@ function normalise(ss: Stmt[], l: LanguageConfigJSON): Stmt[] {
 interface Frame { fn?: boolean; mode: 'brace' | 'indent'; col: number; body: Stmt[]; ifStmt?: Extract<Stmt, { kind: 'if' }> }
 
 /** Reads code written in the active language back into the neutral program (the inverse of generate()). */
-export function parseCode(text: string, l: LanguageConfigJSON): { prog?: Stmt[]; error?: { line: number; msg: string } } {
+export { parseCode } from './dynamic';
+/** The line reader. `header` skips tidying, for reading one statement header at a time. */
+export function parseLines(text: string, l: LanguageConfigJSON, header = false): { prog?: Stmt[]; error?: { line: number; msg: string } } {
   const C = compileLanguage(l); const cmt = commentPrefix(l);
   const root: Stmt[] = []; const stack: Frame[] = [{ mode: 'indent', col: -1, body: root }];
   const top = () => stack[stack.length - 1]; const listNames = new Set<string>();
@@ -270,7 +272,7 @@ export function parseCode(text: string, l: LanguageConfigJSON): { prog?: Stmt[];
       let st: Stmt | undefined; let rule: Rule | undefined; let first: Error | undefined;
       for (const r of C.rules) { // several templates can match a line; take the first that also parses
         const m = s.match(r.re); if (!m) continue;
-        const f: Record<string, string> = {}; r.groups.forEach((g, i) => { f[g.key] = m[i + 1]; });
+        const f: Record<string, string> = {}; r.groups.forEach((g, i) => { f[g.key] ??= m[i + 1]; });
         try { st = build(r, f, id, l); rule = r; break; } catch (e) { first ??= e as Error; }
       }
       if (!st || !rule) throw first ?? new Error(`Not recognised in ${l.name}`);
@@ -281,5 +283,5 @@ export function parseCode(text: string, l: LanguageConfigJSON): { prog?: Stmt[];
       else if ('body' in st) stack.push({ mode, col, body: st.body, ifStmt: st.kind === 'if' ? st : undefined });
     } catch (e) { return { error: { line: ln + 1, msg: e instanceof Error ? e.message : 'Could not read this line' } }; }
   }
-  return { prog: normalise(root, l) };
+  return { prog: header ? root : normalise(root, l) };
 }

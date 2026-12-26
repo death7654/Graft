@@ -3,6 +3,10 @@
   "name": "Lua",
   "version": "2.0",
   "fileExtension": "lua",
+  "syntax": {
+    "grammar": "lua",
+    "rules": []
+  },
   "description": "Lua 5.3+. Lists start at 1.",
   "syntaxHighlightMode": "plain",
   "indent": "    ",
@@ -56,6 +60,27 @@
       "colour": 200,
       "blocks": [
         "print"
+      ]
+    },
+    {
+      "id": "arrays",
+      "name": "Arrays",
+      "colour": 260,
+      "blocks": [
+        "arr_new",
+        "arr_room",
+        "arr_set",
+        "arr_pop",
+        "arr_sort",
+        "arr_each"
+      ]
+    },
+    {
+      "id": "imports",
+      "name": "Imports",
+      "colour": 170,
+      "blocks": [
+        "use_lib"
       ]
     }
   ],
@@ -140,5 +165,199 @@
   },
   "skip": [
     "^(local \\w+ = )?require\\(.*\\)$"
-  ]
+  ],
+  "customBlocks": [
+    {
+      "id": "arr_new",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "array {name} = {items}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "items",
+          "kind": "field",
+          "default": "3, 1, 2",
+          "pattern": "-?\\d+(?:\\s*,\\s*-?\\d+)*"
+        }
+      ],
+      "code": {
+        "open": "local {name} = {{items}}"
+      },
+      "sim": "list_new",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "arr_set",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "set {name} at {index} to {value}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "index",
+          "kind": "input",
+          "default": 0
+        },
+        {
+          "name": "value",
+          "kind": "input",
+          "default": 0
+        }
+      ],
+      "code": {
+        "open": "{name}[{index} + 1] = {value}"
+      },
+      "sim": "list_set"
+    },
+    {
+      "id": "arr_pop",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "remove last from {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "table.remove({name})"
+      },
+      "sim": "list_pop"
+    },
+    {
+      "id": "arr_sort",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "sort {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "table.sort({name})"
+      },
+      "sim": "list_sort"
+    },
+    {
+      "id": "arr_each",
+      "category": "arrays",
+      "shape": "container",
+      "portable": true,
+      "message": "for each {item} in {name} {body}",
+      "args": [
+        {
+          "name": "item",
+          "kind": "name",
+          "default": "x"
+        },
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "body",
+          "kind": "body"
+        }
+      ],
+      "code": {
+        "open": "for _, {item} in ipairs({name}) do",
+        "close": "end"
+      },
+      "sim": "list_each",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "item",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "arr_room",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "declares": true,
+      "sim": "list_new",
+      "message": "array {name} with room for {size}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "size",
+          "kind": "number",
+          "default": 100
+        }
+      ],
+      "code": {
+        "open": "local {name} = {}"
+      },
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "use_lib",
+      "category": "imports",
+      "shape": "statement",
+      "import": true,
+      "message": "import library {lib}",
+      "args": [
+        {
+          "name": "lib",
+          "kind": "field",
+          "default": "lfs"
+        }
+      ],
+      "code": {
+        "open": "local {lib} = require(\"{lib}\")"
+      }
+    }
+  ],
+  "project": {
+    "entry": "main.lua",
+    "source": "{file}",
+    "dependency": "- {lib}",
+    "std": [
+      "math",
+      "string",
+      "table",
+      "io",
+      "os"
+    ],
+    "files": {
+      "README.md": "# {name}\n\nRun with: lua main.lua\n\nLibraries to install:\n{deps}\n"
+    }
+  }
 }

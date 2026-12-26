@@ -3,6 +3,34 @@
   "name": "C++",
   "version": "2.0",
   "fileExtension": "cpp",
+  "syntax": {
+    "grammar": "cpp",
+    "topLevel": "^(#|(struct|class|enum|union) \\w+\\s*(:[^{=;]*)?[{;]|typedef |namespace |template|using |(?!if|for|while|switch|else|do)[\\w:<>]+[\\s*&]+[\\w:]+\\s*\\()",
+    "rules": [
+      {
+        "node": "break_statement",
+        "within": [
+          "for_statement",
+          "while_statement",
+          "do_statement",
+          "switch_statement",
+          "for_range_loop"
+        ],
+        "message": "\"break\" outside a loop"
+      },
+      {
+        "node": "continue_statement",
+        "within": [
+          "for_statement",
+          "while_statement",
+          "do_statement",
+          "switch_statement",
+          "for_range_loop"
+        ],
+        "message": "\"continue\" outside a loop"
+      }
+    ]
+  },
   "description": "C++17 program wrapped in main(). Text is std::string, lists are std::vector<int>.",
   "syntaxHighlightMode": "cpp",
   "indent": "    ",
@@ -91,6 +119,27 @@
         "print",
         "cpp_cin",
         "cpp_endl"
+      ]
+    },
+    {
+      "id": "arrays",
+      "name": "Arrays",
+      "colour": 260,
+      "blocks": [
+        "arr_new",
+        "arr_room",
+        "arr_set",
+        "arr_pop",
+        "arr_sort",
+        "arr_each"
+      ]
+    },
+    {
+      "id": "imports",
+      "name": "Imports",
+      "colour": 170,
+      "blocks": [
+        "use_lib"
       ]
     }
   ],
@@ -198,6 +247,192 @@
         "#include <cmath>"
       ],
       "valueType": "int"
+    },
+    {
+      "id": "arr_new",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "array {name} = {items}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "items",
+          "kind": "field",
+          "default": "3, 1, 2",
+          "pattern": "-?\\d+(?:\\s*,\\s*-?\\d+)*"
+        }
+      ],
+      "code": {
+        "open": "std::vector<int> {name} = {{items}};"
+      },
+      "sim": "list_new",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ],
+      "needs": [
+        "#include <vector>"
+      ]
+    },
+    {
+      "id": "arr_set",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "set {name} at {index} to {value}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "index",
+          "kind": "input",
+          "default": 0
+        },
+        {
+          "name": "value",
+          "kind": "input",
+          "default": 0
+        }
+      ],
+      "code": {
+        "open": "{name}[{index}] = {value};"
+      },
+      "sim": "list_set"
+    },
+    {
+      "id": "arr_pop",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "remove last from {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}.pop_back();"
+      },
+      "sim": "list_pop"
+    },
+    {
+      "id": "arr_sort",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "sort {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "std::sort({name}.begin(), {name}.end());"
+      },
+      "sim": "list_sort",
+      "needs": [
+        "#include <algorithm>"
+      ]
+    },
+    {
+      "id": "arr_each",
+      "category": "arrays",
+      "shape": "container",
+      "portable": true,
+      "message": "for each {item} in {name} {body}",
+      "args": [
+        {
+          "name": "item",
+          "kind": "name",
+          "default": "x"
+        },
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "body",
+          "kind": "body"
+        }
+      ],
+      "code": {
+        "open": "for (int {item} : {name}) {",
+        "close": "}"
+      },
+      "sim": "list_each",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "item",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "arr_room",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "declares": true,
+      "sim": "list_new",
+      "message": "array {name} with room for {size}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "size",
+          "kind": "number",
+          "default": 100
+        }
+      ],
+      "code": {
+        "open": "std::vector<int> {name};"
+      },
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ],
+      "needs": [
+        "#include <vector>"
+      ]
+    },
+    {
+      "id": "use_lib",
+      "category": "imports",
+      "shape": "statement",
+      "import": true,
+      "message": "import library {lib}",
+      "args": [
+        {
+          "name": "lib",
+          "kind": "field",
+          "default": "algorithm"
+        }
+      ],
+      "code": {
+        "open": "#include <{lib}>"
+      }
     }
   ],
   "boolToInt": "int({a})",
@@ -226,5 +461,13 @@
     "import": "#include \"{module}.h\"",
     "library": "#include <{lib}>",
     "header": true
+  },
+  "project": {
+    "entry": "main.cpp",
+    "source": "{file}",
+    "dependency": "",
+    "files": {
+      "CMakeLists.txt": "cmake_minimum_required(VERSION 3.10)\nproject({name} CXX)\nset(CMAKE_CXX_STANDARD 17)\nfile(GLOB SOURCES *.cpp)\nadd_executable({name} ${SOURCES})\n"
+    }
   }
 }

@@ -8,7 +8,7 @@ class StepLimit extends Error {}
 class ReturnSignal { constructor(readonly value: Scalar) {} }
 
 /** What a pack's custom blocks mean to the simulator. Packs only describe their blocks, so these are looked up by the block's key. */
-export interface CustomSim { label: string; sim?: 'none' | 'print' | 'input'; defines?: { arg: string; type: 'int' | 'float' | 'str' | 'list' }[]; valueType?: 'int' | 'float' | 'str' | 'list'; printArg?: string }
+export interface CustomSim { label: string; sim?: 'none' | 'print' | 'input' | 'list_new' | 'list_set' | 'list_pop' | 'list_sort' | 'list_each'; defines?: { arg: string; type: 'int' | 'float' | 'str' | 'list' }[]; valueType?: 'int' | 'float' | 'str' | 'list'; printArg?: string }
 export type CustomLookup = (block: string) => CustomSim | undefined;
 
 /** Deterministic interpreter: records one ExecutionStep (with a memory snapshot) per executed block. */
@@ -105,6 +105,16 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         }
         case 'custom': {
           const m = custom(s.block); const label = m?.label ?? s.block; const vals = Object.values(s.inputs).map(ev); const changed: string[] = [];
+          if (m?.sim?.startsWith('list_')) {
+            const name = s.fields.name;
+            if (m.sim === 'list_new') { const ref = `0x${(addr += 16).toString(16)}`; heap.set(ref, (s.fields.items ?? '').split(',').filter((x) => x.trim()).map(Number)); vars.set(name, { ref }); emit(s, `new array ${name}`, [name]); break; }
+            const items = list({ k: 'var', n: name }); if (!items) throw new Error(`'${name}' is not an array`);
+            if (m.sim === 'list_each') { emit(s, `for each in ${name}`); for (const x of [...items]) { vars.set(s.fields.item, x); emit(s, `${s.fields.item} = ${show(x)}`, [s.fields.item]); if (body(Object.values(s.bodies)[0] ?? [], `each ${name}`)) break; } break; }
+            if (m.sim === 'list_set') { const i = Math.trunc(num(ev(s.inputs.index))); if (i < 0 || i >= items.length) throw new Error(`Index ${i} is outside '${name}'`); items[i] = ev(s.inputs.value); }
+            else if (m.sim === 'list_pop') items.pop();
+            else items.sort((a, b) => num(a) - num(b));
+            emit(s, `${label} ${name}`, [name]); break;
+          }
           for (const d of m?.defines ?? []) { const n = s.fields[d.arg]; if (n) { const given = m?.sim === 'input' ? inputs[nextInput++] ?? '' : ''; vars.set(n, d.type === 'str' ? given : Number(given) || 0); changed.push(n); } }
           if (m?.sim === 'print') { const text = m.printArg && m.printArg in s.fields ? s.fields[m.printArg] : String(vals[0] ?? ''); out.push(text); emit(s, `${label}: print "${text}"`); }
           else if (m?.sim === 'input') emit(s, `${label}: read input`, changed);

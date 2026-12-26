@@ -23,9 +23,11 @@ const libLines = (libs: string | undefined, l: LanguageConfigJSON) => (libs ?? '
 export function buildProject(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode, name = 'my-project'): { outputs: OutputFile[]; warnings: string[] } {
   const p = l.project;
   if (!p) return buildSources(files, active, l, mode, name);
-  const deps = [...new Set(files.flatMap((f) => (f.libs ?? '').split(',')).map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]+$/.test(x)))];
-  const built = buildSources(files.map((f) => ({ ...f, libs: '' })), active, l, mode, name);
-  const fill = (t: string) => t.replace(/\{name\}/g, name.replace(/[^A-Za-z0-9_-]/g, '_')).replace(/\{deps\}/g, deps.map((d) => p.dependency.replace('{lib}', d)).join('\n'));
+  const blocks: string[] = [];
+  files.forEach((f) => walkStmts(f.program, (s) => { if (s.kind === 'custom' && s.block === `${l.id}.use_lib`) blocks.push((s.fields.lib ?? '').split(/::|\./)[0]); }));
+  const deps = [...new Set([...files.flatMap((f) => (f.libs ?? '').split(',')), ...blocks].map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]+$/.test(x) && !p.std?.includes(x)))];
+  const built = buildSources(p.imports === false ? files.map((f) => ({ ...f, libs: '' })) : files, active, l, mode, name);
+  const fill = (t: string) => t.replace(/\{name\}/g, name.replace(/[^A-Za-z0-9_-]/g, '_')).replace(/\{deps\}/g, deps.map((d) => p.dependency.replace('{lib}', d)).join(p.separator ?? '\n'));
   const outputs = built.outputs.map((o, i) => ({ ...o, name: i === 0 ? p.entry : p.source.replace('{file}', o.name) }));
   Object.entries(p.files).forEach(([file, text]) => outputs.push({ name: file, lines: fill(text).split('\n').map(line) }));
   return { outputs, warnings: built.warnings };
@@ -55,7 +57,7 @@ function buildSources(files: SourceFile[], active: number, l: LanguageConfigJSON
   };
   const queue: SourceFile[] = [];
   const g = generate(me.program, l, { externs, callers: everything });
-  outputs.push({ name: main, lines: [...libLines(me.libs, l), ...importsFor(me, queue), ...g.lines] });
+  outputs.push({ name: main, lines: [...libLines(me.libs, l).filter((x) => !g.lines.some((y) => y.text === x.text)), ...importsFor(me, queue), ...g.lines] });
   warnings.push(...g.warnings);
   for (let i = 0; i < queue.length; i++) {
     const f = queue[i]; const name = moduleName(f.name); const fns = fnsOf(f.program);

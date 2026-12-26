@@ -24,7 +24,16 @@ export function validatePack(raw: unknown): PackReport {
   const errors: string[] = []; const warnings: string[] = [];
   const err = (p: string, m: string) => errors.push(`${p}: ${m}`); const warn = (p: string, m: string) => warnings.push(`${p}: ${m}`);
   if (!isObj(raw)) return { errors: ['The file must contain one JSON object (a language pack).'], warnings };
-  const p = raw as Record<string, unknown>;
+  let p = raw as Record<string, unknown>;
+  const known = p.syntax !== undefined || ['py', 'js', 'c', 'cpp', 'lua', 'rs'].includes(String(p.fileExtension));
+  const own = Array.isArray(p.customBlocks) ? (p.customBlocks as CustomBlockDef[]) : [];
+  if (known && Array.isArray(p.categories) && (p.customBlocks === undefined || Array.isArray(p.customBlocks)) && !own.some((b) => b?.id === 'code' || b?.id === 'wrap')) {
+    p = { ...p,
+      categories: [...p.categories, { id: 'code', name: 'Code', colour: 210, blocks: ['code', 'wrap'] }],
+      customBlocks: [...own,
+        { id: 'code', category: 'code', shape: 'statement', dynamic: true, message: 'code {code}', args: [{ name: 'code', kind: 'code' }], code: { open: '{code}' } },
+        { id: 'wrap', category: 'code', shape: 'container', dynamic: true, message: '{head} {body} {tail}', args: [{ name: 'head', kind: 'code' }, { name: 'body', kind: 'body' }, { name: 'tail', kind: 'code' }], code: { open: '{head}', close: '{tail}' } }] };
+  }
   const str = (k: string, req = true) => { const v = p[k]; if (typeof v === 'string' && v) return v; if (req) err(k, 'required text is missing'); return undefined; };
   const id = str('id'); const name = str('name');
   if (id && !/^[A-Za-z][\w-]*$/.test(id)) err('id', 'use letters, digits, - and _ only, starting with a letter');
@@ -51,7 +60,7 @@ export function validatePack(raw: unknown): PackReport {
       const aa = `${at}.args[${j}]`;
       if (!isObj(a) || typeof a.name !== 'string' || !IDENT.test(a.name)) return err(aa, 'needs an identifier "name"');
       if (names.has(a.name)) err(aa, `duplicate argument "${a.name}"`); names.add(a.name);
-      if (!['field', 'name', 'number', 'dropdown', 'input', 'body'].includes(a.kind)) err(`${aa}.kind`, 'must be field, name, number, dropdown, input or body');
+      if (!['field', 'name', 'number', 'dropdown', 'input', 'body', 'code'].includes(a.kind)) err(`${aa}.kind`, 'must be field, name, number, dropdown, input or body');
       if (a.kind === 'dropdown' && (!Array.isArray(a.options) || !a.options.length)) err(`${aa}.options`, 'a dropdown needs a list of options');
     });
     const inMsg = typeof b.message === 'string' ? placeholdersOf(b.message) : [];
@@ -95,6 +104,11 @@ export function validatePack(raw: unknown): PackReport {
   if (p.functions !== undefined) {
     const f = p.functions;
     if (!isObj(f) || !isObj(f.def) || typeof f.def.open !== 'string' || !['call', 'return', 'returnVoid'].every((k) => typeof f[k] === 'string')) err('functions', 'needs def.open, call, return and returnVoid');
+  }
+  if (p.syntax !== undefined) {
+    const s = p.syntax;
+    if (!isObj(s) || !['python', 'javascript', 'c', 'cpp', 'rust', 'lua'].includes(s.grammar as string)) err('syntax.grammar', 'must be python, javascript, c, cpp, rust or lua');
+    else if (s.rules !== undefined && !(Array.isArray(s.rules) && s.rules.every((r) => isObj(r) && typeof r.node === 'string' && typeof r.message === 'string' && (r.within === undefined || Array.isArray(r.within))))) err('syntax.rules', 'each rule needs node and message; within is an optional list');
   }
   if (p.project !== undefined) {
     const j = p.project;

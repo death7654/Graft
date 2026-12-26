@@ -1,3 +1,4 @@
+mod parser;
 mod runner;
 mod workspace;
 
@@ -190,6 +191,11 @@ async fn run_native(app: AppHandle, request: runner::RunRequest) -> Result<runne
 }
 
 #[tauri::command]
+fn check_syntax(code: String, syntax: parser::Spec) -> Result<Vec<parser::Diagnostic>, String> {
+    parser::check(&code, &syntax)
+}
+
+#[tauri::command]
 fn stop_native() {
     runner::STOP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
@@ -211,7 +217,8 @@ pub fn run() {
             load_project,
             remove_project,
             run_native,
-            stop_native
+            stop_native,
+            check_syntax
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

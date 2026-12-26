@@ -3,6 +3,39 @@
   "name": "Python",
   "version": "2.0",
   "fileExtension": "py",
+  "syntax": {
+    "grammar": "python",
+    "indentation": true,
+    "rules": [
+      {
+        "node": "break_statement",
+        "within": [
+          "for_statement",
+          "while_statement"
+        ],
+        "message": "\"break\" outside a loop"
+      },
+      {
+        "node": "continue_statement",
+        "within": [
+          "for_statement",
+          "while_statement"
+        ],
+        "message": "\"continue\" outside a loop"
+      },
+      {
+        "node": "return_statement",
+        "within": [
+          "function_definition"
+        ],
+        "message": "\"return\" outside a function"
+      },
+      {
+        "node": "print_statement",
+        "message": "print needs parentheses: print(...)"
+      }
+    ]
+  },
   "description": "Python 3. Lists are declared at the top, loops use range().",
   "syntaxHighlightMode": "python",
   "indent": "    ",
@@ -73,6 +106,27 @@
       "blocks": [
         "print",
         "py_input_text"
+      ]
+    },
+    {
+      "id": "arrays",
+      "name": "Arrays",
+      "colour": 260,
+      "blocks": [
+        "arr_new",
+        "arr_room",
+        "arr_set",
+        "arr_pop",
+        "arr_sort",
+        "arr_each"
+      ]
+    },
+    {
+      "id": "imports",
+      "name": "Imports",
+      "colour": 170,
+      "blocks": [
+        "use_lib"
       ]
     }
   ],
@@ -164,6 +218,182 @@
         "open": "abs({x})"
       },
       "valueType": "int"
+    },
+    {
+      "id": "arr_new",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "array {name} = {items}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "items",
+          "kind": "field",
+          "default": "3, 1, 2",
+          "pattern": "-?\\d+(?:\\s*,\\s*-?\\d+)*"
+        }
+      ],
+      "code": {
+        "open": "{name} = [{items}]"
+      },
+      "sim": "list_new",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "arr_set",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "set {name} at {index} to {value}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "index",
+          "kind": "input",
+          "default": 0
+        },
+        {
+          "name": "value",
+          "kind": "input",
+          "default": 0
+        }
+      ],
+      "code": {
+        "open": "{name}[{index}] = {value}"
+      },
+      "sim": "list_set"
+    },
+    {
+      "id": "arr_pop",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "remove last from {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}.pop()"
+      },
+      "sim": "list_pop"
+    },
+    {
+      "id": "arr_sort",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "sort {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}.sort()"
+      },
+      "sim": "list_sort"
+    },
+    {
+      "id": "arr_each",
+      "category": "arrays",
+      "shape": "container",
+      "portable": true,
+      "message": "for each {item} in {name} {body}",
+      "args": [
+        {
+          "name": "item",
+          "kind": "name",
+          "default": "x"
+        },
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "body",
+          "kind": "body"
+        }
+      ],
+      "code": {
+        "open": "for {item} in {name}:"
+      },
+      "sim": "list_each",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "item",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "arr_room",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "declares": true,
+      "sim": "list_new",
+      "message": "array {name} with room for {size}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "size",
+          "kind": "number",
+          "default": 100
+        }
+      ],
+      "code": {
+        "open": "{name} = []"
+      },
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "use_lib",
+      "category": "imports",
+      "shape": "statement",
+      "import": true,
+      "message": "import library {lib}",
+      "args": [
+        {
+          "name": "lib",
+          "kind": "field",
+          "default": "math"
+        }
+      ],
+      "code": {
+        "open": "import {lib}"
+      }
     }
   ],
   "boolToInt": "int({a})",
@@ -183,5 +413,28 @@
   "modules": {
     "import": "from {module} import {names}",
     "library": "import {lib}"
+  },
+  "project": {
+    "entry": "main.py",
+    "source": "{file}",
+    "dependency": "{lib}",
+    "std": [
+      "math",
+      "random",
+      "sys",
+      "os",
+      "json",
+      "re",
+      "time",
+      "collections",
+      "itertools",
+      "functools",
+      "datetime",
+      "string",
+      "heapq"
+    ],
+    "files": {
+      "requirements.txt": "{deps}"
+    }
   }
 }

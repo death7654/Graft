@@ -3,6 +3,32 @@
   "name": "C",
   "version": "2.0",
   "fileExtension": "c",
+  "syntax": {
+    "grammar": "c",
+    "topLevel": "^(#|(struct|class|enum|union) \\w+\\s*(:[^{=;]*)?[{;]|typedef |namespace |template|using |(?!if|for|while|switch|else|do)[\\w:<>]+[\\s*&]+[\\w:]+\\s*\\()",
+    "rules": [
+      {
+        "node": "break_statement",
+        "within": [
+          "for_statement",
+          "while_statement",
+          "do_statement",
+          "switch_statement"
+        ],
+        "message": "\"break\" outside a loop"
+      },
+      {
+        "node": "continue_statement",
+        "within": [
+          "for_statement",
+          "while_statement",
+          "do_statement",
+          "switch_statement"
+        ],
+        "message": "\"continue\" outside a loop"
+      }
+    ]
+  },
   "description": "C99 program wrapped in main(). Text is const char*, lists are int arrays with a companion _len counter.",
   "syntaxHighlightMode": "c",
   "indent": "    ",
@@ -102,6 +128,25 @@
         "print",
         "c_scanf",
         "c_puts"
+      ]
+    },
+    {
+      "id": "arrays",
+      "name": "Arrays",
+      "colour": 260,
+      "blocks": [
+        "arr_new",
+        "arr_room",
+        "arr_set",
+        "arr_pop"
+      ]
+    },
+    {
+      "id": "imports",
+      "name": "Imports",
+      "colour": 170,
+      "blocks": [
+        "use_lib"
       ]
     }
   ],
@@ -220,6 +265,130 @@
         "#include <stdlib.h>"
       ],
       "valueType": "int"
+    },
+    {
+      "id": "arr_new",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "array {name} = {items}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "items",
+          "kind": "field",
+          "default": "3, 1, 2",
+          "pattern": "-?\\d+(?:\\s*,\\s*-?\\d+)*"
+        }
+      ],
+      "code": {
+        "open": "int {name}[256] = {{items}}; int {name}_len = sizeof((int[]){{items}}) / sizeof(int);"
+      },
+      "sim": "list_new",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "arr_set",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "set {name} at {index} to {value}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "index",
+          "kind": "input",
+          "default": 0
+        },
+        {
+          "name": "value",
+          "kind": "input",
+          "default": 0
+        }
+      ],
+      "code": {
+        "open": "{name}[{index}] = {value};"
+      },
+      "sim": "list_set"
+    },
+    {
+      "id": "arr_pop",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "remove last from {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}_len--;"
+      },
+      "sim": "list_pop"
+    },
+    {
+      "id": "arr_room",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "declares": true,
+      "sim": "list_new",
+      "message": "array {name} with room for {size}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "size",
+          "kind": "number",
+          "default": 100
+        }
+      ],
+      "code": {
+        "open": "int {name}[{size}];\nint {name}_len = 0;"
+      },
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "use_lib",
+      "category": "imports",
+      "shape": "statement",
+      "import": true,
+      "message": "import library {lib}",
+      "args": [
+        {
+          "name": "lib",
+          "kind": "field",
+          "default": "math.h"
+        }
+      ],
+      "code": {
+        "open": "#include <{lib}>"
+      }
     }
   ],
   "functions": {
@@ -247,5 +416,13 @@
   },
   "skip": [
     "^#include .+$"
-  ]
+  ],
+  "project": {
+    "entry": "main.c",
+    "source": "{file}",
+    "dependency": "",
+    "files": {
+      "Makefile": "{name}: *.c\n\t$(CC) -std=c99 *.c -o {name} -lm\n"
+    }
+  }
 }

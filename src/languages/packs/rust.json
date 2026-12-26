@@ -3,6 +3,29 @@
   "name": "Rust",
   "version": "2.0",
   "fileExtension": "rs",
+  "syntax": {
+    "grammar": "rust",
+    "rules": [
+      {
+        "node": "break_expression",
+        "within": [
+          "for_expression",
+          "while_expression",
+          "loop_expression"
+        ],
+        "message": "\"break\" outside a loop"
+      },
+      {
+        "node": "continue_expression",
+        "within": [
+          "for_expression",
+          "while_expression",
+          "loop_expression"
+        ],
+        "message": "\"continue\" outside a loop"
+      }
+    ]
+  },
   "description": "Rust with a Cargo project. No lists yet.",
   "syntaxHighlightMode": "plain",
   "indent": "    ",
@@ -32,7 +55,8 @@
       "blocks": [
         "set_var",
         "change_var",
-        "var_get"
+        "var_get",
+        "push"
       ]
     },
     {
@@ -43,7 +67,9 @@
         "num",
         "str",
         "binop",
-        "not"
+        "not",
+        "len",
+        "idx"
       ]
     },
     {
@@ -52,6 +78,27 @@
       "colour": 200,
       "blocks": [
         "print"
+      ]
+    },
+    {
+      "id": "arrays",
+      "name": "Arrays",
+      "colour": 260,
+      "blocks": [
+        "arr_new",
+        "arr_room",
+        "arr_set",
+        "arr_pop",
+        "arr_sort",
+        "arr_each"
+      ]
+    },
+    {
+      "id": "imports",
+      "name": "Imports",
+      "colour": 170,
+      "blocks": [
+        "use_lib"
       ]
     }
   ],
@@ -88,6 +135,9 @@
     },
     "continue": {
       "open": "continue;"
+    },
+    "push": {
+      "open": "{name}.push({value});"
     }
   },
   "functions": {
@@ -133,7 +183,8 @@
     "hoist": {
       "int": "let mut {name}: i64 = 0;",
       "float": "let mut {name}: f64 = 0.0;",
-      "str": "let mut {name}: &str = \"\";"
+      "str": "let mut {name}: &str = \"\";",
+      "list": "let mut {name}: Vec<i64> = Vec::new();"
     }
   },
   "bodyIndent": 1,
@@ -149,6 +200,196 @@
     "dependency": "{lib} = \"*\"",
     "files": {
       "Cargo.toml": "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n{deps}"
+    },
+    "std": [
+      "std",
+      "core",
+      "alloc",
+      "crate",
+      "self",
+      "super"
+    ],
+    "imports": false
+  },
+  "customBlocks": [
+    {
+      "id": "arr_new",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "array {name} = {items}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "items",
+          "kind": "field",
+          "default": "3, 1, 2",
+          "pattern": "-?\\d+(?:\\s*,\\s*-?\\d+)*"
+        }
+      ],
+      "code": {
+        "open": "let mut {name}: Vec<i64> = vec![{items}];"
+      },
+      "sim": "list_new",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "arr_set",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "set {name} at {index} to {value}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "index",
+          "kind": "input",
+          "default": 0
+        },
+        {
+          "name": "value",
+          "kind": "input",
+          "default": 0
+        }
+      ],
+      "code": {
+        "open": "{name}[({index}) as usize] = {value};"
+      },
+      "sim": "list_set"
+    },
+    {
+      "id": "arr_pop",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "remove last from {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}.pop();"
+      },
+      "sim": "list_pop"
+    },
+    {
+      "id": "arr_sort",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "sort {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}.sort();"
+      },
+      "sim": "list_sort"
+    },
+    {
+      "id": "arr_each",
+      "category": "arrays",
+      "shape": "container",
+      "portable": true,
+      "message": "for each {item} in {name} {body}",
+      "args": [
+        {
+          "name": "item",
+          "kind": "name",
+          "default": "x"
+        },
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "body",
+          "kind": "body"
+        }
+      ],
+      "code": {
+        "open": "for {item} in {name}.clone() {",
+        "close": "}"
+      },
+      "sim": "list_each",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "item",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "arr_room",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "declares": true,
+      "sim": "list_new",
+      "message": "array {name} with room for {size}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "size",
+          "kind": "number",
+          "default": 100
+        }
+      ],
+      "code": {
+        "open": "let mut {name}: Vec<i64> = Vec::new();"
+      },
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "use_lib",
+      "category": "imports",
+      "shape": "statement",
+      "import": true,
+      "message": "import library {lib}",
+      "args": [
+        {
+          "name": "lib",
+          "kind": "field",
+          "default": "std::io"
+        }
+      ],
+      "code": {
+        "open": "use {lib};"
+      }
     }
-  }
+  ],
+  "len": "({a}.len() as i64)",
+  "idx": "{a}[({b}) as usize]"
 }

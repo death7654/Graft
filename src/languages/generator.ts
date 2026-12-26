@@ -8,12 +8,12 @@ type Vars = Record<string, string>;
 const fill = (t: string, m: Vars) => t.replace(/\{(\w+)\}/g, (s, k: string) => (k in m ? m[k] : s));
 const PREC: Record<string, number> = { or: 1, and: 2, '==': 3, '!=': 3, '<': 4, '>': 4, '<=': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6 };
 export const DEFAULT_ITER = ['i', 'j', 'k', 'l', 'm', 'n'];
-const NAME_ARGS = ['field', 'name', 'number', 'dropdown'];
+const NAME_ARGS = ['field', 'name', 'number', 'dropdown', 'code'];
 
 export const commentPrefix = (l: LanguageConfigJSON) => l.highlight?.lineComment ?? (l.syntaxHighlightMode === 'python' ? '#' : '//');
 
 interface VarInfo { type: VarType; mixed: boolean; firstBinder: string; firstTop: boolean; binders: Set<string> }
-export const ownDef = (l: LanguageConfigJSON, block: string): CustomBlockDef | undefined => (block.startsWith(`${l.id}.`) ? l.customBlocks?.find((d) => `${l.id}.${d.id}` === block) : undefined);
+export const ownDef = (l: LanguageConfigJSON, block: string): CustomBlockDef | undefined => l.customBlocks?.find((d) => `${l.id}.${d.id}` === block || (d.portable && block.slice(block.indexOf('.') + 1) === d.id));
 const fieldVal = (def: CustomBlockDef, fields: Record<string, string>, n: string) => fields[n] ?? String(def.args?.find((a) => a.name === n)?.default ?? '');
 
 /** Regenerates code from the language-neutral program; the block program is never touched on hot-swap. */
@@ -51,7 +51,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
       case 'change': bind(s.name, vars.get(s.name)?.type ?? 'int', 'change', depth); break;
       case 'push': bind(s.name, 'list', 'push', depth); if (strict && typeOf(s.value) === 'str') warn(`Lists of text are not supported in ${l.name}; "${s.name}" can only hold numbers`); break;
       case 'for': bind(s.name, 'int', 'for', depth); break;
-      case 'custom': { const d = ownDef(l, s.block); need(d); d?.defines?.forEach((x) => { const n = fieldVal(d, s.fields, x.arg); if (n) bind(n, x.type, 'custom', depth); }); break; }
+      case 'custom': { const d = ownDef(l, s.block); need(d); if (d?.import) { const x = fill(d.code.open, { lib: fieldVal(d, s.fields, 'lib') }); if (!imports.includes(x)) imports.push(x); } d?.defines?.forEach((x) => { const n = fieldVal(d, s.fields, x.arg); if (n) bind(n, x.type, d.declares ? 'declare' : 'custom', depth); }); break; }
     }
     exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'custom') need(ownDef(l, x.block)); }));
   };
@@ -136,7 +136,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   const argMap = (d: CustomBlockDef, fields: Record<string, string>, inputs: Record<string, Expr>): Vars => {
     const m: Vars = {};
     for (const a of d.args ?? []) {
-      if (NAME_ARGS.includes(a.kind)) m[a.name] = fieldVal(d, fields, a.name);
+      if (NAME_ARGS.includes(a.kind)) m[a.name] = a.kind === 'code' ? fieldVal(d, fields, a.name).replace(/⏎/g, '\n') : fieldVal(d, fields, a.name);
       else if (a.kind === 'input') m[a.name] = ex(inputs[a.name] ?? { k: 'num', v: Number(a.default ?? 0) || 0 });
     }
     return m;
@@ -150,7 +150,8 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     const hoisted: string[] = []; inline.clear(); declared.clear();
     vars.forEach((v, name) => {
       const decl = T?.decl?.[v.type]; const hoist = T?.hoist?.[v.type];
-      if (v.firstBinder === 'param' || v.firstBinder === 'global') return;
+      if (v.firstBinder === 'param' || v.firstBinder === 'global' || v.firstBinder === 'declare') return;
+      if (name.endsWith('_len') && vars.get(name.slice(0, -4))?.type === 'list' && [T?.hoist?.list ?? []].flat().some((h) => h.includes('{name}_len'))) return;
       if (v.type !== 'list' && v.firstBinder === 'set' && v.firstTop && decl) { inline.add(name); return; }
       if (v.type !== 'list' && v.binders.size === 1 && v.binders.has('for')) return; // the loop declares it
       if (hoist) lines_(hoist).forEach((h) => hoisted.push(fill(h, { name })));
@@ -191,12 +192,17 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
       if (s.kind === 'custom') {
         const def = ownDef(l, s.block);
         if (!def) { warn(`Block "${s.block}" is not available in ${l.name}`); put(d, `${cmt} unsupported: ${s.block}`, s.id); continue; }
-        put(d, fill(def.code.open, argMap(def, s.fields, s.inputs)), s.id);
+        if (def.import) continue; // written at the top
+        const open = fill(def.code.open, argMap(def, s.fields, s.inputs));
+        // In C and C++, definitions and includes belong above main().
+        const up = !!(def.dynamic && d === bodyIndent && l.functions?.top && l.syntax?.topLevel && new RegExp(l.syntax.topLevel).test(open));
+        const previous = outputLines; const at = up ? 0 : d; if (up) outputLines = functionLines;
+        put(at, open, s.id);
         if (def.shape === 'container') {
-          const b = def.args?.find((a) => a.kind === 'body'); walk(b ? s.bodies[b.name] ?? [] : [], d + 1);
-          if (def.code.close) put(d, def.code.close);
+          const b = def.args?.find((a) => a.kind === 'body'); walk(b ? s.bodies[b.name] ?? [] : [], at + 1);
+          const close = def.code.close && fill(def.code.close, argMap(def, s.fields, s.inputs)); if (close) put(at, close);
         }
-        continue;
+        outputLines = previous; continue;
       }
       let t = s.kind in l.templates ? l.templates[s.kind as keyof typeof l.templates] : undefined; let kind: string = s.kind;
       if (!t && s.kind === 'repeat' && l.templates.for) { // a language with only counting loops still gets repeat

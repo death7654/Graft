@@ -1,3 +1,4 @@
+import { sampleProgram } from '../../languages/samplePrograms';
 import { walkStmts } from '../../types/ast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
@@ -235,12 +236,7 @@ const injectIconCss = (cats: { id: string }[]) => {
   }).join('\n');
 };
 
-const n = (v: number) => ({ block: { type: 'num', fields: { V: v } } });
-const sample = () => ({ blocks: { languageVersion: 0, blocks: [{ x: 32, y: 56, type: 'set_var', fields: { NAME: 'total' }, inputs: { VALUE: n(0) }, next: { block: {
-  type: 'flow_repeat', inputs: { TIMES: n(4), DO: { block: { type: 'set_var', fields: { NAME: 'total' }, inputs: { VALUE: { block: { type: 'binop', fields: { OP: '+' },
-    inputs: { A: { block: { type: 'var_get', fields: { N: 'total' } } }, B: n(2) } } } }, next: { block: { type: 'push', fields: { NAME: 'nums' }, inputs: { VALUE: { block: { type: 'var_get', fields: { N: 'total' } } } } } } } } },
-  next: { block: { type: 'flow_if', inputs: { COND: { block: { type: 'binop', fields: { OP: '>' }, inputs: { A: { block: { type: 'var_get', fields: { N: 'total' } } }, B: n(5) } } },
-    DO: { block: { type: 'print', inputs: { VALUE: { block: { type: 'var_get', fields: { N: 'total' } } } } } } } } } } } }] } });
+const sample = () => layout(sampleProgram());
 
 const KEY = 'blocks-workspace';
 const readSaved = (): object | null => { try { const t = localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch { return null; } };

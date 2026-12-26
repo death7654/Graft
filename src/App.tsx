@@ -20,6 +20,7 @@ import { ProjectPanel } from './components/project/ProjectPanel';
 import { UdfPanel } from './components/udf/UdfPanel';
 import { useUdfs } from './hooks/useUdfs';
 import { parseCode } from './languages/parser';
+import { SAMPLES, sampleProgram } from './languages/samplePrograms';
 import { walkStmts, walkExpr, exprsOf } from './types/ast';
 import { buildProject, type ImportMode, type SourceFile } from './languages/project';
 import { RunnerPanel } from './components/runner/RunnerPanel';
@@ -93,7 +94,7 @@ export default function App() {
   const output = outputs[shown] ?? outputs[0];
   const [simInput, setSimInput] = useState('');
   const execution = useMemo(() => {
-    try { return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), saved.some((f) => f.libs?.trim())), error: '' }; }
+    try { return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), saved.some((f) => f.libs?.trim()) || /\.(code|wrap)"/.test(JSON.stringify(full))), error: '' }; }
     catch (error) {
       // A malformed or unsupported program must not crash the React render tree.
       return { steps: [] as ReturnType<typeof runProgram>, error: error instanceof Error ? error.message : 'Program execution failed' };
@@ -206,7 +207,7 @@ export default function App() {
     setLoad((s) => ({ n: s.n + 1, prog: [...program.filter((s) => !(s.kind === 'function' && s.name === u.name)), fn] }));
     return null;
   };
-  const sample = () => { remember(); setLoad((s) => ({ n: s.n + 1 })); setTab('blocks'); };
+  const sample = (index = 0) => { remember(); setLoad((s) => ({ n: s.n + 1, prog: sampleProgram(index) })); setTab('blocks'); };
   const blank = () => { remember(); setLoad((s) => ({ n: s.n + 1, prog: [] })); setTab('blocks'); };
   const select = (id: PanelId) => setView((v) => (v === id ? null : id));
   const sheet = (id: PanelId) => { setView((v) => (v === id ? null : id)); };
@@ -288,7 +289,7 @@ export default function App() {
 
   const menus: Menu[] = [
     { label: 'File', items: [
-      { label: 'New workspace', icon: 'file', onClick: blank }, { label: 'Open sample program', icon: 'sparkle', onClick: sample }, { label: 'Open folder…', icon: 'upload', onClick: openAnyFolder }, { label: 'Open project or files…', icon: 'upload', onClick: openProject }, ...recent.map((r) => ({ label: `Recent: ${r.at}`, icon: 'file' as const, onClick: () => reopen(r) })), { label: 'Load language pack…', icon: 'upload', onClick: loadPack },
+      { label: 'New workspace', icon: 'file', onClick: blank }, ...SAMPLES.map((x, i) => ({ label: `Sample: ${x.title}`, icon: 'sparkle' as const, onClick: () => sample(i) })), { label: 'Open folder…', icon: 'upload', onClick: openAnyFolder }, { label: 'Open project or files…', icon: 'upload', onClick: openProject }, ...recent.map((r) => ({ label: `Recent: ${r.at}`, icon: 'file' as const, onClick: () => reopen(r) })), { label: 'Load language pack…', icon: 'upload', onClick: loadPack },
       { label: 'Export language pack (JSON)', icon: 'download', onClick: exportPack },
       { label: 'Save project folder', icon: 'download', onClick: saveFolder }, { label: 'Export code', icon: 'download', onClick: async () => { for (const o of outputs) await saveText(o.name, o.lines.map((l) => l.text).join('\n')); } },
       { label: 'Export project (JSON)', icon: 'download', onClick: () => saveText('project.json', JSON.stringify({ language: lang.id, files: saved, active }, null, 2)) } ] },
@@ -363,7 +364,7 @@ export default function App() {
             blocks={<div className="col"><div className="tabstrip codebar">{saved.map((f, i) => (i === active
               ? <span key={i} className="tab"><input aria-label="File name" value={f.name} size={Math.max(f.name.length, 4)} onChange={(e) => rename(e.target.value)} style={{ background: 'transparent', border: 0, color: 'inherit', font: 'inherit' }} />{saved.length > 1 && <button className="ibtn" title="Delete file (kept in Recent)" onClick={closeFile}>×</button>}</span>
               : <button key={i} className="ibtn" onClick={() => show(saved, i)}>{f.name}</button>))}<button className="ibtn" title="New file" onClick={addFile}>+</button><span className="spacer" />{snapshot !== clean && <span title="Unsaved changes">●</span>}<input aria-label="Project name" title="Project name" value={projectName} size={14} data-dirty={snapshot !== clean} onChange={(e) => nameProject(e.target.value)} /><span className="spacer" />
-              <button className="ibtn hide-sm" title="Load the sample program" onClick={sample}><Icon d={ICONS.sparkle} size={16} /><span>Sample</span></button></div>
+              <button className="ibtn hide-sm" title="Load the sample program" onClick={() => sample()}><Icon d={ICONS.sparkle} size={16} /><span>Sample</span></button></div>
               <div className="fill">{ready ? <BlocklyPane lang={lang} packs={langs} dark={theme.dark} activeId={cur?.blockId ?? focus} load={load} onProgram={setProgram} /> : <p className="hint">Loading languages…</p>}</div></div>}
             code={<div className="col"><div className="tabstrip">
               {outputs.map((o, i) => <button key={o.name} className={`ibtn ${o === output ? 'on' : ''}`} onClick={() => { setViewing(null); setShown(i); }}>{o.name}</button>)}<span className="spacer" />

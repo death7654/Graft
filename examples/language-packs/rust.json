@@ -1,8 +1,31 @@
 {
   "id": "rust",
   "name": "Rust",
-  "version": "1.0",
+  "version": "1.1",
   "fileExtension": "rs",
+  "syntax": {
+    "grammar": "rust",
+    "rules": [
+      {
+        "node": "break_expression",
+        "within": [
+          "for_expression",
+          "while_expression",
+          "loop_expression"
+        ],
+        "message": "\"break\" outside a loop"
+      },
+      {
+        "node": "continue_expression",
+        "within": [
+          "for_expression",
+          "while_expression",
+          "loop_expression"
+        ],
+        "message": "\"continue\" outside a loop"
+      }
+    ]
+  },
   "author": "Graft examples",
   "description": "Rust 2021. Shows a strictly typed language: typed declarations, hoisting and a main() wrapper.",
   "syntaxHighlightMode": "plain",
@@ -120,6 +143,27 @@
         "print",
         "rs_assert"
       ]
+    },
+    {
+      "id": "arrays",
+      "name": "Arrays",
+      "colour": 260,
+      "blocks": [
+        "arr_new",
+        "arr_room",
+        "arr_set",
+        "arr_pop",
+        "arr_sort",
+        "arr_each"
+      ]
+    },
+    {
+      "id": "imports",
+      "name": "Imports",
+      "colour": 170,
+      "blocks": [
+        "use_lib"
+      ]
     }
   ],
   "templates": {
@@ -177,6 +221,201 @@
       "code": {
         "open": "assert!({cond});"
       }
+    },
+    {
+      "id": "arr_new",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "array {name} = {items}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "items",
+          "kind": "field",
+          "default": "3, 1, 2",
+          "pattern": "-?\\d+(?:\\s*,\\s*-?\\d+)*"
+        }
+      ],
+      "code": {
+        "open": "let mut {name}: Vec<i32> = vec![{items}];"
+      },
+      "sim": "list_new",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "arr_set",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "set {name} at {index} to {value}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "index",
+          "kind": "input",
+          "default": 0
+        },
+        {
+          "name": "value",
+          "kind": "input",
+          "default": 0
+        }
+      ],
+      "code": {
+        "open": "{name}[({index}) as usize] = {value};"
+      },
+      "sim": "list_set"
+    },
+    {
+      "id": "arr_pop",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "remove last from {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}.pop();"
+      },
+      "sim": "list_pop"
+    },
+    {
+      "id": "arr_sort",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "message": "sort {name}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        }
+      ],
+      "code": {
+        "open": "{name}.sort();"
+      },
+      "sim": "list_sort"
+    },
+    {
+      "id": "arr_each",
+      "category": "arrays",
+      "shape": "container",
+      "portable": true,
+      "message": "for each {item} in {name} {body}",
+      "args": [
+        {
+          "name": "item",
+          "kind": "name",
+          "default": "x"
+        },
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "body",
+          "kind": "body"
+        }
+      ],
+      "code": {
+        "open": "for {item} in {name}.clone() {",
+        "close": "}"
+      },
+      "sim": "list_each",
+      "declares": true,
+      "defines": [
+        {
+          "arg": "item",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "id": "arr_room",
+      "category": "arrays",
+      "shape": "statement",
+      "portable": true,
+      "declares": true,
+      "sim": "list_new",
+      "message": "array {name} with room for {size}",
+      "args": [
+        {
+          "name": "name",
+          "kind": "name",
+          "default": "nums"
+        },
+        {
+          "name": "size",
+          "kind": "number",
+          "default": 100
+        }
+      ],
+      "code": {
+        "open": "let mut {name}: Vec<i32> = Vec::new();"
+      },
+      "defines": [
+        {
+          "arg": "name",
+          "type": "list"
+        }
+      ]
+    },
+    {
+      "id": "use_lib",
+      "category": "imports",
+      "shape": "statement",
+      "import": true,
+      "message": "import library {lib}",
+      "args": [
+        {
+          "name": "lib",
+          "kind": "field",
+          "default": "std::io"
+        }
+      ],
+      "code": {
+        "open": "use {lib};"
+      }
     }
-  ]
+  ],
+  "idx": "{a}[({b}) as usize]",
+  "project": {
+    "entry": "src/main.rs",
+    "source": "src/{file}",
+    "dependency": "{lib} = \"*\"",
+    "files": {
+      "Cargo.toml": "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n{deps}"
+    },
+    "std": [
+      "std",
+      "core",
+      "alloc",
+      "crate",
+      "self",
+      "super"
+    ],
+    "imports": false
+  }
 }
