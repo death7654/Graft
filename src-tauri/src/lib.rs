@@ -1,6 +1,8 @@
 mod parser;
 mod runner;
 mod workspace;
+#[cfg(windows)]
+mod job;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -153,13 +155,23 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-fn save_project(app: AppHandle, root: String, name: String, files: Vec<(String, String)>) -> Result<String, String> {
-    Ok(workspace::save(&root_dir(&app, &root)?, &name, &files)?.to_string_lossy().into_owned())
+async fn save_project(app: AppHandle, root: String, name: String, files: Vec<(String, String)>) -> Result<String, String> {
+    let root = root_dir(&app, &root)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        workspace::save(&root, &name, &files).map(|path| path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 fn list_projects(app: AppHandle, root: String) -> Result<Vec<String>, String> {
     Ok(workspace::list(&root_dir(&app, &root)?))
+}
+
+#[tauri::command]
+fn previous_project(app: AppHandle, root:String, name:String) -> Result<String,String> {
+    workspace::previous(&root_dir(&app,&root)?, &name)
 }
 
 #[tauri::command]
@@ -214,7 +226,7 @@ pub fn run() {
             save_project,
             pick_folder,
             list_projects,
-            load_project,
+            load_project, previous_project,
             remove_project,
             run_native,
             stop_native,

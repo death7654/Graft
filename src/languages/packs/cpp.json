@@ -2,9 +2,12 @@
   "id": "cpp",
   "name": "C++",
   "version": "2.0",
+  "extensions": ["cc", "cxx", "hpp", "hxx"],
   "fileExtension": "cpp",
   "syntax": {
     "grammar": "cpp",
+    "bodyNodes": ["compound_statement", "field_declaration_list", "declaration_list"],
+    "entryHeads": ["int main("],
     "topLevel": "^(#|(struct|class|enum|union) \\w+\\s*(:[^{=;]*)?[{;]|typedef |namespace |template|using |(?!if|for|while|switch|else|do)[\\w:<>]+[\\s*&]+[\\w:]+\\s*\\()",
     "rules": [
       {
@@ -72,6 +75,10 @@
     }
   },
   "categories": [
+    {
+      "id": "classes", "name": "Classes", "colour": 203,
+      "blocks": ["class_def", "access", "member", "method", "object", "method_call"]
+    },
     {
       "id": "flow",
       "name": "Flow",
@@ -186,6 +193,37 @@
     }
   },
   "customBlocks": [
+    {
+      "id": "class_def", "category": "classes", "shape": "container", "topLevel": true,
+      "message": "class {name} {body}", "tooltip": "Group data and methods. Members start private.",
+      "args": [{"name":"name","kind":"name","default":"Counter"},{"name":"body","kind":"body"}],
+      "code": {"open":"class {name} {","close":"};"}
+    },
+    {
+      "id":"access","category":"classes","shape":"statement","message":"access {level}",
+      "args":[{"name":"level","kind":"dropdown","options":["public","private","protected"]}],
+      "code":{"open":"{level}:"}
+    },
+    {
+      "id":"member","category":"classes","shape":"statement","message":"field {type} {name} starts at {value}",
+      "args":[{"name":"type","kind":"field","pattern":"[A-Za-z_][\\w:<>]*","default":"int"},{"name":"name","kind":"name","default":"count"},{"name":"value","kind":"input"}],
+      "code":{"open":"{type} {name} = {value};"}
+    },
+    {
+      "id":"method","category":"classes","shape":"container","message":"method {signature} {body}",
+      "args":[{"name":"signature","kind":"field","pattern":"[^{};]+\\([^{};]*\\)(?: const)?","default":"void increment()"},{"name":"body","kind":"body"}],
+      "code":{"open":"{signature} {","close":"}"}
+    },
+    {
+      "id":"object","category":"classes","shape":"statement","message":"new {type} named {name}",
+      "args":[{"name":"type","kind":"name","default":"Counter"},{"name":"name","kind":"name","default":"counter"}],
+      "code":{"open":"{type} {name}{};"}
+    },
+    {
+      "id":"method_call","category":"classes","shape":"statement","message":"on {object} call {method}",
+      "args":[{"name":"object","kind":"name","default":"counter"},{"name":"method","kind":"field","pattern":"\\w+\\(.*\\)","default":"increment()"}],
+      "code":{"open":"{object}.{method};"}
+    },
     {
       "id": "cpp_cin",
       "category": "io",

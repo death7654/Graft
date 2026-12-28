@@ -6,32 +6,83 @@ export type ForeignFile = { path: string; text: string; reason: string };
 export interface Imported { language: string; files: SourceFile[]; active: number; other: ForeignFile[] }
 
 const SKIP = /(^|\/)(node_modules|target|dist|build|venv|__pycache__|\.[^/]+)(\/|$)/;
-const TEXT = /\.(py|c|h|cpp|hpp|cc|js|mjs|ts|tsx|jsx|lua|rs|java|go|rb|sh|json|toml|yaml|yml|md|txt|html|css)$|(^|\/)(Makefile|Dockerfile)$/i;
+const TEXT = /\.(py|c|h|cpp|hpp|cc|js|mjs|ts|tsx|jsx|lua|rs|java|go|rb|sh|json|toml|yaml|yml|md|txt|html|css|csv|tsv|xml|sql|ini|cfg|properties|proto|graphql|cmake|cxx|hxx|kt|swift|dart|cs|php|scala|jl|hs|lhs|asm|s|m|mm|ex|exs|erl|clj|zig|nim|ml|fs|f90|cob|pl|ps1|sol|groovy|gradle|svelte|vue)$|(^|\/)(Makefile|Dockerfile|LICENSE|README|Gemfile)$/i;
 const STANDARD = /<(stdio\.h|string\.h|stdlib\.h|iostream|string|vector)>/;
-/** Whether a picked file is worth reading at all. */
-export const readable = (path: string, size: number) => size <= 200_000 && TEXT.test(path) && !SKIP.test(path);
-
-/** Turns the source files of an existing project into block files where the parser can, and keeps the rest as text. */
-export function importProject(picked: { path: string; text: string }[], langs: LanguageConfigJSON[], prefer?: LanguageConfigJSON): Imported | null {
-  const ext = (p: string) => p.slice(p.lastIndexOf('.') + 1).toLowerCase();
-  const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
-  const count = (l: LanguageConfigJSON) => picked.filter((f) => ext(f.path) === l.fileExtension).length;
-  const lang = prefer ?? [...langs].sort((a, b) => count(b) - count(a))[0];
-  if (!lang || !picked.length) return null;
-  const modules = new Set(picked.map((f) => stem(f.path)));
-  const files: SourceFile[] = []; const other: ForeignFile[] = [];
-  for (const f of picked) {
-    // Blocks are language-neutral, so each file is read with its own language's pack.
-    const own = ext(f.path) === lang.fileExtension ? lang : langs.find((l) => l.fileExtension === ext(f.path));
-    if (!own) { other.push({ ...f, reason: 'Graft has no blocks for this file type' }); continue; }
-    const r = parseCode(f.text, own);
-    if (!r.prog) { other.push({ ...f, reason: `Line ${r.error?.line}: ${r.error?.msg}` }); continue; }
-    const libs = f.text.split(/\r?\n/).map((x) => x.trim())
-      .filter((x) => /^(import |from \S+ import |#include <|(const|local) .*require\()/.test(x) && !x.includes(',') && !STANDARD.test(x) && ![...modules].some((m) => new RegExp(`\\b${m.replace(/\W/g, '\\$&')}\\b`).test(x)));
-    const base = stem(f.path).replace(/\W/g, '_') || 'file';
-    let name = base;
-    for (let n = 2; files.some((x) => x.name === name); n++) name = `${base}_${n}`;
-    files.push({ name, program: r.prog, libs: libs.join(', ') });
+const ext = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+export function languageIndex(langs: LanguageConfigJSON[]) {
+  const index = new Map<string, LanguageConfigJSON>();
+  for (const l of langs) for (const x of [l.fileExtension, ...l.extensions ?? []]) {
+    if (!index.has(x.toLowerCase())) index.set(x.toLowerCase(), l);
   }
-  return { language: lang.id, files, active: Math.max(files.findIndex((f) => f.name === 'main'), 0), other };
+  return index;
+}
+export const readable = (path: string, size: number, index?: Map<string, LanguageConfigJSON>) =>
+  size >= 0 && !SKIP.test(path) && (TEXT.test(path) || !!index?.has(ext(path)));
+
+export type Picked = { path: string; text: string };
+export type Reader = (file:Picked, lang:LanguageConfigJSON)=>ReturnType<typeof parseCode>;
+function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: LanguageConfigJSON, read:Reader=(f,l)=>parseCode(f.text,l)): Generator<void, Imported | null> {
+  const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+  const index = languageIndex(prefer ? [prefer, ...langs] : langs);
+  const counts = new Map<LanguageConfigJSON, number>();
+  for (const f of picked) {
+    const l = index.get(ext(f.path));
+    if (l) counts.set(l, (counts.get(l) ?? 0) + 1);
+  }
+  const lang = prefer ?? [...langs].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0))[0];
+  if (!lang || !picked.length) return null;
+  const modules = new Set(picked.map(f => stem(f.path)));
+  const names = new Set<string>();
+  const next = new Map<string, number>();
+  const files: SourceFile[] = [], other: ForeignFile[] = [];
+  for (const f of picked) {
+    yield;
+    if (f.path.endsWith('/project.json') && f.text.includes('"files"') && f.text.includes('"language"')) {
+      other.push({ ...f, reason: 'Project metadata' });
+      continue;
+    }
+    const own = index.get(ext(f.path));
+    if (!own) { other.push({ ...f, reason: 'Graft has no blocks for this file type' }); continue; }
+    if (f.text.length > 500_000) { other.push({ ...f, reason: 'Large source kept as text' }); continue; }
+    let r;
+    try { r = read(f,own); }
+    catch (e) { other.push({ ...f, reason: String(e) }); continue; }
+    if (!r.prog) { other.push({ ...f, reason: 'Line ' + r.error?.line + ': ' + r.error?.msg }); continue; }
+    const libs = f.text.split(/\r?\n/).map(x => x.trim()).filter(x =>
+      /^(import |from \S+ import |#include <|(const|local) .*require\()/.test(x) &&
+      !x.includes(',') && !STANDARD.test(x) && !x.match(/\w+/g)?.some(token => modules.has(token)));
+    const base = stem(f.path).replace(/\W/g, '_').replace(/^(\d)/, '_$1') || 'file';
+    const key = base.toLowerCase();
+    let name = base, n = next.get(key) ?? 2;
+    while (names.has(name.toLowerCase())) name = base + '_' + n++;
+    names.add(name.toLowerCase());
+    next.set(key, n);
+    files.push({ name, original: f, program: r.prog, libs: libs.join(', ') });
+  }
+  return { language: lang.id, files, active: Math.max(files.findIndex(f => f.name === 'main'), 0), other };
+}
+
+export function importProject(picked: Picked[], langs: LanguageConfigJSON[], prefer?: LanguageConfigJSON) {
+  const work = convert(picked, langs, prefer);
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
+
+export async function importInBatches(picked: Picked[], langs: LanguageConfigJSON[], prefer?: LanguageConfigJSON,
+    signal?:AbortSignal, progress?:(count:number)=>void, read?:Reader) {
+  let count=0;
+  const work = convert(picked, langs, prefer,read);
+  let start = performance.now();
+  for (;;) {
+    if (signal?.aborted) return null;
+    const step = work.next();
+    if (step.done) return step.value;
+    count++;
+    if (performance.now() - start > 16) {
+      progress?.(count-1);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
 }

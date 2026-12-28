@@ -6,7 +6,9 @@ interface Config { command: string; flags: string; libs: string; compiled: boole
 const c = (command: string, flags = '', libs = '', compiled = false): Config => ({ command, flags, libs, compiled, timeout: 5 });
 
 /** Commands live here and in the user's settings, never in language packs, so a downloaded pack cannot choose what runs. */
+const runners = import.meta.glob('../../languages/modules/*/runner.ts', { eager: true, import: 'default' }) as Record<string, Config[]>;
 const PRESETS: Record<string, Config[]> = {
+  ...Object.fromEntries(Object.entries(runners).map(([path, config]) => [path.split('/').slice(-2)[0], config])),
   c: [c('gcc', '-std=c99 -Wall -O2', '-lm', true), c('clang', '-std=c99 -Wall -O2', '-lm', true)],
   cpp: [c('g++', '-std=c++17 -Wall -O2', '', true), c('clang++', '-std=c++17 -Wall -O2', '', true)],
   python: [c('python3', '-u'), c('python', '-u'), c('pypy3', '-u')],
@@ -28,11 +30,13 @@ const sameOutput = (a: string, b: string) => {
 /** Splits on spaces; quotes keep a part together. */
 const split = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 
-export function RunnerPanel({ langId, entry, lines, expected, onError, stdin, onStdin, extra }: { extra: { name: string; content: string }[]; stdin: string; onStdin: (s: string) => void; langId: string; entry: string; lines: CodeLine[]; expected: string; onError: (blockId: string) => void }) {
-  const code = lines.map((l) => l.text).join('\n');
+export function RunnerPanel({ sources, langId, entry, lines, expected, onError, stdin, onStdin, extra }: { sources: { path: string; text: string }[]; extra: { name: string; content: string }[]; stdin: string; onStdin: (s: string) => void; langId: string; entry: string; lines: CodeLine[]; expected?: string; onError: (blockId: string) => void }) {
+  const [sourcePath, setSourcePath] = useState('');
+  const source = sources.find(f => f.path === sourcePath);
+  const code = source?.text ?? lines.map((l) => l.text).join('\n');
   const [live, setLive] = useState('');
   const key = `graft-runner-${langId}`;
-  const presets = PRESETS[langId] ?? [c('')];
+  const presets = Object.prototype.hasOwnProperty.call(PRESETS, langId) ? PRESETS[langId] : [c('')];
   const [cfg, setCfg] = useState<Config>(() => {
     try { return { ...presets[0], ...JSON.parse(localStorage.getItem(key) ?? '{}') }; } catch { return presets[0]; }
   });
@@ -44,17 +48,24 @@ export function RunnerPanel({ langId, entry, lines, expected, onError, stdin, on
     const next = { ...cfg, ...patch }; setCfg(next);
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage unavailable */ }
   };
+  // Approval is scoped to the exact immutable project and command, for one run only.
+  const [approved,approve] = useState<{cfg:Config;code:string;entry:string;sourcePath:string;sources:typeof sources;extra:typeof extra}>();
+  const trusted = approved?.cfg === cfg && approved.code === code && approved.entry === entry &&
+    approved.sourcePath === sourcePath && approved.sources === sources && approved.extra === extra;
   const run = async () => {
+    if (!trusted || busy) return;
+    approve(undefined);
     setBusy(true); setError(''); setResult(null); setLive('');
     let off: (() => void) | undefined;
     try {
       off = await onRunOutput((chunk) => setLive((s) => (s + chunk).slice(-65536)));
-      const done: RunResult = await runNative({ code, entry, project: !!cfg.project, command: cfg.command.trim(), flags: split(cfg.flags), libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra });
+      const attachments = source ? sources.filter(f => f !== source).map(f => ({ name: f.path, content: f.text })) : extra;
+      const done: RunResult = await runNative({ code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: split(cfg.flags), libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
       setResult(done);
       // main.c:12: (compilers, node, lua) or main.py", line 12
       const rows = done.stderr.split('\n').filter((r) => /main\.\w+("?, line |:)\d+/.test(r));
       const row = entry.endsWith('.py') ? rows[rows.length - 1] : rows.find((r) => r.includes('error')) ?? rows[0];
-      if (row && done.code !== 0) {
+      if (!source && row && done.code !== 0) {
         for (let i = Number(/main\.\w+(?:"?, line |:)(\d+)/.exec(row)![1]) - 1; i >= 0; i--) {
           const id = lines[i]?.blockId; if (id) { onError(id); break; }
         }
@@ -67,6 +78,13 @@ export function RunnerPanel({ langId, entry, lines, expected, onError, stdin, on
   if (!canRunNative()) return <p className="hint">Native run needs the desktop app.</p>;
   return (
     <div className="list form">
+      {!!sources.length && <label>Run from
+        <select disabled={busy} value={source?.path ?? ''} onChange={e => { setSourcePath(e.target.value); setResult(null); }}>
+          <option value="">Generated blocks</option>
+          {sources.map(f => <option key={f.path} value={f.path}>{f.path}</option>)}
+        </select>
+      </label>}
+      {source && <p className="hint">Runs the imported source tree in a temporary folder. Block edits are separate. Only run code you trust.</p>}
       <label>Preset
         <select value={presets.some((p) => p.command === cfg.command) ? cfg.command : ''} onChange={(e) => { const p = presets.find((x) => x.command === e.target.value); if (p) update(p); }}>
           <option value="">Custom</option>
@@ -78,9 +96,13 @@ export function RunnerPanel({ langId, entry, lines, expected, onError, stdin, on
       <label>{cfg.compiled ? 'Libraries (after the source file)' : 'Program arguments'}<input value={cfg.libs} onChange={(e) => update({ libs: e.target.value })} /></label>
       <label>Time limit (seconds)<input type="number" min={1} max={60} value={cfg.timeout} onChange={(e) => update({ timeout: Number(e.target.value) || 5 })} /></label>
       <label>Input (stdin)<textarea rows={3} value={stdin} onChange={(e) => onStdin(e.target.value)} /></label>
-      <button className="primary" disabled={busy || !code.trim()} onClick={() => void run()}>{busy ? 'Running…' : 'Compile and run'}</button>
+      <p className="hint">Native programs and build scripts can access local files and the network with your permissions. Windows limits each managed process group to 2 GiB.</p>
+      <label className="check"><input type="checkbox" checked={trusted} disabled={busy}
+        onChange={e=>approve(e.target.checked?{cfg,code,entry,sourcePath,sources,extra}:undefined)} />
+        I trust these files and this command for one run</label>
+      <button className="primary" disabled={!trusted || busy || !code.trim() || !cfg.command.trim()} onClick={() => void run()}>{busy ? 'Running…' : 'Compile and run'}</button>
       {busy && <><button className="btn" onClick={() => void stopNative()}>Stop</button><pre className="console">{live}</pre></>}
-      {result?.stage === 'run' && <>
+      {!source && expected !== undefined && result?.stage === 'run' && <>
         <p className={sameOutput(result.stdout, expected) ? 'hint' : 'err small'}>{sameOutput(result.stdout, expected) ? 'Matches the simulator.' : 'Differs from the simulator, which printed:'}</p>
         {!sameOutput(result.stdout, expected) && <pre className="console">{expected || '(nothing)'}</pre>}
       </>}

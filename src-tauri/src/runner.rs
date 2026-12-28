@@ -71,6 +71,9 @@ fn install_hint(command: &str) -> &'static str {
 }
 
 fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: u64, live: &Live) -> Result<RunResult, String> {
+    if STOP.load(Ordering::SeqCst) != stop { return Err("Stopped by you".into()); }
+    #[cfg(windows)]
+    let job = crate::job::ProcessJob::new().map_err(|e|format!("Cannot create a process job: {e}"))?;
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -84,6 +87,14 @@ fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, sto
                 format!("Could not start \"{name}\": {e}")
             }
         })?;
+    #[cfg(windows)]
+    if let Err(e) = job.attach(&child) {
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("Could not manage the process tree: {e}"));
+        }
+    }
     let out = drain(child.stdout.take().unwrap(), live.clone());
     let err = drain(child.stderr.take().unwrap(), live.clone());
     let mut pipe = child.stdin.take().unwrap();
@@ -101,6 +112,8 @@ fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, sto
         }
         thread::sleep(Duration::from_millis(15));
     };
+    #[cfg(windows)]
+    drop(job);
     let wait = Duration::from_secs(1);
     let mut stderr = err.recv_timeout(wait).unwrap_or_default();
     if status.is_none() {
@@ -124,6 +137,13 @@ pub fn run(req: &RunRequest, dir: &Path, live: Live) -> Result<RunResult, String
         std::fs::create_dir_all(path.parent().unwrap_or(dir)).map_err(|e| e.to_string())?;
         Ok(path)
     };
+    let mut names = std::collections::HashSet::new();
+    for name in std::iter::once(&req.entry).chain(req.extra.iter().map(|f| &f.name)) {
+        if !names.insert(name.to_lowercase()) { return Err(format!("Duplicate input path {name}")); }
+        if name.split('/').any(|part|part.eq_ignore_ascii_case("build.rs")) {
+            return Err("build.rs is not allowed".into());
+        }
+    }
     let src = place(&req.entry)?;
     std::fs::write(&src, &req.code).map_err(|e| e.to_string())?;
     let ext = src.extension().map(|e| e.to_owned());
@@ -138,6 +158,9 @@ pub fn run(req: &RunRequest, dir: &Path, live: Live) -> Result<RunResult, String
     let limit = Duration::from_secs(req.timeout_secs.clamp(1, 60));
     let mut tool = Command::new(&req.command);
     tool.current_dir(dir).args(&req.flags);
+    if Path::new(&req.command).file_stem().is_some_and(|n| n.eq_ignore_ascii_case("dotnet")) {
+        tool.env("DOTNET_CLI_TELEMETRY_OPTOUT","1").env("DOTNET_NOLOGO","1");
+    }
     if !req.project {
         tool.arg(&src);
     }

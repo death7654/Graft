@@ -2,9 +2,12 @@
   "id": "python",
   "name": "Python",
   "version": "2.0",
+  "extensions": ["pyw"],
   "fileExtension": "py",
   "syntax": {
     "grammar": "python",
+    "bodyNodes": ["block"],
+    "entryHeads": ["if __name__ =="],
     "indentation": true,
     "rules": [
       {
@@ -412,11 +415,13 @@
   ],
   "modules": {
     "import": "from {module} import {names}",
-    "library": "import {lib}"
+    "library": "import {lib}{alias}"
   },
   "project": {
     "entry": "main.py",
     "source": "{file}",
+    "pinned": "{lib}=={version}",
+    "packageRoot": "dot",
     "dependency": "{lib}",
     "std": [
       "math",

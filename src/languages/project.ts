@@ -1,76 +1,169 @@
-import type { CodeLine, LanguageConfigJSON, Stmt } from '../types';
+import { dependencies, importLine } from './libraries';
+import type { CodeLine, LanguageConfigJSON, Expr, Stmt } from '../types';
 import { exprsOf, walkExpr, walkStmts } from '../types/ast';
 import { generate } from './generator';
 
-export type SourceFile = { name: string; program: Stmt[]; libs?: string };
+export type SourceFile = { name: string; program: Stmt[]; entry?: boolean; original?: { path: string; text: string }; libs?: string };
 export type ImportMode = 'import' | 'copy';
 export type OutputFile = { name: string; lines: CodeLine[] };
+type ClassBlock = Extract<Stmt, { kind: 'custom' }>;
+const classesOf = (program: Stmt[]) => program.filter((s): s is ClassBlock => s.kind === 'custom' && (s.block === 'cpp.class_def' || s.block==='cpp.derived_class'));
 type Fn = Extract<Stmt, { kind: 'function' }>;
 
 const fnsOf = (p: Stmt[]) => p.filter((s): s is Fn => s.kind === 'function');
-const calls = (p: Stmt[]) => {
-  const out = new Set<string>();
-  walkStmts(p, (s) => { if (s.kind === 'invoke') out.add(s.name); exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'call') out.add(x.name); })); });
-  return out;
-};
+// Parameter inference needs only the first call to each function.
+function calls(program: Stmt[]) {
+  const first = new Map<string, Expr[]>();
+  const note = (name: string, args: Expr[]) => { if (!first.has(name)) first.set(name, args); };
+  walkStmts(program, s => {
+    if (s.kind === 'custom' && s.block === 'cpp.derived_class') note('type:' + s.fields.base, []);
+    if (s.kind === 'custom' && s.block === 'cpp.object') note('type:' + s.fields.type, []);
+    if (s.kind === 'invoke') note(s.name, s.args);
+    exprsOf(s).forEach(e => walkExpr(e, x => { if (x.k === 'call') note(x.name, x.args); }));
+  });
+  return first;
+}
 const moduleName = (n: string) => { const m = n.replace(/\W/g, '_').replace(/^(\d)/, '_$1'); return m === 'main' ? 'main_file' : m || 'module'; };
 const line = (text: string): CodeLine => ({ text, scaffold: true });
 const libLines = (libs: string | undefined, l: LanguageConfigJSON) => (libs ?? '').split(',').map((x) => x.trim()).filter(Boolean)
-  .map((lib) => line(/^(#|import |from |const |local )|require/.test(lib) ? lib : (l.modules?.library ?? '{lib}').replace(/\{lib\}/g, lib)));
+  .map(lib => line(importLine(lib, l)));
 
-/** The source files a project turns into. The first one is the file being edited, and the one that runs. */
-/** Arranges the files the way the language's `project` section asks, and adds its own files. */
-export function buildProject(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode, name = 'my-project'): { outputs: OutputFile[]; warnings: string[] } {
-  const p = l.project;
-  if (!p) return buildSources(files, active, l, mode, name);
-  const blocks: string[] = [];
-  files.forEach((f) => walkStmts(f.program, (s) => { if (s.kind === 'custom' && s.block === `${l.id}.use_lib`) blocks.push((s.fields.lib ?? '').split(/::|\./)[0]); }));
-  const deps = [...new Set([...files.flatMap((f) => (f.libs ?? '').split(',')), ...blocks].map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]+$/.test(x) && !p.std?.includes(x)))];
-  const built = buildSources(p.imports === false ? files.map((f) => ({ ...f, libs: '' })) : files, active, l, mode, name);
-  const fill = (t: string) => t.replace(/\{name\}/g, name.replace(/[^A-Za-z0-9_-]/g, '_')).replace(/\{deps\}/g, deps.map((d) => p.dependency.replace('{lib}', d)).join(p.separator ?? '\n'));
-  const outputs = built.outputs.map((o, i) => ({ ...o, name: i === 0 ? p.entry : p.source.replace('{file}', o.name) }));
-  Object.entries(p.files).forEach(([file, text]) => outputs.push({ name: file, lines: fill(text).split('\n').map(line) }));
-  return { outputs, warnings: built.warnings };
+export function entryOf(files: SourceFile[], active: number) {
+  const pinned = files.findIndex(f => f.entry);
+  return pinned < 0 ? active : pinned;
 }
 
-function buildSources(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode, name = 'my-project'): { outputs: OutputFile[]; warnings: string[] } {
-  const me = files[active]; const m = l.modules; const others = files.filter((_, i) => i !== active);
-  const own = new Set(fnsOf(me.program).map((f) => f.name));
-  const externs = others.flatMap((f) => fnsOf(f.program)).filter((f) => !own.has(f.name));
-  const main = `main.${l.fileExtension}`;
-  if (mode === 'copy' || !m) {
-    const g = generate([...externs, ...me.program], l);
-    return { outputs: [{ name: main, lines: [...libLines([me, ...others].map((f) => f.libs).filter(Boolean).join(','), l), ...g.lines] }], warnings: g.warnings };
+/** Index definitions once. Only the entry executes top-level statements. */
+export function resolveModules(files: SourceFile[], active: number) {
+  const entry = files[active];
+  const defs = new Map(files.map(f => [f, fnsOf(f.program)]));
+  const classes = new Map(files.map(f => [f, classesOf(f.program)]));
+  const providers = new Map<string, SourceFile>();
+  const ambiguous = new Set<string>();
+  const order = new Map(files.map((f, i) => [f, i]));
+  const warnings = new Set<string>();
+  const importWarnings = new Set<string>();
+  for (const [file, functions] of defs) for (const fn of functions) {
+    if (providers.has(fn.name)) ambiguous.add(fn.name);
+    else providers.set(fn.name, file);
   }
-  const warnings: string[] = []; const outputs: OutputFile[] = []; const done = new Set<SourceFile>();
-  const everything = files.flatMap((f) => f.program);
-  const importsFor = (self: SourceFile, queue: SourceFile[]) => {
-    const used = calls(self.program); const lines: CodeLine[] = [];
-    for (const f of others) {
-      if (f === self) continue;
-      const names = fnsOf(f.program).map((x) => x.name).filter((n) => used.has(n) && !fnsOf(self.program).some((o) => o.name === n));
-      if (!names.length) continue;
-      lines.push(line(m.import.replace(/\{module\}/g, moduleName(f.name)).replace(/\{names\}/g, names.join(', '))));
-      if (!done.has(f)) { done.add(f); queue.push(f); }
-    }
-    return lines;
-  };
-  const queue: SourceFile[] = [];
-  const g = generate(me.program, l, { externs, callers: everything });
-  outputs.push({ name: main, lines: [...libLines(me.libs, l).filter((x) => !g.lines.some((y) => y.text === x.text)), ...importsFor(me, queue), ...g.lines] });
-  warnings.push(...g.warnings);
+  for (const [file, types] of classes) for (const type of types) {
+    const key = 'type:' + type.fields.name;
+    if (providers.has(key)) ambiguous.add(key);
+    else providers.set(key, file);
+  }
+  const queue = [entry];
+  const names = new Map([[entry, 'main']]);
+  const taken = new Set(['main']);
+  const edges = new Map<SourceFile, Map<SourceFile, string[]>>();
+  const argumentsByName = new Map<string, Expr[]>();
+  const callers = new Map<SourceFile, SourceFile[]>();
+  const shared: Fn[] = [];
+  const seen = new Set(defs.get(entry)!.map(fn => fn.name));
+  const source = (f: SourceFile) => f === entry ? f.program : [...classes.get(f)!, ...defs.get(f)!];
   for (let i = 0; i < queue.length; i++) {
-    const f = queue[i]; const name = moduleName(f.name); const fns = fnsOf(f.program);
-    const mod = generate(fns, l, { externs: externs.filter((x) => !fns.includes(x)), callers: everything, module: true });
-    warnings.push(...mod.warnings);
-    const head = [...libLines(f.libs, l), ...importsFor(f, queue)];
-    const tail = m.export ? [line(m.export.replace('{names}', fns.map((x) => x.name).join(', ')))] : [];
-    outputs.push({ name: `${name}.${l.fileExtension}`, lines: [...head, ...mod.lines, ...tail] });
-    if (m.header) {
-      const includes = mod.lines.filter((x) => x.scaffold && x.text.startsWith('#include'));
-      const protos = mod.lines.filter((x) => !x.text.startsWith(' ') && x.text.endsWith(') {')).map((x) => line(x.text.replace(/ \{$/, ';')));
-      outputs.push({ name: `${name}.h`, lines: [line('#pragma once'), ...includes, ...protos] });
+    const file = queue[i];
+    const local = new Set(defs.get(file)!.map(fn => fn.name));
+    for (const type of classes.get(file)!) local.add('type:' + type.fields.name);
+    const selected = new Map<SourceFile, string[]>();
+    for (const [name, args] of calls(source(file))) {
+      if (!argumentsByName.has(name)) argumentsByName.set(name, args);
+      const target = providers.get(name);
+      if (!target || local.has(name)) continue;
+      if (ambiguous.has(name)) warnings.add('Multiple definitions of ' + name + ', using ' + target.name);
+      if (target === entry) {
+        importWarnings.add(file.name + ' calls entry function ' + name + '. Use Copy definitions.');
+        continue;
+      }
+      if (!selected.has(target)) selected.set(target, []);
+      selected.get(target)!.push(name);
+    }
+    const sorted = new Map([...selected].sort(([a], [b]) => order.get(a)! - order.get(b)!));
+    edges.set(file, sorted);
+    for (const target of sorted.keys()) {
+      if (!callers.has(target)) callers.set(target, []);
+      callers.get(target)!.push(file);
+      if (names.has(target)) continue;
+      const base = moduleName(target.name);
+      let name = base, n = queue.length + 1;
+      while (taken.has(name.toLowerCase())) name = base + '_' + n++;
+      taken.add(name.toLowerCase());
+      names.set(target, name);
+      queue.push(target);
+      for (const fn of defs.get(target)!) {
+        if (!seen.has(fn.name)) shared.push(fn);
+        else warnings.add('Conflicting function ' + fn.name + ' in ' + target.name);
+        seen.add(fn.name);
+      }
     }
   }
-  return { outputs, warnings: [...new Set(warnings)] };
+  // Remove leaves iteratively to detect cycles without recursive traversal.
+  const remaining = new Map(queue.map(f => [f, edges.get(f)!.size]));
+  const leaves = queue.filter(f => !remaining.get(f));
+  for (let i = 0; i < leaves.length; i++) for (const parent of callers.get(leaves[i]) ?? []) {
+    const count = remaining.get(parent)! - 1;
+    remaining.set(parent, count);
+    if (!count) leaves.push(parent);
+  }
+  if (leaves.length !== queue.length) importWarnings.add('Circular module imports may require Copy definitions.');
+  return { entry, queue, defs, classes, edges, argumentsByName, names, shared, source, importWarnings, warnings: [...warnings] };
+}
+
+export function buildProject(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode, name = 'my-project', graph = resolveModules(files, active)) {
+  const { entry, queue, defs, classes, edges, argumentsByName, names, shared, source } = graph;
+  const warnings = new Set(graph.warnings);
+  if (mode === 'import' && l.modules) graph.importWarnings.forEach(w => warnings.add(w));
+  const outputs: OutputFile[] = [];
+  const m = l.modules, p = l.project;
+  const main = p?.entry ?? 'main.' + l.fileExtension;
+  const libs = (f: SourceFile) => p?.imports === false ? [] : libLines(f.libs, l);
+  const emit = (file: string, lines: CodeLine[]) => outputs.push({ name: file, lines });
+  const path = (file: string) => p ? p.source.replace('{file}', file) : file;
+  if (!m || mode === 'copy') {
+    const types = queue.slice(1).flatMap(file => classes.get(file)!);
+    const g = generate([...types, ...shared, ...entry.program], l);
+    g.warnings.forEach(w => warnings.add(w));
+    emit(main, [...new Set(queue.flatMap(libs).map(x => x.text))].map(line).concat(g.lines));
+  } else {
+    for (const file of queue) {
+      const module = file !== entry;
+      const imports: CodeLine[] = [];
+      const externs: Fn[] = [];
+      if (!module && m.declare) for (const target of queue.slice(1)) imports.push(line(m.declare.replace('{module}', names.get(target)!)));
+      for (const [target, used] of edges.get(file)!) {
+        const wanted = new Set(used);
+        externs.push(...defs.get(target)!.filter(fn => wanted.has(fn.name)));
+        imports.push(line(m.import.replace(/\{module\}/g, names.get(target)!).replace(/\{names\}/g, used.join(', '))));
+      }
+      const headerTypes = module && m.header ? classes.get(file)! : [];
+      const g = generate(headerTypes.length ? defs.get(file)! : source(file), l, { externs, argumentsByName, module });
+      g.warnings.forEach(w => warnings.add(w));
+      const existing = new Set(g.lines.map(x => x.text));
+      const unique = [...new Set(libs(file).map(x => x.text))].filter(text => !existing.has(text));
+      const lines = [...unique.map(line), ...imports.filter(x => !existing.has(x.text)), ...g.lines];
+      if (module && m.export) lines.push(line(m.export.replace('{names}', defs.get(file)!.map(fn => fn.name).join(', '))));
+      const base = names.get(file)!;
+      if (headerTypes.length) lines.unshift(line('#include "' + base + '.h"'));
+      emit(module ? path(base + '.' + l.fileExtension) : main, lines);
+      if (module && m.header) {
+        const includes = g.lines.filter(x => x.scaffold && x.text.startsWith('#include'));
+        const protos = g.lines.filter(x => !x.text.startsWith(' ') && x.text.endsWith(') {')).map(x => line(x.text.replace(/ \{$/, ';')));
+        const types = headerTypes.length ? generate(headerTypes, l, { module: true }) : { lines: [], warnings: [] };
+        types.warnings.forEach(w => warnings.add(w));
+        const declarations = headerTypes.length ? [...imports, ...types.lines] : includes;
+        emit(path(base + '.h'), [line('#pragma once'), ...declarations, ...protos]);
+      }
+    }
+  }
+  if (p) {
+    const deps = new Set<string>();
+    const add = (lib: string) => { if (lib.trim()) deps.add(lib.trim()); };
+    for (const file of queue) {
+      file.libs?.split(',').forEach(x => add(x.trim()));
+      walkStmts(source(file), s => { if (s.kind === 'custom' && s.block === l.id + '.use_lib') add((s.fields.lib ?? '').split('::')[0]); });
+    }
+    const manifest = dependencies(deps, l, warnings);
+    for (const [file, text] of Object.entries(p.files)) emit(file, text.replace(/\{name\}/g, name.replace(/[^A-Za-z0-9_-]/g, '_')).replace(/\{deps\}/g, manifest).split('\n').map(line));
+  }
+  return { outputs, warnings: [...warnings] };
 }

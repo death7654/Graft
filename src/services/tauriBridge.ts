@@ -33,6 +33,7 @@ export const workspace = {
   pick: () => desktop<string | null>('pick_folder', {}),
   save: (root: string, name: string, files: [string, string][]) => desktop<string>('save_project', { root, name, files }),
   list: (root: string) => desktop<string[]>('list_projects', { root }),
+  previous: (root: string, name: string) => desktop<string>('previous_project', { root, name }),
   load: (root: string, name: string) => desktop<string>('load_project', { root, name }),
   remove: (root: string, name: string) => desktop<boolean>('remove_project', { root, name }),
 };
@@ -40,14 +41,52 @@ export const workspace = {
 /** Lets the user pick one or more files and returns their text. Resolves to [] when the dialog is cancelled. */
 /** Picks a whole folder; `keep` decides which files are read. */
 export function openFolder(keep: (path: string, size: number) => boolean): Promise<{ path: string; text: string }[]> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const i = document.createElement('input'); i.type = 'file'; i.setAttribute('webkitdirectory', '');
     i.onchange = async () => {
-      const chosen = [...(i.files ?? [])].map((f) => ({ f, path: f.webkitRelativePath || f.name })).filter((x) => keep(x.path, x.f.size)).slice(0, 200);
-      resolve(await Promise.all(chosen.map(async (x) => ({ path: x.path, text: await x.f.text() }))));
+      try {
+        const chosen = [...(i.files ?? [])].map(f => ({ f, path: f.webkitRelativePath || f.name })).filter(x => keep(x.path, x.f.size));
+        const metadata = chosen.find(x => /^[^/]+\/project\.json$/.test(x.path));
+        if (metadata) {
+          const text = await metadata.f.text();
+          try {
+            const project = JSON.parse(text);
+            if (project.format === 'graft-1' || (Array.isArray(project.files) && project.files.length && project.files.every((f: {program: unknown}) => Array.isArray(f?.program)))) {
+              resolve([{ path: metadata.path, text }]); return;
+            }
+          } catch { /* unrelated project.json */ }
+        }
+        const result: { path: string; text: string }[] = [];
+        for (let at = 0; at < chosen.length; at += 16) {
+          result.push(...await Promise.all(chosen.slice(at, at + 16).map(async x => ({ path: x.path, text: await x.f.text() }))));
+        }
+        resolve(result);
+      } catch (error) { reject(error); }
     };
     i.oncancel = () => resolve([]);
     i.click();
+  });
+}
+
+export function decodeSource(bytes:ArrayBuffer) {
+  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  if(text.includes('\0'))throw Error('Binary files cannot be opened as source.');
+  return text;
+}
+export function chooseSource():Promise<{name:string;text:string}|undefined>{
+  return new Promise((resolve,reject)=>{
+    const input=document.createElement('input');
+    input.type='file';
+    input.oncancel=()=>resolve(undefined);
+    input.onchange=async()=>{
+      const file=input.files?.[0];
+      if(!file)return resolve(undefined);
+      try {
+        if(file.size>8*1024*1024)throw Error('Choose a UTF-8 source file up to 8 MiB.');
+        resolve({name:file.name,text:decodeSource(await file.arrayBuffer())});
+      }catch(e){reject(e);}
+    };
+    input.click();
   });
 }
 

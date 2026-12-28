@@ -5,7 +5,7 @@ import { exprText } from './explain';
 export const isConst = (e: Expr): boolean => e.k === 'num' || e.k === 'str' || (e.k === 'bin' && isConst(e.a) && isConst(e.b)) || (e.k === 'not' && isConst(e.a));
 export interface Complexity { degree: number; log: number; exp: number; unknown: boolean; time: string; space: string; loops: { id: string; text: string; grows: boolean }[] }
 
-/** Work of the form n^p · log^l n, or e^n when e > 1. */
+/** Polynomial and logarithmic factors, plus exponential growth. */
 interface Cost { p: number; l: number; e: number; u?: boolean }
 const ONE: Cost = { p: 0, l: 0, e: 0 }; const N: Cost = { p: 1, l: 0, e: 0 }; const LOG: Cost = { p: 0, l: 1, e: 0 };
 const max = (a: Cost, b: Cost): Cost => {
@@ -14,42 +14,70 @@ const max = (a: Cost, b: Cost): Cost => {
 };
 const times = (a: Cost, b: Cost): Cost => ({ p: a.p + b.p, l: a.l + b.l, e: Math.max(a.e, b.e), u: a.u || b.u });
 
-const SUP: Record<string, string> = { '2': '²', '3': '³', '4': '⁴', '5': '⁵' };
+const power = (v: number) => Number.isInteger(v)
+  ? String(v).split('').map(x => '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079'[Number(x)]).join('')
+  : '^' + v;
 const big = (c: Cost) => {
   if (c.u) return 'Unknown';
-  if (c.e) return `O(${c.e}ⁿ)`;
-  const n = c.p === 0 ? '' : c.p === 0.5 ? '√n' : c.p === 1 ? 'n' : `n${SUP[c.p] ?? `^${c.p}`}`;
-  const log = c.l === 0 ? '' : c.l === 1 ? 'log n' : `log${SUP[c.l] ?? `^${c.l}`} n`;
-  return `O(${[n, log].filter(Boolean).join(' ') || '1'})`;
+  if (c.e) return 'O(' + c.e + '\u207f)';
+  const n = !c.p ? '' : c.p === 0.5 ? '\u221an' : c.p === 1 ? 'n' : 'n' + power(c.p);
+  const log = !c.l ? '' : c.l === 1 ? 'log n' : 'log' + power(c.l) + ' n';
+  return 'O(' + ([n, log].filter(Boolean).join(' ') || '1') + ')';
 };
+const UNKNOWN = { ...ONE, u: true };
+export function growth(c: Complexity, n: number) {
+  if (c.unknown || n < 1) return undefined;
+  return c.exp ? c.exp ** n : n ** c.degree * Math.log2(n) ** c.log;
+}
 
 const vars = (e: Expr) => { const out: string[] = []; walkExpr(e, (x) => { if (x.k === 'var') out.push(x.n); }); return out; };
 const has = (e: Expr, test: (x: Expr) => boolean) => { let hit = false; walkExpr(e, (x) => { if (test(x)) hit = true; }); return hit; };
 /** The constant in `x * k`, `x / k` or `x + x`, if the expression scales a value. */
-const factor = (e: Expr): number => {
-  let k = 0;
-  walkExpr(e, (x) => {
-    if (x.k !== 'bin') return;
-    if ((x.op === '/' || x.op === '*') && x.b.k === 'num' && x.b.v > 1) k = x.b.v;
-    if (x.op === '*' && x.a.k === 'num' && x.a.v > 1) k = x.a.v;
-    if (x.op === '+' && x.a.k === 'var' && x.b.k === 'var' && x.a.n === x.b.n) k = 2;
-  });
-  return k;
-};
+const factor = (e: Expr) => e.k === 'bin' && e.op === '/' && e.b.k === 'num' && e.b.v > 1 ? e.b.v : 0;
+const fixedExpr = (e: Expr, fixed: Set<string>): boolean =>
+  isConst(e) || (e.k === 'var' && fixed.has(e.n)) ||
+  (e.k === 'bin' && fixedExpr(e.a, fixed) && fixedExpr(e.b, fixed));
+function bound(e: Expr, fixed: Set<string>): Cost {
+  if (fixedExpr(e, fixed)) return ONE;
+  if (e.k === 'bin') {
+    if (e.op === '*') return times(bound(e.a, fixed), bound(e.b, fixed));
+    if (e.op === '+' || e.op === '-') return max(bound(e.a, fixed), bound(e.b, fixed));
+    if (e.op === '/' && fixedExpr(e.b, fixed)) return bound(e.a, fixed);
+  }
+  return e.k === 'var' || e.k === 'len' ? N : UNKNOWN;
+}
 
-/** How a while loop's condition variables move: by scaling or halving, or one step at a time. */
-function whileCost(cond: Expr, body: Stmt[]): Cost {
-  const watched = vars(cond); const sets = new Map<string, Expr[]>(); let stepped = false;
-  walkStmts(body, (s) => {
-    if (s.kind === 'set') sets.set(s.name, [...(sets.get(s.name) ?? []), s.value]);
-    if (s.kind === 'change' && watched.includes(s.name)) stepped = true;
+function whileCost(cond: Expr, body: Stmt[], fixed: Set<string>): Cost {
+  if (body.some(s => s.kind === 'break' || s.kind === 'return') || (cond.k === 'num' && !cond.v)) return ONE;
+  if (cond.k !== 'bin') return UNKNOWN;
+  const watched = new Set(vars(cond));
+  const closed = fixedExpr(cond, fixed);
+  let result: Cost = UNKNOWN;
+  const mids = new Set<string>();
+  walkStmts(body, s => {
+    if (s.kind !== 'set' && s.kind !== 'change') return;
+    const e = s.value;
+    if (factor(e) && vars(e).filter(x => watched.has(x)).length >= 2) mids.add(s.name);
+    if (!watched.has(s.name)) return;
+    const left = vars(cond.a).includes(s.name);
+    const up = left ? ['<', '<='].includes(cond.op) : ['>', '>='].includes(cond.op);
+    const down = left ? ['>', '>='].includes(cond.op) : ['<', '<='].includes(cond.op);
+    if (vars(e).some(v => mids.has(v))) { result = LOG; return; }
+    let delta = 0;
+    if (s.kind === 'change' && e.k === 'num') delta = e.v;
+    if (e.k === 'bin' && e.a.k === 'var' && e.a.n === s.name) {
+      if (e.b.k === 'num') {
+        if (s.kind === 'set' && (e.op === '+' || e.op === '-')) delta = e.b.v * (e.op === '+' ? 1 : -1);
+        if ((up && e.op === '*' || down && e.op === '/') && e.b.v > 1) result = closed ? ONE : LOG;
+      }
+      if (up && e.op === '+' && e.b.k === 'var' && e.b.n === s.name) result = closed ? ONE : LOG;
+    }
+    if ((up && delta > 0) || (down && delta < 0)) {
+      const square = has(cond, x => x.k === 'bin' && x.op === '*' && x.a.k === 'var' && x.b.k === 'var' && x.a.n === s.name && x.b.n === s.name);
+      result = closed ? ONE : square ? { ...ONE, p: 0.5 } : N;
+    }
   });
-  const halved = (name: string) => (sets.get(name) ?? []).some((e) => factor(e) > 0);
-  const moves = watched.flatMap((w) => (sets.get(w) ?? []).map((e) => ({ w, e })));
-  // binary search: lo = mid + 1 or hi = mid, where mid is itself a division
-  if (moves.some(({ e }) => factor(e) > 0 || vars(e).some(halved))) return LOG;
-  if (has(cond, (x) => x.k === 'bin' && x.op === '*' && x.a.k === 'var' && x.b.k === 'var' && x.a.n === x.b.n) && stepped) return { ...ONE, p: 0.5 };
-  return N;
+  return result;
 }
 
 export function analyzeComplexity(prog: Stmt[]): Complexity {
@@ -62,25 +90,49 @@ export function analyzeComplexity(prog: Stmt[]): Complexity {
   const block = (ss: Stmt[], self: string, fixed: Set<string>): { time: Cost; space: Cost } => {
     let time = ONE; let space = ONE;
     const add = (r: { time: Cost; space: Cost }, k: Cost = ONE) => { time = max(time, times(k, r.time)); space = max(space, r.space); };
-    const constant = (e: Expr) => isConst(e) || (e.k === 'var' && fixed.has(e.n));
+
+    fixed = new Set(fixed);
     for (const s of ss) {
+      if (s.kind === 'set' || s.kind === 'change') {
+        if (fixedExpr(s.value, fixed) && (s.kind === 'set' || fixed.has(s.name))) fixed.add(s.name);
+        else fixed.delete(s.name);
+      }
+      if (s.kind === 'custom') {
+        if (s.block === 'r.right_assign' || s.block === 'typescript.typed') {
+          if (s.inputs.value && fixedExpr(s.inputs.value, fixed)) fixed.add(s.fields.name);
+          else fixed.delete(s.fields.name);
+        } else if (s.block.endsWith('.arr_sort')) time = max(time, times(N, LOG));
+        else if (/\.(arr_each|each|range_for|pairs|enumerate|keys|times)$/.test(s.block)) {
+          for (const b of subBlocks(s)) add(block(b, self, fixed), N);
+          note(s.id, 'Visit each item', true);
+          continue;
+        } else if (!s.block.endsWith('.use_lib') && !s.block.includes('.arr_')) add({ time: UNKNOWN, space: UNKNOWN });
+      }
       if (s.kind === 'function') continue; // counted where it is called
-      exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'call' && x.name !== self) add(call(x.name)); }));
+      exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'call' && x.name !== self) add(call(x.name)); else if (x.k==='custom' && x.block.includes('.api_')) add({time:UNKNOWN,space:UNKNOWN}); }));
       if (s.kind === 'invoke' && s.name !== self) add(call(s.name));
       if (s.kind === 'repeat' || s.kind === 'for' || s.kind === 'while') {
         let k = ONE; let text = ''; let inner = fixed;
-        if (s.kind === 'repeat') { if (!constant(s.times)) k = N; text = `repeat ${exprText(s.times)} times`; }
+        if (s.kind === 'repeat') { k = bound(s.times, fixed); text = `repeat ${exprText(s.times)} times`; }
         else if (s.kind === 'for') {
           const window = s.to.k === 'bin' && s.to.op === '+' && s.to.a.k === 'var' && s.from.k === 'var' && s.to.a.n === s.from.n && isConst(s.to.b);
-          if (!(window || (constant(s.from) && constant(s.to)))) k = N; else inner = new Set([...fixed, s.name]);
+          if (!window) k = max(bound(s.from, fixed), bound(s.to, fixed));
+          inner = new Set(fixed);
+          if (k.p || k.u) inner.delete(s.name); else inner.add(s.name);
           text = `for ${s.name} from ${exprText(s.from)} to ${exprText(s.to)}`;
-        } else { if (!isConst(s.cond)) k = whileCost(s.cond, s.body); else if (!s.body.some((x) => x.kind === 'break')) k = N; text = `while ${exprText(s.cond)}`; }
-        note(s.id, text, k !== ONE);
+        } else { k = whileCost(s.cond, s.body, fixed); text = `while ${exprText(s.cond)}`; }
+        note(s.id, text + ' / ' + big(k), !!(k.p || k.l || k.u));
+        inner = new Set(inner);
+        walkStmts(s.body, x => { if (x.kind === 'change' || x.kind === 'set') inner.delete(x.name); });
         const r = block(s.body, self, inner);
         time = max(time, times(k, r.time));
         let pushes = false; walkStmts(s.body, (x) => { if (x.kind === 'push') pushes = true; });
         space = max(space, pushes ? times(k, r.space.p || r.space.l ? r.space : ONE) : r.space);
       } else subBlocks(s).forEach((b) => add(block(b, self, fixed)));
+      for (const nested of subBlocks(s)) walkStmts(nested, x => {
+        if (x.kind === 'set' || x.kind === 'change') fixed.delete(x.name);
+      });
+      if (s.kind === 'return' || s.kind === 'break' || s.kind === 'continue') break;
     }
     return { time, space };
   };
@@ -109,8 +161,9 @@ export function analyzeComplexity(prog: Stmt[]): Complexity {
   function call(name: string): { time: Cost; space: Cost } {
     const known = memo.get(name); if (known) return known;
     const fn = fns.get(name);
-    if (!fn) return { time: ONE, space: ONE };
-    if (active.has(name)) return { time: { ...ONE, u: true }, space: ONE }; // functions calling each other
+    if (!fn && /^(?:(?:Math|math|std)\.)?(?:sqrt|abs|floor|ceil|ceiling|min|max|pow|sin|cos|exp|log)$/.test(name)) return { time: ONE, space: ONE };
+    if (!fn || active.size >= 160) return { time: UNKNOWN, space: UNKNOWN };
+    if (active.has(name)) return { time: UNKNOWN, space: UNKNOWN }; // functions calling each other
     active.add(name);
     const body = block(fn.body, name, new Set());
     const { k, looped, args } = selfCalls(fn.body, name);
@@ -121,13 +174,14 @@ export function analyzeComplexity(prog: Stmt[]): Complexity {
       let b = 0;
       args.forEach((a) => { b ||= factor(a) || vars(a).map((v) => halves.get(v) ?? 0).find(Boolean) || 0; });
       let time: Cost; let depth: Cost;
-      if (looped) { time = { ...ONE, u: true }; depth = N; }
+      const decreases = args.some(a => a.k === 'bin' && a.op === '-' && a.a.k === 'var' && fn.params.includes(a.a.n) && a.b.k === 'num' && a.b.v > 0);
+      if (looped || (!b && !decreases)) { time = UNKNOWN; depth = UNKNOWN; }
       else if (!b) { depth = N; time = k === 1 ? times(N, body.time) : { ...ONE, e: k }; }
       else {
         depth = LOG; const crit = Math.round((Math.log(k) / Math.log(b)) * 100) / 100; const d = body.time.p;
         time = d > crit ? body.time : d === crit ? times(body.time, LOG) : { ...ONE, p: crit };
       }
-      out = { time, space: max(body.space, depth) };
+      out = { time: body.time.u ? UNKNOWN : time, space: max(body.space, depth) };
       note(fn.id, `${name}() calls itself${k > 1 ? ` ${k} times` : ''}`, true);
     }
     active.delete(name); memo.set(name, out);

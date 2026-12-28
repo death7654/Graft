@@ -8,12 +8,12 @@ interface Entry { id: string; open: string; close?: string; detail: string; bloc
 
 /** Suggestions come from the active language's templates and custom blocks, so hot-swapping a language changes them too. */
 export function suggest(text: string, caret: number, l: LanguageConfigJSON, force = false): { items: Suggestion[]; start: number } {
-  const before = text.slice(0, caret);
+  const before = text.slice(Math.max(0,caret-8192), caret);
   const prefix = before.match(/[A-Za-z_]\w*$/)?.[0] ?? ''; const start = caret - prefix.length;
   if (!prefix && !force) return { items: [], start };
   const lineStart = before.lastIndexOf('\n') + 1;
   const indent = before.slice(lineStart).match(/^\s*/)![0];
-  const atLineStart = before.slice(lineStart, start).trim() === '';
+  const atLineStart = before.slice(lineStart, before.length-prefix.length).trim() === '';
   const p = prefix.toLowerCase(); const out: Suggestion[] = []; const seen = new Set<string>();
   const entries: Entry[] = [];
   for (const [kind, t] of Object.entries(l.templates) as [BuiltinKind, { open: string; close?: string }][]) entries.push({ id: kind, open: t.open, close: t.close, detail: WHAT[kind], block: BLOCKS.includes(kind), defs: DEF });
@@ -33,7 +33,7 @@ export function suggest(text: string, caret: number, l: LanguageConfigJSON, forc
   }
   const kws = new Set<string>(highlightOf(l).keywords);
   entries.forEach((e) => e.open.replace(/\{\w+\}/g, ' ').match(/[A-Za-z_]\w*/g)?.forEach((w) => kws.add(w)));
-  const rest = `${text.slice(0, start)} ${text.slice(caret)}`;
+  const rest = `${text.slice(Math.max(0,start-32000), start)} ${text.slice(caret,caret+32000)}`;
   new Set(rest.match(/(?<![.\w])[A-Za-z_]\w*/g) ?? []).forEach((w) => {
     if (!kws.has(w) && w !== prefix && w.toLowerCase().startsWith(p)) { out.push({ label: w, detail: 'variable', insert: w, cursor: w.length }); seen.add(w); }
   });

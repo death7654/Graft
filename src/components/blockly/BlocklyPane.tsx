@@ -1,3 +1,4 @@
+import { argumentText, parseFieldArgs } from '../../languages/arguments';
 import { sampleProgram } from '../../languages/samplePrograms';
 import { walkStmts } from '../../types/ast';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -37,10 +38,6 @@ const customParts = (b: Blockly.Block, def: CustomBlockDef) => {
   const fields: Record<string, string> = {}; const inputs: Record<string, Expr> = {};
   for (const a of def.args ?? []) { if (a.kind === 'input') inputs[a.name] = ex(b.getInputTargetBlock(a.name)); else if (a.kind !== 'body') fields[a.name] = String(b.getFieldValue(a.name) ?? ''); }
   return { fields, inputs };
-};
-const parseFieldArgs = (raw0: string): Expr[] => {
-  const raw = raw0.trim(); if (!raw) return [];
-  return raw.split(',').map((part) => { const v = part.trim(); const n = Number(v); if (/^-?\d+(\.\d+)?$/.test(v)) return { k: 'num', v: n }; if (/^['"].*['"]$/.test(v)) return { k: 'str', v: v.slice(1, -1) }; return { k: 'var', n: v }; });
 };
 const ex = (b: Blockly.Block | null): Expr => {
   if (!b) return { k: 'num', v: 0 };
@@ -129,7 +126,7 @@ const eS = (e: Expr): B => {
     case 'len': return { block: { type: 'len', inputs: { A: eS(e.a) } } };
     case 'idx': return { block: { type: 'idx', inputs: { A: eS(e.a), B: eS(e.b) } } };
     case 'bin': return { block: { type: 'binop', fields: { OP: e.op }, inputs: { A: eS(e.a), B: eS(e.b) } } };
-    case 'call': return { block: { type: 'function_call_value', fields: { NAME: e.name, ARGS: e.args.map((a) => a.k === 'num' ? String(a.v) : a.k === 'str' ? JSON.stringify(a.v) : a.k === 'var' ? a.n : '0').join(', ') } } };
+    case 'call': return { block: { type: 'function_call_value', fields: { NAME: e.name, ARGS: e.args.map(argumentText).join(', ') } } };
     case 'custom': {
       const r = regByKey(e.block); if (!r) return { block: { type: 'num', fields: { V: 0 } } };
       return { block: { type: r.type, ...customS(r.def, e.fields, e.inputs) } };
@@ -149,7 +146,7 @@ const TYPES = { set: 'set_var', change: 'change_var', push: 'push', print: 'prin
 /** Program -> Blockly serialization, used when code edits are applied back to blocks. */
 const chainS = (ss: Stmt[]): B | undefined => ss.reduceRight<B | undefined>((next, s) => {
   if (s.kind === 'function') return next; // definitions are their own stacks (see layout)
-  if (s.kind === 'invoke') { const cb: Record<string, unknown> = { type: 'function_call', fields: { NAME: s.name, ARGS: s.args.map((a) => a.k === 'num' ? String(a.v) : a.k === 'str' ? JSON.stringify(a.v) : a.k === 'var' ? a.n : '0').join(', ') } }; if (next) cb.next = next; return { block: cb }; }
+  if (s.kind === 'invoke') { const cb: Record<string, unknown> = { type: 'function_call', fields: { NAME: s.name, ARGS: s.args.map(argumentText).join(', ') } }; if (next) cb.next = next; return { block: cb }; }
   if (s.kind === 'return') { const cb: Record<string, unknown> = { type: 'function_return', inputs: s.value ? { VALUE: eS(s.value) } : {} }; if (next) cb.next = next; return { block: cb }; }
   if (s.kind === 'custom') {
     const r = regByKey(s.block); if (!r) return next; // a block from a pack that is not loaded cannot be drawn
@@ -218,11 +215,11 @@ const BS = (p: string, s: string, t: string) => ({ colourPrimary: p, colourSecon
 // Scratch-inspired palette: bright fills with a darker rim so stacked blocks read clearly.
 const mkTheme = (dark: boolean) => Blockly.Theme.defineTheme(dark ? 'ide-dark' : 'ide-light', {
   name: dark ? 'ide-dark' : 'ide-light', base: Blockly.Themes.Classic,
-  blockStyles: { flow_blocks: BS('#FFAB19', '#FFC04D', '#CF8B17'), var_blocks: BS('#FF8C1A', '#FFA64D', '#DB6E00'),
-    math_blocks: BS('#59C059', '#7ED17E', '#389438'), io_blocks: BS('#9966FF', '#B38CFF', '#774DCB') },
+  blockStyles: { flow_blocks: BS('#6063C7', '#797CDA', '#4A4DAD'), var_blocks: BS('#BE6545', '#CF805E', '#A74D32'),
+    math_blocks: BS('#208779', '#39A297', '#16685F'), io_blocks: BS('#9260B7', '#AC79CD', '#734899') },
   fontStyle: { family: 'Inter, system-ui, sans-serif', weight: '600', size: 11 },
-  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: dark ? '#252526' : '#f3f3f3', toolboxForegroundColour: dark ? '#cccccc' : '#3b3b3b',
-    flyoutBackgroundColour: dark ? '#252526' : '#f3f3f3', flyoutForegroundColour: dark ? '#cccccc' : '#3b3b3b', flyoutOpacity: 0.97, scrollbarColour: dark ? '#79797966' : '#64646466' },
+  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: dark ? '#1d2027' : '#ffffff', toolboxForegroundColour: dark ? '#cccccc' : '#3b3b3b',
+    flyoutBackgroundColour: dark ? '#1d2027' : '#ffffff', flyoutForegroundColour: dark ? '#cccccc' : '#3b3b3b', flyoutOpacity: 0.97, scrollbarColour: dark ? '#79797966' : '#64646466' },
 });
 
 /** Category icons are painted with CSS masks so they inherit the toolbox text colour in every theme. Packs may add categories, so this is rebuilt per language. */

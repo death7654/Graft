@@ -5,6 +5,8 @@
   "fileExtension": "c",
   "syntax": {
     "grammar": "c",
+    "bodyNodes": ["compound_statement", "field_declaration_list"],
+    "entryHeads": ["int main("],
     "topLevel": "^(#|(struct|class|enum|union) \\w+\\s*(:[^{=;]*)?[{;]|typedef |namespace |template|using |(?!if|for|while|switch|else|do)[\\w:<>]+[\\s*&]+[\\w:]+\\s*\\()",
     "rules": [
       {

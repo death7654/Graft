@@ -1,22 +1,59 @@
-import { Language, Parser, type Node } from 'web-tree-sitter';
+import { Language, Parser, type Tree, type Node } from 'web-tree-sitter';
+import {BUILTIN} from './builtin';
 import type { LanguageConfigJSON, SyntaxSpec } from '../types';
 
 export interface Diagnostic { line: number; col: number; message: string }
+export interface CheckedSource { diagnostics:Diagnostic[]; source?:string }
+export type Checker=(source:string)=>CheckedSource;
+export type GrammarProvider={wasm:string}|{kind:'structural'|'compiler';load:()=>Promise<Checker>};
+const checkers=new Map<string,{kind:'structural'|'compiler';check:Checker}>();
+export function registerChecker(id:string,kind:'structural'|'compiler',check:Checker){
+  checkers.set(id,{kind,check});
+}
+export function checkModule(source:string,spec?:SyntaxSpec){
+  return spec&&checkers.get(spec.grammar)?.check(source);
+}
 const grammars = new Map<string, Language>();
 let parser: Parser | undefined;
 /** Used for older packs that have no "syntax" section. */
-const BY_EXT: Record<string, string> = { py: 'python', js: 'javascript', c: 'c', cpp: 'cpp', lua: 'lua', rs: 'rust' };
-
-export async function initSyntax(runtime: string | undefined, files: Record<string, string | Uint8Array>) {
-  await Parser.init(runtime ? { locateFile: () => runtime } : undefined);
-  parser = new Parser();
-  for (const [name, file] of Object.entries(files)) {
-    try { grammars.set(name, await Language.load(file)); } catch (e) { console.error(`Grammar ${name} failed to load`, e); }
+const byExtension=new Map<string,string>();
+for(const pack of BUILTIN)if(pack.syntax){
+  for(const ext of [pack.fileExtension,...pack.extensions??[]]){
+    const key=ext.toLowerCase();
+    if(!byExtension.has(key))byExtension.set(key,pack.syntax.grammar);
   }
 }
 
-export const syntaxOf = (l: LanguageConfigJSON): SyntaxSpec | undefined =>
-  l.syntax ?? (BY_EXT[l.fileExtension] ? { grammar: BY_EXT[l.fileExtension] } : undefined);
+export async function initSyntax(runtime: string | undefined, files: Record<string, string | Uint8Array>) {
+  if(!parser){
+    await Parser.init(runtime ? { locateFile: () => runtime } : undefined);
+    parser = new Parser();
+  }
+  const initialized:string[]=[];
+  for (const [name, file] of Object.entries(files)) {
+    try {
+      const language=await Language.load(file);
+      parser.setLanguage(language); // Verify ABI before publishing it to the registry.
+      grammars.set(name,language);
+      initialized.push(name);
+    } catch (e) { console.error(`Grammar ${name} failed to load`, e); }
+  }
+  return initialized;
+}
+
+export function syntaxOf(l:LanguageConfigJSON):SyntaxSpec|undefined{
+  const grammar=byExtension.get(l.fileExtension.toLowerCase());
+  return l.syntax??(grammar?{grammar}:undefined);
+}
+
+export function grammarKind(l:LanguageConfigJSON){
+  const id=syntaxOf(l)?.grammar;
+  return !id?'templates':grammars.has(id)?'tree-sitter':checkers.get(id)?.kind??'unavailable';
+}
+export function hasGrammar(l: LanguageConfigJSON) {
+  const kind=grammarKind(l);
+  return kind!=='templates'&&kind!=='unavailable';
+}
 
 /** Python-style indentation, which the grammar alone is too forgiving about. */
 function indentation(code: string): Diagnostic[] {
@@ -47,19 +84,64 @@ function indentation(code: string): Diagnostic[] {
   return out;
 }
 
-export function treeOf(code: string, spec: SyntaxSpec | undefined) {
+// The WASM binding uses UTF-16 offsets, matching JS strings and editor positions.
+function point(text:string,end:number) {
+  let row=0,start=0;
+  for(let i=0;i<end;i++) if(text.charCodeAt(i)===10){row++;start=i+1;}
+  return {row,column:end-start};
+}
+function changedSpan(a:string,b:string) {
+  let startIndex=0, oldEndIndex=a.length, newEndIndex=b.length;
+  while(startIndex<Math.min(oldEndIndex,newEndIndex)&&a[startIndex]===b[startIndex])startIndex++;
+  // Avoid splitting a surrogate pair at either edge.
+  if(startIndex && /[\uD800-\uDBFF]/.test(a[startIndex-1]))startIndex--;
+  while(oldEndIndex>startIndex&&newEndIndex>startIndex&&a[oldEndIndex-1]===b[newEndIndex-1]){
+    oldEndIndex--;newEndIndex--;
+  }
+  if(oldEndIndex<a.length&&/[\uDC00-\uDFFF]/.test(a[oldEndIndex])){oldEndIndex++;newEndIndex++;}
+  return {startIndex,oldEndIndex,newEndIndex,startPosition:point(a,startIndex),
+    oldEndPosition:point(a,oldEndIndex),newEndPosition:point(b,newEndIndex)};
+}
+
+/** Own one tree per editing session. Callers own and release the returned copy. */
+export class SyntaxSession {
+  private previous?: {grammar:Language;code:string;tree:Tree};
+  dispose(){
+    this.previous?.tree.delete();
+    this.previous=undefined;
+  }
+  parse(parser:Parser,grammar:Language,code:string){
+    const last=this.previous;
+    if(last?.grammar===grammar&&code===last.code)return last.tree.copy();
+    let tree:Tree|null;
+    try {
+      if(last?.grammar===grammar){
+        last.tree.edit(changedSpan(last.code,code));
+        tree=parser.parse(code,last.tree);
+      } else tree=parser.parse(code);
+    } finally {this.dispose();}
+    if(!tree)return null;
+    this.previous={grammar,code,tree};
+    return tree.copy();
+  }
+}
+
+export function treeOf(code: string, spec: SyntaxSpec | undefined, session?:SyntaxSession) {
   const grammar = spec && grammars.get(spec.grammar);
   if (!parser || !grammar) return null;
   parser.setLanguage(grammar);
-  return parser.parse(code);
+  return session ? session.parse(parser,grammar,code) : parser.parse(code);
 }
 
 /** Full-grammar syntax check. Returns [] when the code is fine or no grammar is available. */
 export function checkSyntax(code: string, spec: SyntaxSpec | undefined): Diagnostic[] {
-  const grammar = spec && grammars.get(spec.grammar);
-  if (!parser || !spec || !grammar) return [];
-  parser.setLanguage(grammar);
-  const tree = parser.parse(code); if (!tree) return [];
+  const tree = treeOf(code, spec);
+  if (!tree || !spec) return checkModule(code,spec)?.diagnostics??[];
+  try { return diagnostics(code, spec, tree.rootNode); }
+  finally { tree.delete(); }
+}
+
+export function diagnostics(code: string, spec: SyntaxSpec, root: Node): Diagnostic[] {
   const out: Diagnostic[] = spec.indentation ? indentation(code) : [];
   const visit = (n: Node, parents: string[]) => {
     const at = (message: string) => out.push({ line: n.startPosition.row + 1, col: n.startPosition.column + 1, message });
@@ -71,9 +153,10 @@ export function checkSyntax(code: string, spec: SyntaxSpec | undefined): Diagnos
       if (r.within) for (let i = parents.length - 1; i >= 0 && !ok; i--) ok = r.within.includes(parents[i]);
       if (!ok) at(r.message);
     }
-    for (const c of n.children) if (c) visit(c, [...parents, n.type]);
+    parents.push(n.type);
+    for (const c of n.children) if (c) visit(c, parents);
+    parents.pop();
   };
-  visit(tree.rootNode, []);
-  tree.delete();
+  visit(root, []);
   return out.sort((a, b) => a.line - b.line || a.col - b.col).slice(0, 20);
 }

@@ -13,15 +13,25 @@ const NAME_ARGS = ['field', 'name', 'number', 'dropdown', 'code'];
 export const commentPrefix = (l: LanguageConfigJSON) => l.highlight?.lineComment ?? (l.syntaxHighlightMode === 'python' ? '#' : '//');
 
 interface VarInfo { type: VarType; mixed: boolean; firstBinder: string; firstTop: boolean; binders: Set<string> }
-export const ownDef = (l: LanguageConfigJSON, block: string): CustomBlockDef | undefined => l.customBlocks?.find((d) => `${l.id}.${d.id}` === block || (d.portable && block.slice(block.indexOf('.') + 1) === d.id));
+const definitions = new WeakMap<LanguageConfigJSON,Map<string,CustomBlockDef>>();
+export function ownDef(l:LanguageConfigJSON,block:string) {
+  let map=definitions.get(l);
+  if (!map) {
+    map=new Map(l.customBlocks?.map(d=>[d.id,d]));
+    definitions.set(l,map);
+  }
+  const dot=block.indexOf('.');
+  const def=map.get(block.slice(dot+1));
+  return def?.portable || block.slice(0,dot)===l.id ? def : undefined;
+}
 const fieldVal = (def: CustomBlockDef, fields: Record<string, string>, n: string) => fields[n] ?? String(def.args?.find((a) => a.name === n)?.default ?? '');
 
 /** Regenerates code from the language-neutral program; the block program is never touched on hot-swap. */
-export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; module?: boolean } = {}): { lines: CodeLine[]; warnings: string[] } {
+export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; argumentsByName?: Map<string, Expr[]>; module?: boolean } = {}): { lines: CodeLine[]; warnings: string[] } {
   const lines: CodeLine[] = []; const warnings: string[] = []; const seen = new Set<string>();
   const warn = (m: string) => { if (!seen.has(m)) { seen.add(m); warnings.push(m); } };
   const T = l.typing; const strict = !!T?.strict; const always = /^\(.*\)$/.test(l.binary.trim());
-  let vars = new Map<string, VarInfo>(); const retTypes = new Map<string, VarType>(); const imports: string[] = [];
+  let vars = new Map<string, VarInfo>(); const retTypes = new Map<string, VarType>(); const imports = new Set<string>();
   const cmt = commentPrefix(l);
 
   /* ---- type inference (flow-insensitive, in program order) ---- */
@@ -44,14 +54,14 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     if ((v.type === 'int' && type === 'float') || (v.type === 'float' && type === 'int')) { v.type = 'float'; return; }
     if (v.type !== type) { v.mixed = true; if (strict) warn(`"${name}" holds both ${v.type === 'str' ? 'text' : v.type === 'list' ? 'a list' : 'numbers'} and ${type === 'str' ? 'text' : type === 'list' ? 'a list' : 'numbers'}, but ${l.name} needs one type per variable`); }
   };
-  const need = (def: CustomBlockDef | undefined) => def?.needs?.forEach((n) => { if (!imports.includes(n)) imports.push(n); });
+  const need = (def: CustomBlockDef | undefined) => def?.needs?.forEach((n) => { imports.add(n); });
   const visit = (s: Stmt, depth: number) => {
     switch (s.kind) {
       case 'set': bind(s.name, typeOf(s.value), 'set', depth); break;
       case 'change': bind(s.name, vars.get(s.name)?.type ?? 'int', 'change', depth); break;
       case 'push': bind(s.name, 'list', 'push', depth); if (strict && typeOf(s.value) === 'str') warn(`Lists of text are not supported in ${l.name}; "${s.name}" can only hold numbers`); break;
       case 'for': bind(s.name, 'int', 'for', depth); break;
-      case 'custom': { const d = ownDef(l, s.block); need(d); if (d?.import) { const x = fill(d.code.open, { lib: fieldVal(d, s.fields, 'lib') }); if (!imports.includes(x)) imports.push(x); } d?.defines?.forEach((x) => { const n = fieldVal(d, s.fields, x.arg); if (n) bind(n, x.type, d.declares ? 'declare' : 'custom', depth); }); break; }
+      case 'custom': { const d = ownDef(l, s.block); need(d); if (d?.import) { const x = fill(d.code.open, { lib: fieldVal(d, s.fields, 'lib') }); imports.add(x); } d?.defines?.forEach((x) => { const n = fieldVal(d, s.fields, x.arg); if (n) bind(n, x.type, d.declares ? 'declare' : 'custom', depth); }); break; }
     }
     exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'custom') need(ownDef(l, x.block)); }));
   };
@@ -71,7 +81,12 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   /* Parameter types come from the calls made by the main program. */
   const paramTypes = new Map<string, VarType[]>();
   const noteCall = (name: string, args: Expr[]) => { if (!paramTypes.has(name)) paramTypes.set(name, args.map(typeOf)); };
-  walkStmts(opts.callers ?? prog.filter((s) => s.kind !== 'function'), (s) => {
+  if (opts.argumentsByName) {
+    for (const fn of fns) {
+      const args = opts.argumentsByName.get(fn.name);
+      if (args) noteCall(fn.name, args);
+    }
+  } else walkStmts(opts.callers ?? prog.filter((s) => s.kind !== 'function'), (s) => {
     if (s.kind === 'invoke') noteCall(s.name, s.args);
     exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'call') noteCall(x.name, x.args); }));
   });
@@ -160,7 +175,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   };
 
   /* ---- statements ---- */
-  const bodyIndent = l.bodyIndent ?? 0; const active: string[] = [];
+  const bodyIndent = opts.module ? 0 : l.bodyIndent ?? 0; const active: string[] = [];
   const iterNames = l.iter?.length ? l.iter : DEFAULT_ITER;
   const pickIter = () => iterNames.find((n) => !vars.has(n) && !active.includes(n)) ?? `${iterNames[0]}${active.length}`;
   const functionLines: CodeLine[] = []; let outputLines = lines;
@@ -178,7 +193,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         const previous = outputLines; const outer = vars; const saved = [new Set(inline), new Set(declared)];
         if (fx!.top) outputLines = functionLines;
         const at = fx!.top ? 0 : d;
-        put(at, fill(fx!.def.open, { name: s.name, params, type }), s.id);
+        put(at, (opts.module ? l.modules?.functionPrefix ?? '' : '') + fill(fx!.def.open, { name: s.name, params, type }), s.id);
         vars = scopes.get(s.name) ?? vars;
         if (fx!.global) writes.get(s.name)?.forEach((name) => put(at + 1, fill(fx!.global!, { name })));
         declare().forEach((h) => put(at + 1, h));
@@ -195,7 +210,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         if (def.import) continue; // written at the top
         const open = fill(def.code.open, argMap(def, s.fields, s.inputs));
         // In C and C++, definitions and includes belong above main().
-        const up = !!(def.dynamic && d === bodyIndent && l.functions?.top && l.syntax?.topLevel && new RegExp(l.syntax.topLevel).test(open));
+        const up = !!def.topLevel || !!(def.dynamic && d === bodyIndent && l.functions?.top && l.syntax?.topLevel && new RegExp(l.syntax.topLevel).test(open));
         const previous = outputLines; const at = up ? 0 : d; if (up) outputLines = functionLines;
         put(at, open, s.id);
         if (def.shape === 'container') {
@@ -244,24 +259,24 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
 
   /* ---- assemble: prelude, hoisted declarations, program, postlude ---- */
   const pre = l.prelude ?? []; const preSet = new Set(pre.map((x) => x.trim()));
-  const extra = imports.filter((x) => !preSet.has(x.trim()));
+  const extra = [...imports].filter((x) => !preSet.has(x.trim()));
   const scaffold = (x: string) => lines.push({ text: x, scaffold: true });
   // Build the body first, so function definitions exist before the prelude is written.
   const body: CodeLine[] = []; outputLines = body;
   if (l.functions?.top && shared.size) { // shared variables live at file scope, above the functions
     const all = vars; vars = new Map([...all].filter(([n]) => shared.has(n)).map(([n, v]) => [n, { ...v, firstTop: false }]));
-    outputLines = functionLines; declare().forEach((h) => put(0, h)); outputLines = body;
+    outputLines = functionLines; declare().forEach((h) => put(0, pre.includes('{functions}')?'static '+h:h)); outputLines = body;
     vars = new Map([...all].map(([n, v]) => [n, shared.has(n) ? { ...v, firstBinder: 'global' } : v])); 
   }
   const mainVars = vars;
   declare().forEach((h) => put(bodyIndent, h));
   const local = prog.filter((s): s is Fn => s.kind === 'function');
-  if (l.functions?.top && local.length > 1) { // prototypes, so call order does not matter
-    for (const f of local) {
+  if (l.functions?.top && !pre.includes('{functions}') && local.length > 1) { // prototypes, so call order does not matter
+    for (const [index, f] of local.entries()) {
       const before = functionLines.length; const at = outputLines;
       walk([{ ...f, body: [] }], 0); outputLines = at; vars = mainVars;
       const head = functionLines.splice(before)[0];
-      functionLines.splice(local.indexOf(f), 0, { text: head.text.replace(/\s*\{$/, ';'), scaffold: true });
+      functionLines.splice(index, 0, { text: head.text.replace(/\s*\{$/, ';'), scaffold: true });
     }
     declare();
   }
@@ -272,6 +287,11 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   }
   if (extra.length && !pre.some((x) => x.trim() === '{imports}')) extra.forEach(scaffold);
   pre.forEach((x) => {
+    if (x.trim() === '{functions}') {
+      for (const line of functionLines) lines.push({...line,text:line.text?l.indent+line.text:''});
+      functionLines.length=0;
+      return;
+    }
     if (x.trim() === '{imports}') { extra.forEach(scaffold); return; }
     if (functionLines.length && /^int\s+main\s*\(/.test(x.trim())) { lines.push(...functionLines, { text: '' }); functionLines.length = 0; }
     scaffold(x);

@@ -1,0 +1,30 @@
+import { arrays } from '../arrays';
+const vectors = arrays({
+  arr_new: '{name} = [{items}]', arr_set: '{name}[{index}] = {value}',
+  arr_sort: '{name}.sort!', arr_pop: '{name}.pop', arr_each: '{name}.each do |{item}|',
+}, 'end');
+
+export default {
+  id: 'ruby', syntax:{grammar:'ruby',templateReader:true}, name: 'Ruby', fileExtension: 'rb', indent: '  ',
+  binary: '{a} {op} {b}', ops: { and: '&&', or: '||' }, not: '!{a}',
+  len: '{a}.length', idx: '{a}[{b}]', highlight: { lineComment: '#', keywords: ['def', 'end', 'if', 'else', 'elsif', 'while', 'do', 'return', 'next', 'break'] },
+  customBlocks: vectors,
+  categories: [
+    { id: 'arrays', name: 'Arrays', colour: 240, blocks: vectors.map(d => d.id) },
+    { id: 'flow', name: 'Flow', colour: 45, blocks: ['flow_if', 'flow_ifelse', 'flow_repeat', 'flow_for', 'flow_while', 'flow_break', 'flow_continue'] },
+    { id: 'values', name: 'Values', colour: 210, blocks: ['set_var', 'change_var', 'print', 'push', 'var_get', 'num', 'str', 'binop', 'not', 'len', 'idx'] },
+  ],
+  templates: {
+    set: { open: '{name} = {value}' }, change: { open: '{name} += {value}' },
+    print: { open: 'puts({value})' }, push: { open: '{name}.push({value})' },
+    repeat: { open: '({times}).times do |{iter}|', close: 'end' },
+    for: { open: '({from}...{to}).each do |{name}|', close: 'end' },
+    while: { open: 'while {cond}', close: 'end' },
+    if: { open: 'if {cond}', else: 'else', elseif: 'elsif {cond}', close: 'end' },
+    break: { open: 'break' }, continue: { open: 'next' },
+  },
+  typing: { hoist: { list: '{name} = []' } },
+  functions: { def: { open: 'def {name}({params})', close: 'end' }, call: '{name}({args})', return: 'return {value}', returnVoid: 'return' },
+  modules: { import: 'require_relative "{module}"', library: 'require "{lib}"' },
+  skip: ['^require(_relative)? '],
+};

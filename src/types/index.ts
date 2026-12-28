@@ -63,7 +63,9 @@ export interface CustomBlockDef {
   /** The code itself declares the names in `defines`. */
   declares?: boolean;
   /** Built from the syntax tree for code no other block covers. */
+  nativeOnly?: boolean;
   dynamic?: boolean;
+  topLevel?: boolean;
   shape: 'statement' | 'value' | 'container';
   /** Text shown on the block; every argument appears once as {name}. */
   message: string; tooltip?: string; colour?: number | string;
@@ -77,15 +79,16 @@ export interface CustomBlockDef {
   /** Type produced by a value block. */
   valueType?: VarType;
   /** How the step-by-step simulator treats it: "print" shows the first input/field in the console; default is "not simulated". */
-  sim?: 'none' | 'print' | 'input' | ListSim;
+  sim?: 'none' | 'assign' | 'print' | 'input' | ListSim;
 }
 
 export interface HighlightConfig { keywords?: string[]; lineComment?: string; blockComment?: [string, string]; strings?: string[]; preprocessor?: boolean }
 export interface CategoryDef { id: string; name: string; colour: number | string; blocks: string[] }
 /** Which grammar checks this language, plus extra errors: a `node` type is reported unless it sits inside one of `within`. */
-export interface SyntaxSpec { grammar: string; indentation?: boolean; topLevel?: string; rules?: { node: string; within?: string[]; message: string }[] }
+export interface SyntaxSpec { grammar: string; templateReader?:boolean; bodyNodes?:string[]; entryHeads?:string[]; indentation?: boolean; topLevel?: string; rules?: { node: string; within?: string[]; message: string }[] }
 export interface LanguageConfigJSON {
   syntax?: SyntaxSpec;
+  extensions?: string[];
   id: string; name: string; version: string; fileExtension: string;
   description?: string; author?: string;
   syntaxHighlightMode?: 'javascript' | 'python' | 'c' | 'cpp' | 'plain';
@@ -106,8 +109,8 @@ export interface LanguageConfigJSON {
   typing?: Typing;
   functions?: FunctionSyntax;
   /** Files a working project needs. {name} and {deps} are filled in; `std` libraries are never listed as dependencies. */
-  project?: { entry: string; source: string; dependency: string; files: Record<string, string>; separator?: string; std?: string[]; imports?: boolean };
-  modules?: { import: string; library: string; export?: string; header?: boolean };
+  project?: { entry: string; source: string; dependency: string; pinned?: string; packageRoot?: 'dot'; files: Record<string, string>; separator?: string; std?: string[]; imports?: boolean };
+  modules?: { declare?: string; functionPrefix?: string; import: string; library: string; export?: string; header?: boolean };
   categories: CategoryDef[];
   templates: Partial<Record<BuiltinKind, Template>>;
   customBlocks?: CustomBlockDef[];

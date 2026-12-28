@@ -28,7 +28,7 @@ export function useLanguagePacks() {
   const langs = useMemo(() => {
     const byId = new Map(user.map((p) => [p.id, p]));
     const merged = BUILTIN.map((b) => byId.get(b.id) ?? b);
-    return [...merged, ...user.filter((p) => !BUILTIN.some((b) => b.id === p.id))];
+    return [...merged, ...[...byId.values()].filter((p) => !BUILTIN.some((b) => b.id === p.id))];
   }, [user]);
 
   /** Accepts one pack or an array of packs as JSON text. Valid packs are installed and saved even if others in the file are not. */
@@ -39,7 +39,11 @@ export function useLanguagePacks() {
     list.forEach((item, i) => {
       const r = validatePack(item); const label = list.length > 1 ? `${source} #${i + 1}` : source;
       r.errors.forEach((e) => errors.push(`${label}: ${e}`)); r.warnings.forEach((w) => warnings.push(`${(r.pack?.name ?? label)}: ${w}`));
-      if (r.pack) installed.push(r.pack);
+      if (r.pack) {
+        const id = r.pack.id;
+        if (installed.some(p => p.id === id)) errors.push(label + ': duplicate language id ' + id);
+        else installed.push(r.pack);
+      }
     });
     for (const p of installed) await packStore.save(p.id, JSON.stringify(p, null, 2));
     if (installed.length) setUser((u) => [...u.filter((x) => !installed.some((p) => p.id === x.id)), ...installed]);

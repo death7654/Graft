@@ -17,7 +17,8 @@ export function ActivityBar({ order, active, titles, onSelect, onReorder }: Prop
         <button key={id} draggable title={titles[id]} aria-label={titles[id]} aria-pressed={id === active} className={`${id === active ? 'on' : ''} ${over === id && drag !== id ? 'over' : ''}`}
           onClick={() => onSelect(id)} onDragStart={() => setDrag(id)} onDragEnd={() => { setDrag(null); setOver(null); }}
           onDragOver={(e) => { e.preventDefault(); setOver(id); }} onDrop={() => drop(id)}>
-          <Icon d={ICONS[id]} />
+          <Icon d={ICONS[id]} size={19} />
+          <span aria-hidden="true">{{ exec: 'Trace', native: 'Native', tasks: 'Practice', udf: 'Functions', projects: 'Projects', files: 'Files', mem: 'Memory', console: 'Output', learn: 'Learn', quality: 'Review', bigo: 'Big O', lang: 'Packs', theme: 'Theme' }[id]}</span>
         </button>))}
     </nav>
   );

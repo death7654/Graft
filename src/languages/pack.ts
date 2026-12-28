@@ -25,7 +25,7 @@ export function validatePack(raw: unknown): PackReport {
   const err = (p: string, m: string) => errors.push(`${p}: ${m}`); const warn = (p: string, m: string) => warnings.push(`${p}: ${m}`);
   if (!isObj(raw)) return { errors: ['The file must contain one JSON object (a language pack).'], warnings };
   let p = raw as Record<string, unknown>;
-  const known = p.syntax !== undefined || ['py', 'js', 'c', 'cpp', 'lua', 'rs'].includes(String(p.fileExtension));
+  const known = p.syntax !== undefined || ['py', 'js', 'c', 'cpp', 'lua', 'rs', 'R', 'r', 'rb', 'ts', 'java', 'cs'].includes(String(p.fileExtension));
   const own = Array.isArray(p.customBlocks) ? (p.customBlocks as CustomBlockDef[]) : [];
   if (known && Array.isArray(p.categories) && (p.customBlocks === undefined || Array.isArray(p.customBlocks)) && !own.some((b) => b?.id === 'code' || b?.id === 'wrap')) {
     p = { ...p,
@@ -54,11 +54,21 @@ export function validatePack(raw: unknown): PackReport {
     if (typeof b.message !== 'string' || !b.message) err(`${at}.message`, 'required, e.g. "read number into {name}"');
     if (!isObj(b.code) || typeof b.code.open !== 'string') return err(`${at}.code.open`, 'required: the code this block generates');
     if (typeof b.category !== 'string') err(`${at}.category`, 'required');
+    if (b.topLevel !== undefined && typeof b.topLevel !== 'boolean') err(at + '.topLevel', 'expected a boolean');
+    if (b.nativeOnly !== undefined && typeof b.nativeOnly !== 'boolean') err(at + '.nativeOnly', 'expected a boolean');
+    if (b.args !== undefined && !Array.isArray(b.args)) return err(at + '.args', 'expected an array');
+    if (b.defines !== undefined && (!Array.isArray(b.defines) || !b.defines.every(isObj))) return err(at + '.defines', 'expected an array of definitions');
+    if (b.code.close !== undefined && typeof b.code.close !== 'string') return err(at + '.code.close', 'expected text');
+    if (b.code.alts !== undefined && (!Array.isArray(b.code.alts) || !b.code.alts.every(x => typeof x === 'string'))) return err(at + '.code.alts', 'expected text templates');
     const args = Array.isArray(b.args) ? b.args : [];
     const names = new Set<string>();
     args.forEach((a, j) => {
       const aa = `${at}.args[${j}]`;
       if (!isObj(a) || typeof a.name !== 'string' || !IDENT.test(a.name)) return err(aa, 'needs an identifier "name"');
+      if (a.pattern !== undefined) {
+        if (typeof a.pattern !== 'string') err(aa + '.pattern', 'expected a regular expression');
+        else try { new RegExp(a.pattern); } catch { err(aa + '.pattern', 'invalid regular expression'); }
+      }
       if (names.has(a.name)) err(aa, `duplicate argument "${a.name}"`); names.add(a.name);
       if (!['field', 'name', 'number', 'dropdown', 'input', 'body', 'code'].includes(a.kind)) err(`${aa}.kind`, 'must be field, name, number, dropdown, input or body');
       if (a.kind === 'dropdown' && (!Array.isArray(a.options) || !a.options.length)) err(`${aa}.options`, 'a dropdown needs a list of options');
@@ -79,6 +89,7 @@ export function validatePack(raw: unknown): PackReport {
     const at = `templates.${k}`;
     if (!(BUILTIN_KINDS as string[]).includes(k)) { err(at, `unknown statement "${k}" (use ${BUILTIN_KINDS.join(', ')}); blocks from your own language go in customBlocks`); continue; }
     if (!isObj(t) || typeof t.open !== 'string') { err(`${at}.open`, 'required'); continue; }
+    if (t.alts !== undefined && (!Array.isArray(t.alts) || !t.alts.every(x => typeof x === 'string'))) err(at + '.alts', 'expected text templates');
     const ok = PLACEHOLDERS[k as BuiltinKind];
     for (const f of ['open', 'close', 'else', 'elseif'] as const) { const v = (t as Record<string, unknown>)[f]; if (v !== undefined && typeof v !== 'string') err(`${at}.${f}`, 'must be text'); else if (typeof v === 'string') placeholdersOf(v).forEach((n) => { if (!ok.includes(n) && !(f === 'elseif' && n === 'cond')) warn(`${at}.${f}`, `{${n}} is not a placeholder here, so it is written literally`); }); }
     if (typeof t.open === 'string' && k === 'set' && !t.open.includes('{name}')) err(`${at}.open`, 'needs {name}');
@@ -107,12 +118,40 @@ export function validatePack(raw: unknown): PackReport {
   }
   if (p.syntax !== undefined) {
     const s = p.syntax;
-    if (!isObj(s) || !['python', 'javascript', 'c', 'cpp', 'rust', 'lua'].includes(s.grammar as string)) err('syntax.grammar', 'must be python, javascript, c, cpp, rust or lua');
-    else if (s.rules !== undefined && !(Array.isArray(s.rules) && s.rules.every((r) => isObj(r) && typeof r.node === 'string' && typeof r.message === 'string' && (r.within === undefined || Array.isArray(r.within))))) err('syntax.rules', 'each rule needs node and message; within is an optional list');
+    if (!isObj(s) || typeof s.grammar !== 'string' || !/^[a-z][\w-]*$/i.test(s.grammar)) err('syntax.grammar', 'expected a grammar identifier');
+    else if (s.templateReader!==undefined&&typeof s.templateReader!=='boolean')err('syntax.templateReader','expected a boolean');
+    else if (s.bodyNodes!==undefined&&(!Array.isArray(s.bodyNodes)||!s.bodyNodes.every(n=>typeof n==='string'&&n.trim())))err('syntax.bodyNodes','expected a list of syntax node names');
+    else if (s.entryHeads!==undefined&&(!Array.isArray(s.entryHeads)||!s.entryHeads.every(n=>typeof n==='string'&&n.trim())))err('syntax.entryHeads','expected a list of entry point prefixes');
+    else if (s.indentation!==undefined&&typeof s.indentation!=='boolean')err('syntax.indentation','expected a boolean');
+    else if (s.topLevel !== undefined && typeof s.topLevel !== 'string') err('syntax.topLevel', 'expected a regular expression');
+    else if (s.rules !== undefined && !(Array.isArray(s.rules) && s.rules.every((r) => isObj(r) && typeof r.node === 'string' && typeof r.message === 'string' && (r.within === undefined || Array.isArray(r.within)&&r.within.every(n=>typeof n==='string'))))) err('syntax.rules', 'each rule needs node and message; within is an optional list');
+  }
+  if (isObj(p.syntax) && typeof p.syntax.topLevel === 'string') {
+    try { new RegExp(p.syntax.topLevel); } catch { err('syntax.topLevel', 'invalid regular expression'); }
+  }
+  if (!/^[\w+-]+$/.test(ext)) err('fileExtension', 'expected a file suffix');
+  if (p.extensions !== undefined && (!Array.isArray(p.extensions) || !p.extensions.every(x => typeof x === 'string' && /^[\w+-]+$/.test(x)))) err('extensions', 'expected a list of file suffixes');
+  if (p.modules !== undefined) {
+    const m = p.modules;
+    if (!isObj(m) || typeof m.import !== 'string' || !m.import.includes('{module}') ||
+      typeof m.library !== 'string' || !m.library.includes('{lib}') ||
+      ['declare', 'functionPrefix'].some(k => m[k] !== undefined && typeof m[k] !== 'string') ||
+      (m.export !== undefined && typeof m.export !== 'string') ||
+      (m.header !== undefined && typeof m.header !== 'boolean')) err('modules', 'expected import with {module}, library with {lib}, optional export text and header boolean');
   }
   if (p.project !== undefined) {
     const j = p.project;
     if (!isObj(j) || !['entry', 'source', 'dependency'].every((k) => typeof j[k] === 'string') || !isObj(j.files) || !Object.values(j.files).every((x) => typeof x === 'string')) err('project', 'needs entry, source, dependency and files');
+    else {
+      if (j.pinned !== undefined && (typeof j.pinned !== 'string' || !j.pinned.includes('{version}') || !j.pinned.includes('{lib}'))) err('project.pinned', 'must include {lib} and {version}');
+      if (j.std !== undefined && (!Array.isArray(j.std) || !j.std.every(x => typeof x === 'string'))) err('project.std', 'expected library names');
+      if (j.imports !== undefined && typeof j.imports !== 'boolean') err('project.imports', 'expected a boolean');
+      if (j.separator !== undefined && typeof j.separator !== 'string') err('project.separator', 'expected text');
+      if (!(j.source as string).includes('{file}')) err('project.source', 'must include {file}');
+      for (const path of [j.entry as string, j.source as string, ...Object.keys(j.files)]) {
+        if (path.split('/').some(part => !part || part.startsWith('.') || /[\\:\r\n]/.test(part)) || path === 'project.json') err('project', 'invalid or reserved output path ' + path);
+      }
+    }
   }
   if (p.boolToInt !== undefined) { if (typeof p.boolToInt !== 'string' || !p.boolToInt.includes('{a}')) err('boolToInt', 'must be text containing {a}, e.g. "int({a})"'); else if (!/^[A-Za-z_][\w.:]*\(\{a\}\)$/.test(p.boolToInt)) warn('boolToInt', 'use the form name({a}); other forms cannot be read back from typed code and will pile up on every edit'); }
   if (p.indexBase !== undefined && !Number.isInteger(p.indexBase)) err('indexBase', 'must be a whole number (0 or 1)');
@@ -121,7 +160,7 @@ export function validatePack(raw: unknown): PackReport {
   for (const k of ['prelude', 'postlude', 'skip'] as const) if (p[k] !== undefined && !(Array.isArray(p[k]) && (p[k] as unknown[]).every((x) => typeof x === 'string'))) err(k, 'must be an array of text lines');
   if (Array.isArray(p.skip)) (p.skip as string[]).forEach((s, i) => { try { new RegExp(s); } catch { err(`skip[${i}]`, 'is not a valid regular expression'); } });
   if (p.bodyIndent !== undefined && !(Number.isInteger(p.bodyIndent) && (p.bodyIndent as number) >= 0)) err('bodyIndent', 'must be a whole number, 0 or more');
-  if ((p.prelude as string[] | undefined)?.length && p.bodyIndent === undefined && (p.prelude as string[]).some((l) => l.trimEnd().endsWith('{'))) warn('bodyIndent', 'prelude opens a block; set "bodyIndent": 1 to indent the program inside it');
+  if (Array.isArray(p.prelude) && p.bodyIndent === undefined && p.prelude.some((l) => typeof l === 'string' && l.trimEnd().endsWith('{'))) warn('bodyIndent', 'prelude opens a block; set "bodyIndent": 1 to indent the program inside it');
 
   if (errors.length) return { errors, warnings };
   const pack = { ...(p as unknown as LanguageConfigJSON), version: typeof p.version === 'string' ? p.version : '1.0', fileExtension: ext, customBlocks: customs };

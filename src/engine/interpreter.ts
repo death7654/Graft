@@ -8,15 +8,29 @@ class StepLimit extends Error {}
 class ReturnSignal { constructor(readonly value: Scalar) {} }
 
 /** What a pack's custom blocks mean to the simulator. Packs only describe their blocks, so these are looked up by the block's key. */
-export interface CustomSim { label: string; sim?: 'none' | 'print' | 'input' | 'list_new' | 'list_set' | 'list_pop' | 'list_sort' | 'list_each'; defines?: { arg: string; type: 'int' | 'float' | 'str' | 'list' }[]; valueType?: 'int' | 'float' | 'str' | 'list'; printArg?: string }
+export interface CustomSim { nativeOnly?: boolean; label: string; sim?: 'none' | 'assign' | 'print' | 'input' | 'list_new' | 'list_set' | 'list_pop' | 'list_sort' | 'list_each'; defines?: { arg: string; type: 'int' | 'float' | 'str' | 'list' }[]; valueType?: 'int' | 'float' | 'str' | 'list'; printArg?: string }
 export type CustomLookup = (block: string) => CustomSim | undefined;
 
 /** Deterministic interpreter: records one ExecutionStep (with a memory snapshot) per executed block. */
 export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false): ExecutionStep[] {
   let nextInput = 0;
+  let concatenated=0;
+  const add=(a:Scalar,b:Scalar):Scalar=>{
+    if(typeof a==='number'&&typeof b==='number')return a+b;
+    const size=String(a).length+String(b).length;
+    concatenated+=size;
+    if(size>262144||concatenated>4194304)throw Error('Simulator text limit reached. Check for repeated string growth.');
+    return String(a)+String(b);
+  };
+  const locals = new Map<Stmt,Set<string>>();
   const vars = new Map<string, Val>(); const functions = new Map<string, Extract<Stmt, { kind: 'function' }>>(); const heap = new Map<string, Scalar[]>();
   const out: string[] = []; const steps: ExecutionStep[] = []; const stack = ['main()']; const scopes = ['global']; let addr = 0x1000;
   const list = (e: Expr) => { if (e.k !== 'var') return null; const v = vars.get(e.n); return typeof v === 'object' ? heap.get(v.ref) ?? null : null; };
+  const math = new Map<string, (...args: number[]) => number>([
+    ['sqrt', Math.sqrt], ['abs', Math.abs], ['floor', Math.floor], ['ceil', Math.ceil],
+    ['ceiling', Math.ceil], ['min', Math.min], ['max', Math.max], ['pow', Math.pow],
+    ['sin', Math.sin], ['cos', Math.cos], ['exp', Math.exp], ['log', Math.log],
+  ]);
   const ev = (e: Expr): Scalar => {
     switch (e.k) {
       case 'num': case 'str': return e.v;
@@ -24,14 +38,32 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
       case 'not': return +!truthy(ev(e.a));
       case 'len': { const l = list(e.a); if (l) return l.length; const v = ev(e.a); return typeof v === 'string' ? v.length : 0; }
       case 'idx': { const i = Math.trunc(num(ev(e.b))); const l = list(e.a); if (l) return l[i] ?? 0; const v = ev(e.a); return typeof v === 'string' ? v[i] ?? '' : 0; }
-      case 'custom': { Object.values(e.inputs).forEach(ev); return custom(e.block)?.valueType === 'str' ? '' : 0; }
-      case 'call': { const fn = functions.get(e.name); if (!fn && (external || e.name.includes('.'))) { e.args.forEach(ev); return 0; } if (!fn) throw new Error(`Unknown function '${e.name}'`); const args = e.args.map(ev); if (args.length !== fn.params.length) throw new Error(`${e.name}() expects ${fn.params.length} argument(s), got ${args.length}`); const before = new Map(vars); fn.params.forEach((p, i) => vars.set(p, args[i])); stack.push(`${e.name}()`); scopes.push(e.name); try { exec(fn.body); return 0; } catch (err) { if (err instanceof ReturnSignal) return err.value; throw err; } finally { scopes.pop(); stack.pop(); const own = new Set(fn.params);
-          const scan = (ss: Stmt[]) => ss.forEach((s) => { if (s.kind === 'set' || s.kind === 'for') own.add(s.name); Object.values(s).forEach((v) => { if (Array.isArray(v) && v[0]?.kind) scan(v as Stmt[]); }); });
-          scan(fn.body); vars.forEach((v, k) => { if (before.has(k) && !own.has(k)) before.set(k, v); }); vars.clear(); before.forEach((v, k) => vars.set(k, v)); } }
+      case 'custom': {
+        if (custom(e.block)?.nativeOnly) throw Error('Use Native Run for '+e.block+'. Its result is unavailable in the simulator.');
+        const args = Object.values(e.inputs).map(ev);
+        if (e.block === 'python.py_input_text') return inputs[nextInput++] ?? '';
+        if (e.block === 'python.py_int') return Math.trunc(num(args[0]));
+        const op = math.get(e.block.split('_').pop()!);
+        if (op) return op(...args.map(num));
+        return custom(e.block)?.valueType === 'str' ? '' : 0;
+      }
+      case 'call': { const fn = functions.get(e.name); if (!fn) {
+          const op = math.get(e.name.replace(/^(math|Math|std)\./, ''));
+          if (op) return op(...e.args.map(a => num(ev(a))));
+          if (external || e.name.includes('.')) throw new Error('Use Native Run for external call ' + e.name);
+        }
+        if (scopes.length >= 128) throw new Error('Simulator recursion limit reached. Check the base case.');
+         if (!fn) throw new Error(`Unknown function '${e.name}'`); const args = e.args.map(ev); if (args.length !== fn.params.length) throw new Error(`${e.name}() expects ${fn.params.length} argument(s), got ${args.length}`); const before = new Map(vars); fn.params.forEach((p, i) => vars.set(p, args[i])); stack.push(`${e.name}()`); scopes.push(e.name); try { exec(fn.body); return 0; } catch (err) { if (err instanceof ReturnSignal) return err.value; throw err; } finally { scopes.pop(); stack.pop(); let own = locals.get(fn);
+          if (!own) { own = new Set(fn.params);
+          const scan = (ss: Stmt[]) => ss.forEach((s) => { if (s.kind === 'set' || s.kind === 'for') own!.add(s.name); Object.values(s).forEach((v) => { if (Array.isArray(v) && v[0]?.kind) scan(v as Stmt[]); }); });
+          scan(fn.body); locals.set(fn,own); } vars.forEach((v, k) => { if (before.has(k) && !own!.has(k)) before.set(k, v); }); vars.clear(); before.forEach((v, k) => vars.set(k, v)); } }
       case 'bin': {
-        const a = ev(e.a), b = ev(e.b);
+        const a = ev(e.a);
+        if (e.op === 'and' && !truthy(a)) return 0;
+        if (e.op === 'or' && truthy(a)) return 1;
+        const b = ev(e.b);
         switch (e.op) {
-          case '+': return typeof a === 'string' || typeof b === 'string' ? `${a}${b}` : a + b;
+          case '+': return add(a,b);
           case '-': return num(a) - num(b); case '*': return num(a) * num(b);
           case '/': return !num(b) ? 0 : Number.isInteger(a) && Number.isInteger(b) ? Math.trunc(num(a) / num(b)) : num(a) / num(b); case '%': return num(b) ? num(a) % num(b) : 0;
           case '<': return +(a < b); case '>': return +(a > b); case '<=': return +(a <= b); case '>=': return +(a >= b);
@@ -48,9 +80,12 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     const h: HeapObject[] = [...heap].map(([id, items]) => ({ id, kind: 'array', items: [...items] }));
     return { variables, heap: h, slotsUsed: variables.length + h.reduce((n, o) => n + o.items.length, 0) };
   };
+  let lastOutput: string[] = [];
   const emit = (s: Stmt, label: string, changed: string[] = []) => {
     if (steps.length >= limit) throw new StepLimit('step limit');
-    steps.push({ index: steps.length, blockId: s.id, label, stack: [...stack], memory: snap(changed), output: [...out] });
+    // Output is append-only. Share unchanged prefixes between adjacent steps.
+    if (out.length !== lastOutput.length) lastOutput = [...out];
+    steps.push({ index: steps.length, blockId: s.id, label, stack: [...stack], memory: snap(changed), output: lastOutput });
   };
   /** Runs a loop body; `break` leaves the loop, `continue` skips to the next round. Returns true when the loop should stop. */
   const body = (ss: Stmt[], frame: string): boolean => {
@@ -59,7 +94,10 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     catch (e) { if (e instanceof Signal) return e.kind === 'break'; throw e; }
     finally { stack.pop(); }
   };
+  // A loop can run without emitting a step (e.g. nested empty repeats).
+  let budget = Math.max(10000, limit * 100);
   const exec = (ss: Stmt[]) => {
+    if (--budget < 0) throw Error('Simulator operation budget exceeded. Reduce the input size.');
     for (const s of ss) {
       switch (s.kind) {
         case 'function': emit(s, `def ${s.name}(${s.params.join(', ')})`); break;
@@ -68,7 +106,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         case 'set': { const v = ev(s.value); vars.set(s.name, v); emit(s, `${s.name} = ${show(v)}`, [s.name]); break; }
         case 'change': {
           const cur = vars.get(s.name); const base: Scalar = cur === undefined || typeof cur === 'object' ? 0 : cur; const d = ev(s.value);
-          const v = typeof base === 'string' || typeof d === 'string' ? `${base}${d}` : base + d; vars.set(s.name, v); emit(s, `${s.name} += ${show(d)}  →  ${show(v)}`, [s.name]); break;
+          const v = add(base,d); vars.set(s.name, v); emit(s, `${s.name} += ${show(d)}  →  ${show(v)}`, [s.name]); break;
         }
         case 'print': { const v = ev(s.value); out.push(String(v)); emit(s, `print ${show(v)}`); break; }
         case 'push': {
@@ -80,6 +118,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         case 'continue': emit(s, 'continue'); throw new Signal('continue');
         case 'repeat': {
           const n = Math.trunc(num(ev(s.times))); emit(s, `repeat ×${n}`);
+          if (!s.body.length) break;
           for (let i = 1; i <= n; i++) if (body(s.body, `repeat ${i}/${n}`)) break;
           break;
         }
@@ -104,7 +143,18 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           break;
         }
         case 'custom': {
-          const m = custom(s.block); const label = m?.label ?? s.block; const vals = Object.values(s.inputs).map(ev); const changed: string[] = [];
+          if (custom(s.block)?.nativeOnly) { emit(s, 'Skipped ' + s.block + '. Use Native Run to execute it.'); break; }
+          if (s.block === 'cpp.class_def' || s.block === 'cpp.method') {
+            emit(s, 'Definition only. Use Native Run for C++ objects.');
+            break;
+          }
+          const m = custom(s.block); const label = m?.label ?? s.block; const vals = m?.sim?.startsWith('list_') ? [] : Object.values(s.inputs).map(ev); const changed: string[] = [];
+          if (m?.sim === 'assign' || s.block === 'r.right_assign' || s.block === 'typescript.typed') {
+            const value = vals[0] ?? 0;
+            vars.set(s.fields.name, value);
+            emit(s, s.fields.name + ' = ' + show(value), [s.fields.name]);
+            break;
+          }
           if (m?.sim?.startsWith('list_')) {
             const name = s.fields.name;
             if (m.sim === 'list_new') { const ref = `0x${(addr += 16).toString(16)}`; heap.set(ref, (s.fields.items ?? '').split(',').filter((x) => x.trim()).map(Number)); vars.set(name, { ref }); emit(s, `new array ${name}`, [name]); break; }

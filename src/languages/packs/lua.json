@@ -5,6 +5,8 @@
   "fileExtension": "lua",
   "syntax": {
     "grammar": "lua",
+    "bodyNodes": ["block"],
+    "entryHeads": [],
     "rules": []
   },
   "description": "Lua 5.3+. Lists start at 1.",
@@ -27,7 +29,7 @@
         "flow_while",
         "flow_if",
         "flow_ifelse",
-        "flow_break"
+        "flow_break", "flow_continue"
       ]
     },
     {
@@ -89,7 +91,7 @@
       "open": "{name} = {value}"
     },
     "change": {
-      "open": "{name} = {name} + {value}"
+      "open": "{name} = ({name}) + ({value})"
     },
     "print": {
       "open": "print({value})"
@@ -99,15 +101,15 @@
     },
     "repeat": {
       "open": "for {iter} = 1, {times} do",
-      "close": "end"
+      "close": "::graft_continue:: end"
     },
     "for": {
       "open": "for {name} = {from}, {to} - 1 do",
-      "close": "end"
+      "close": "::graft_continue:: end"
     },
     "while": {
       "open": "while {cond} do",
-      "close": "end"
+      "close": "::graft_continue:: end"
     },
     "if": {
       "open": "if {cond} then",
@@ -115,6 +117,7 @@
       "else": "else",
       "elseif": "elseif {cond} then"
     },
+    "continue": { "open": "goto graft_continue" },
     "break": {
       "open": "break"
     }
@@ -161,7 +164,7 @@
   },
   "modules": {
     "import": "require(\"{module}\")",
-    "library": "local {lib} = require(\"{lib}\")"
+    "library": "local {binding} = require(\"{lib}\")"
   },
   "skip": [
     "^(local \\w+ = )?require\\(.*\\)$"

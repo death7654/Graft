@@ -2,9 +2,12 @@
   "id": "javascript",
   "name": "JavaScript",
   "version": "2.0",
+  "extensions": ["mjs", "cjs", "jsx"],
   "fileExtension": "js",
   "syntax": {
     "grammar": "javascript",
+    "bodyNodes": ["statement_block", "class_body", "switch_body"],
+    "entryHeads": [],
     "rules": [
       {
         "node": "break_statement",
@@ -178,7 +181,7 @@
   },
   "modules": {
     "import": "const { {names} } = require(\"./{module}\");",
-    "library": "const {lib} = require(\"{lib}\");",
+    "library": "const {binding} = require(\"{lib}\");",
     "export": "module.exports = { {names} };"
   },
   "skip": [
@@ -366,6 +369,7 @@
   "project": {
     "entry": "main.js",
     "source": "{file}",
+    "pinned": "    \"{lib}\": \"{version}\"",
     "dependency": "    \"{lib}\": \"*\"",
     "separator": ",\n",
     "std": [

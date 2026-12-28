@@ -26,7 +26,7 @@ const sample = (): Stmt[] => [
 ];
 
 describe('built-in packs', () => {
-  it('are all valid', () => { expect(BUILTIN.map((p) => p.id)).toEqual(['python', 'c', 'cpp', 'javascript']); for (const p of BUILTIN) { const r = validatePack(p); expect(r.errors, p.id).toEqual([]); } });
+  it('are all valid', () => { expect(BUILTIN.map((p) => p.id)).toEqual(expect.arrayContaining(['python', 'c', 'cpp', 'javascript', 'lua', 'rust', 'typescript', 'ruby', 'r', 'java', 'csharp'])); for (const p of BUILTIN) { const r = validatePack(p); expect(r.errors, p.id).toEqual([]); } });
   for (const lang of BUILTIN) {
     it(`${lang.id}: generate -> parse gives the same program`, () => {
       const prog = sample(); const g = generate(prog, lang);

@@ -11,9 +11,9 @@ interface Props {
 type Node = { name: string; index?: number; children: Node[] };
 
 /** Turns paths such as src/main.rs into folders. */
-const tree = (paths: string[]) => {
+const tree = (paths: { name: string; index: number }[]) => {
   const root: Node[] = [];
-  paths.forEach((path, index) => {
+  paths.forEach(({ name: path, index }) => {
     let level = root;
     const parts = path.split('/');
     parts.forEach((name, i) => {
@@ -31,6 +31,17 @@ const Folder = ({ label, children }: { label: string; children: ReactNode }) => 
 );
 
 export function FileExplorer({ project, files, active, outputs, shown, onOpen, onAdd, onDelete, onFunction, onOutput, other, onOther, onOpenFolder, onAddModule, onAddFiles, onAddLibrary, onRemoveLibrary }: Props) {
+  const [filter, setFilter] = useState('');
+  const [offset, setOffset] = useState(0);
+  const match = (name: string) => name.toLowerCase().includes(filter.trim().toLowerCase());
+  const blocks = files.map((file, index) => ({ file, index })).filter(({ file }) =>
+    match(file.name) || file.program.some(s => s.kind === 'function' && match(s.name)));
+  const text = other.map((file, index) => ({ file, index })).filter(x => match(x.file.path));
+  const code = outputs.map((o, index) => ({ name: o.name, index })).filter(x => match(x.name));
+  const count = Math.max(blocks.length, text.length, code.length);
+  const size = 100;
+  const startAt = offset >= count ? 0 : offset;
+  const page = <T,>(items: T[]) => items.slice(startAt, startAt + size);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [armed, setArmed] = useState(-1);
@@ -55,13 +66,21 @@ export function FileExplorer({ project, files, active, outputs, shown, onOpen, o
         <button className="btn" onClick={() => start('library')}>Add library</button>
       </div>
       <button className="btn" onClick={onOpenFolder}>Open folder…</button>
+      {kind === 'library' && draft !== null && <p className="hint">Use a package name or pin a version, e.g. numpy@2.1.0 as np. Install dependencies in your runtime before running.</p>}
       {draft !== null && <input autoFocus aria-label={`New ${kind} name`} placeholder={`${kind[0].toUpperCase()}${kind.slice(1)} name, then Enter`} value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') create(); if (e.key === 'Escape') setDraft(null); }} />}
       {error && <p className="err small">{error}</p>}
+      <input aria-label="Find file or function" placeholder="Find file or function" value={filter}
+        onChange={e => { setFilter(e.target.value); setOffset(0); }} />
+      {count > size && <div className="tree-add">
+        <button disabled={!startAt} onClick={() => setOffset(startAt - size)}>Previous</button>
+        <span>{1 + startAt / size} / {Math.ceil(count / size)}</span>
+        <button disabled={startAt + size >= count} onClick={() => setOffset(startAt + size)}>Next</button>
+      </div>}
       <Folder label={project}>
         <Folder label="Blocks">
-          {files.map((f, i) => (
+          {page(blocks).map(({ file: f, index: i }) => (
             <div key={i}>
               <div className="tree-row">
                 <button className={`leaf ${i === active ? 'on' : ''}`} onClick={() => onOpen(i)}>{f.name}</button>
@@ -73,9 +92,9 @@ export function FileExplorer({ project, files, active, outputs, shown, onOpen, o
             </div>
           ))}
         </Folder>
-        {other.length > 0 && <Folder label="Read-only (not converted)">{other.map((f, i) => <button key={f.path} className="leaf fn" title={f.reason} onClick={() => onOther(i)}>{f.path}</button>)}</Folder>}
+        {other.length > 0 && <Folder label="Text files">{page(text).map(({ file: f, index: i }) => <button key={f.path} className="leaf fn" title={f.reason} onClick={() => onOther(i)}>{f.path}</button>)}</Folder>}
         {libs.length > 0 && <Folder label={`Libraries in ${files[active].name}`}>{libs.map((x) => <div key={x} className="tree-row"><span className="leaf fn">{x}</span><button className="del" title="Remove library" onClick={() => onRemoveLibrary(x)}>×</button></div>)}</Folder>}
-        <Folder label="Generated code">{generated(tree(outputs.map((o) => o.name)))}</Folder>
+        <Folder label="Generated code">{generated(tree(page(code)))}</Folder>
       </Folder>
     </div>
   );

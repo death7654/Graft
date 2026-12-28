@@ -1,35 +1,37 @@
+import { useState } from 'react';
+import { growth } from '../../analysis/complexity';
 import type { Complexity } from '../../analysis/complexity';
 import type { Concept, Line } from '../../analysis/explain';
 import type { Issue } from '../../analysis/lint';
 
-const F: [string, string, (n: number) => number][] = [
-  ['O(1)', 'Same work however big the input is.', () => 1], ['O(log n)', 'Halves the problem each step, like binary search.', (n) => Math.log2(n)],
-  ['O(n)', 'Work grows in step with the input.', (n) => n], ['O(n log n)', 'Typical for good sorting.', (n) => n * Math.log2(n)],
-  ['O(n²)', 'A loop inside a loop. Doubling n quadruples the work.', (n) => n * n], ['O(n³)', 'Three nested loops. Gets slow fast.', (n) => n ** 3], ['O(2ⁿ)', 'Doubles with each extra item. Only usable for tiny inputs.', (n) => 2 ** n],
-];
-const NAMES = ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)', 'O(n²)', 'O(n³)', 'O(2ⁿ)'];
-
 export function ComplexityPanel({ c, steps }: { c: Complexity; steps: number }) {
-  // the nearest curve on the chart; none when the cost could not be worked out
-  const idx = c.unknown ? -1 : c.exp ? 6 : c.degree === 0 ? (c.log ? 1 : 0) : c.degree < 1 || (c.degree === 1 && !c.log) ? 2 : c.degree < 2 ? 3 : c.degree === 2 ? 4 : 5;
-  const W = 230, H = 120, N = 16, YMAX = 64;
-  const path = (f: (n: number) => number) => Array.from({ length: N }, (_, i) => { const n = i + 1; return `${i ? 'L' : 'M'}${(i / (N - 1)) * W},${H - Math.min(f(n) / YMAX, 1) * H}`; }).join('');
-  return (
-    <div>
-      <div className="chips"><div><span>Time</span><b>{c.time}</b></div><div><span>Space</span><b>{c.space}</b></div></div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="Growth curves">
-        {F.map(([, , f], i) => i !== idx && <path key={i} d={path(f)} fill="none" stroke="var(--line)" strokeWidth="1.5" />)}
-        {idx >= 0 && <path d={path(F[idx][2])} fill="none" stroke="var(--acc)" strokeWidth="2.5" />}
+  const [size, setSize] = useState(8);
+  const end = growth(c, size * 2);
+  const mid = growth(c, size);
+  const chart = end && Number.isFinite(end) ? Array.from({ length: 81 }, (_, i) => {
+    const work = growth(c, Math.max(1, size * i / 40)) ?? 0;
+    return (i * 3 + 8) + ',' + (108 - 96 * work / end);
+  }).join(' ') : '';
+  return <div>
+    <div className="chips"><div><span>Time</span><b>{c.time}</b></div><div><span>Space</span><b>{c.space}</b></div></div>
+    <div className="lbl">What if the input doubles?</div>
+    {chart && mid && end ? <>
+      <svg viewBox="0 0 256 132" className="chart" role="img" aria-label={'Estimated work for ' + c.time}>
+        {[12, 44, 76, 108].map(y => <path key={y} d={'M8 ' + y + ' H248'} stroke="var(--line)"/>)}
+        <path d="M128 12V108" stroke="var(--mute)" strokeDasharray="3 4"/>
+        <polyline points={chart} fill="none" stroke="var(--acc)" strokeWidth="2.5"/>
+        <circle cx={128} cy={108 - 96 * mid / end} r="4" fill="var(--acc)"/>
+        <g fill="var(--mute)" fontSize="10"><text x="8" y="124">1</text><text x="128" y="124" textAnchor="middle">{size}</text><text x="248" y="124" textAnchor="end">{2 * size}</text></g>
       </svg>
-      <div className="meta">Input size n grows to the right, work grows upward.</div>
-      <div className="lbl">Growth rates</div>
-      {F.map(([name, what], i) => <div key={name} className={`rate ${i === idx ? 'on' : ''}`}><b>{NAMES[i]}</b><span>{what}</span></div>)}
-      <div className="lbl">Loops found</div>
-      {c.loops.length ? c.loops.map((l) => <div key={l.id} className="rate"><b>{l.text}</b><span>{l.grows ? 'Grows with the input.' : 'Fixed count, so constant work.'}</span></div>) : <div className="empty">No loops or recursion, so the work never grows.</div>}
-      <div className="lbl">Measured</div>
-      <div className="empty">This run took {steps} steps.{c.time === 'O(1)' && c.loops.length > 0 && ' Try replacing a loop count with a variable to see O(n).'}</div>
-    </div>
-  );
+      <label className="scale">Input n = {size}<input type="range" min="2" max="32" value={size} onChange={e => setSize(+e.target.value)} /></label>
+      <p className="now">From {size} to {size * 2} items, the model predicts {(end / mid).toLocaleString(undefined, { maximumFractionDigits: 2 })}&times; the work.</p>
+    </> : <p className="hint">No reliable curve. Check loop progress, recursive arguments and external calls.</p>}
+    <p className="meta">This estimate treats varying bounds as n. Actual runtime depends on the input and implementation.</p>
+    <div className="lbl">Where the work happens</div>
+    {c.loops.map(l => <div key={l.id} className="rate"><b>{l.text}</b><span>{l.text.includes('Unknown') ? 'Progress is unclear.' : l.grows ? 'Depends on input size.' : 'Fixed number of iterations.'}</span></div>)}
+    <p>Simulator trace &middot; {steps} steps</p>
+    <details><summary>How to read Big O</summary><p>Sequential loops take the larger growth rate. Nested loops multiply their counts. Halving the remaining input gives logarithmic growth. Space includes extra lists and recursive calls.</p></details>
+  </div>;
 }
 
 export function QualityPanel({ q, onFocus }: { q: { issues: Issue[]; score: number }; onFocus: (id: string) => void }) {

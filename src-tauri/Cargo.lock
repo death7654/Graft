@@ -1309,6 +1309,7 @@ dependencies = [
  "tree-sitter-lua",
  "tree-sitter-python",
  "tree-sitter-rust",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

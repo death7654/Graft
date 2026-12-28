@@ -3,9 +3,26 @@ import { validatePack } from './pack';
 
 /** Every file in ./packs is a built-in language: drop a new .json in that folder and it shows up. */
 const files = import.meta.glob('./packs/*.json', { eager: true, import: 'default' }) as Record<string, unknown>;
+const modules = import.meta.glob('./modules/*/pack.ts', { eager: true, import: 'default' });
 const ORDER = ['python', 'c', 'cpp', 'javascript', 'lua', 'rust'];
 
-export const BUILTIN: LanguageConfigJSON[] = Object.values(files)
-  .map((raw) => { const r = validatePack(raw); if (!r.pack) console.error('Built-in language pack is invalid:', r.errors); return r.pack; })
+const extras = import.meta.glob('./modules/*/blocks.ts', { eager: true, import: 'default' }) as Record<string, NonNullable<LanguageConfigJSON['customBlocks']>>;
+function extend(raw: unknown) {
+  const pack = raw as LanguageConfigJSON;
+  const additions = extras['./modules/' + pack.id + '/blocks.ts'];
+  if (!additions) return raw;
+  return { ...pack, customBlocks: [...(pack.customBlocks ?? []), ...additions],
+    categories: [...pack.categories, { id: 'idioms', name: pack.name, colour: 235, blocks: additions.map(b => b.id) }] };
+}
+
+const validated = [...Object.values(files), ...Object.values(modules)]
+  .map((raw) => { const r = validatePack(extend(raw)); if (!r.pack) console.error('Built-in language pack is invalid:', r.errors); return r.pack; })
   .filter((p): p is LanguageConfigJSON => !!p)
   .sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99) || a.name.localeCompare(b.name));
+
+const registry = new Map<string, LanguageConfigJSON>();
+for (const pack of validated) {
+  if (registry.has(pack.id)) throw new Error('Duplicate built-in language id ' + pack.id);
+  registry.set(pack.id, pack);
+}
+export const BUILTIN = [...registry.values()];
