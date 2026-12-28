@@ -24,8 +24,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: npm ci
+      - run: npm run grammars
       - run: npm run build
       - run: npm test
+        env:
+          GRAFT_REQUIRE_GRAMMARS: '1'
       - run: node scripts/graft.mjs bench
       - run: npm run graft -- languages
       - run: npm run graft -- validate examples/language-packs/lua.json

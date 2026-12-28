@@ -3,11 +3,11 @@ import {BUILTIN} from './builtin';
 import type { LanguageConfigJSON, SyntaxSpec } from '../types';
 
 export interface Diagnostic { line: number; col: number; message: string }
-export interface CheckedSource { diagnostics:Diagnostic[]; source?:string }
+export interface CheckedSource { diagnostics:Diagnostic[]; source?:string; statementLines?:number[] }
 export type Checker=(source:string)=>CheckedSource;
-export type GrammarProvider={wasm:string}|{kind:'structural'|'compiler';load:()=>Promise<Checker>};
-const checkers=new Map<string,{kind:'structural'|'compiler';check:Checker}>();
-export function registerChecker(id:string,kind:'structural'|'compiler',check:Checker){
+export type GrammarProvider={wasm:string}|{kind:'structural'|'compiler'|'parser';load:()=>Promise<Checker>};
+const checkers=new Map<string,{kind:'structural'|'compiler'|'parser';check:Checker}>();
+export function registerChecker(id:string,kind:'structural'|'compiler'|'parser',check:Checker){
   checkers.set(id,{kind,check});
 }
 export function checkModule(source:string,spec?:SyntaxSpec){
@@ -145,10 +145,17 @@ export function diagnostics(code: string, spec: SyntaxSpec, root: Node): Diagnos
   const out: Diagnostic[] = spec.indentation ? indentation(code) : [];
   const visit = (n: Node, parents: string[]) => {
     const at = (message: string) => out.push({ line: n.startPosition.row + 1, col: n.startPosition.column + 1, message });
-    if (n.isMissing) return at(`Expected "${n.type}"`);
+    if (n.isMissing) {
+      const pos=n.type==='end'&&n.parent?n.parent.startPosition:n.startPosition;
+      out.push({line:pos.row+1,col:pos.column+1,message:'Expected "'+n.type+'"'});
+      return;
+    }
     if (n.isError) return at(`Syntax error near "${n.text.trim().split('\n')[0].slice(0, 20)}"`);
+    // Some grammars recover with a hidden missing token under an empty named node.
+    if (n.hasError && !n.childCount && n.startIndex===n.endIndex) return at('Expected '+n.type);
     for (const r of spec.rules ?? []) {
-      if (r.node !== n.type) continue;
+      if (r.node !== n.type || (r.text!==undefined&&r.text!==n.text) ||
+          (r.parent!==undefined&&r.parent!==parents[parents.length-1])) continue;
       let ok = false;
       if (r.within) for (let i = parents.length - 1; i >= 0 && !ok; i--) ok = r.within.includes(parents[i]);
       if (!ok) at(r.message);

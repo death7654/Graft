@@ -70,3 +70,32 @@ it('lets derived packs unwrap their own entry point and validate syntax options'
     expect(validatePack({...derived,syntax:{...derived.syntax,...bad}}).errors.length).toBeGreaterThan(0);
   }
 });
+
+import offlineR from '../src/languages/modules/r/grammar';
+it('parses R calls, indexing, formulae, raw strings, functions, loops and infix operators offline',async()=>{
+  const check=await offlineR.load();
+  for(const text of [
+    'iris[, "Sepal.Length"] |> mean(na.rm = TRUE) -> average',
+    'f <- function(x, y = 2L, ...) { if (x > 0) x^y else -x }',
+    'fit <- stats::lm(y ~ a * b + log(x), data = dataset)',
+    'for (i in 1:3) { x[[i]] <<- c(NA_integer_, i) }',
+    'x %custom% y ->> result','x$z <- r"---(a # b)---"',
+    'repeat { if (TRUE) break; next }','v <- \\(x) x + 1',
+    'f <- function(x) { x +\n 2 }\nf(1) -> out',
+  ])expect(check(text).diagnostics,text).toEqual([]);
+  for(const text of ['a <- 1 + * 3','f <- function(a, a) a','for (x of y) x','f(x + )','p <- a < b < c','x[[3]','f <- function(x) { x 2 }']){
+    expect(check(text).diagnostics.length,text).toBeGreaterThan(0);
+  }
+});
+it.each([
+  ['java','class Widget<T> { T value; T get() { return value; } }','class X { int value = 4 + * 2; }'],
+  ['ruby','class Widget\n def get(x)\n x.map { |n| n * 2 }\n end\nend','def get(,)\nend'],
+  ['csharp','class Widget<T> { public T Value { get; set; } }','class X { int value = 4 + ; }'],
+  ['csharp','unsafe class X { int Read(int* p) { return 4 + *p; } }','class X { int Read() { return 4 + ; } }'],
+  ['r','x <- stats::lm(y ~ a + b, data = df)','x <- 1 + * 2'],
+])('validates non-template %s source with the installed parser',(id,good,bad)=>{
+  const lang=pack(id);
+  if(grammarKind(lang)==='structural')return;
+  expect(checkSyntax(good,lang.syntax)).toEqual([]);
+  expect(checkSyntax(bad,lang.syntax).length).toBeGreaterThan(0);
+});

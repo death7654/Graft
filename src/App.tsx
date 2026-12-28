@@ -522,7 +522,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       {langs.map((l) => <button key={l.id} className={`item ${l.id === lang.id ? 'on' : ''}`} onClick={() => setLangId(l.id)}>{l.name}<small>.{l.fileExtension}</small>{isUser(l.id) && <em className="tag">{isBuiltin(l.id) ? 'edited' : 'pack'}</em>}</button>)}
       <div className="packinfo">
         <b>{lang.name} <small>v{lang.version}</small></b>
-        <p>{({'tree-sitter':'Tree-sitter syntax checking',compiler:'Compiler syntax checking',structural:'Structural syntax checks',templates:'Template parser only',unavailable:'Grammar unavailable · template fallback'})[grammarKind(lang)]} &middot; {lang.modules ? 'Module imports' : 'Copy definitions only'}</p>
+        <p>{({'tree-sitter':'Tree-sitter syntax checking',compiler:'Compiler syntax checking',parser:'Language parser',structural:'Structural syntax checks',templates:'Template parser only',unavailable:'Grammar unavailable · template fallback'})[grammarKind(lang)]} &middot; {lang.modules ? 'Module imports' : 'Copy definitions only'}</p>
         {lang.description && <p>{lang.description}</p>}
         <details><summary>{lang.customBlocks?.length??0} custom blocks</summary>
           {lang.customBlocks?.map(b=><details key={b.id}><summary>{b.message}</summary>
