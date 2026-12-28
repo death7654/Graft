@@ -1,0 +1,33 @@
+name: Graft checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: node scripts/graft.mjs bench
+      - run: npm run graft -- languages
+      - run: npm run graft -- validate examples/language-packs/lua.json
+      - if: runner.os == 'Windows'
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
