@@ -1,21 +1,11 @@
 /* Workspace surfaces share the palette chosen in Appearance. */
 :root {
-  --brass:#deb874;
+  --leaf:#fff0b3;
   --display:Georgia,'Times New Roman',serif;
   --sans:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --mono:'Cascadia Mono',Consolas,monospace;
 }
-[data-theme=light-plus] {
-  --bg:#fffefa; --side:#f6f5ef; --line:#e1e3dc; --fg:#202e29; --mute:#596861;
-  --acc:#17594b; --btn:#17594b; --hl:#deeee5; --hover:#ecefe9; --chg:#d4eddc;
-  --act:#f6f5ef; --actfg:#53635d; --actfgon:#17594b; --status:#f6f5ef; --statusfg:#53635d;
-}
-[data-theme=dark-plus] {
-  --bg:#182320; --side:#111b19; --line:#31403b; --fg:#f1f1e9; --mute:#acbdb5;
-  --acc:#a3d8c3; --btn:#226955; --hl:#25443a; --hover:#24332f; --chg:#265540;
-  --act:#111b19; --actfg:#acbdb5; --actfgon:#a3d8c3; --status:#111b19; --statusfg:#acbdb5;
-}
-.app { --lift:0 14px 48px #0b211c24,0 2px 8px #0b211c0a }
+.app { --lift:0 14px 48px #12172424,0 2px 8px #1217240a }
 .app .titlebar { height:auto; padding:0; gap:0; align-items:stretch; flex-direction:column; border:0 }
 .masthead,.work-controls,.titlebar :is(.find-project,.open-guide,.display-picker button),.execution-state {
   display:flex; align-items:center; gap:7px;
@@ -31,10 +21,10 @@
 .work-controls { background:var(--side); min-height:54px; padding:0 18px; position:relative }
 .app .workspace-name { display:flex; border:0; padding:0; gap:0 }
 .workspace-name button { padding:5px; color:var(--acc); display:flex }
-.workspace-name i { background:#b48137 }
+.workspace-name i { background:var(--g3) }
 .app .workspace-name input[aria-label="Project name"]:not(.ed-input):not(.editor) { width:clamp(112px,16vw,270px); font-size:14px }
 .app .display-picker { border:1px solid var(--line); background:color-mix(in srgb,var(--line) 45%,var(--side)); padding:2px }
-.app .display-picker button[aria-pressed=true] { color:var(--acc); box-shadow:0 1px 4px #102a2117 }
+.app .display-picker button[aria-pressed=true] { color:var(--acc); box-shadow:0 1px 4px #1c254017 }
 .app .runbar .go { border-radius:9px; min-width:82px }
 .app .runbar .go:hover:not(:disabled) { background:var(--btn); filter:brightness(1.14) }
 .app .shell { background:var(--side) }
@@ -59,7 +49,7 @@
 }
 .app .tabstrip .pane-label { font:600 11px var(--sans); text-transform:uppercase; letter-spacing:1.3px; color:var(--acc) }
 .app .tabstrip .tab { border:1px solid var(--line); background:var(--side); border-radius:8px }
-.app .bk-tools { border:1px solid var(--line); box-shadow:0 4px 16px #142d2312 }
+.app .bk-tools { border:1px solid var(--line); box-shadow:0 4px 16px #1c254012 }
 .app .divider::before { content:''; position:absolute; top:46%; height:36px; width:3px; left:-1px; background:var(--mute); opacity:.45; border-radius:4px; z-index:1 }
 .app .live-output { background:var(--side); padding:10px 16px }
 .app .live-output[data-open=false] { min-height:0; padding-block:6px }
@@ -68,11 +58,11 @@
 .app .live-output pre { color:var(--fg); margin:8px 4px }
 .app .live-output pre[data-empty=true] { font:13px/1.5 var(--sans); color:var(--mute) }
 .execution-state::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor }
-.execution-state[data-running=true]::before { background:#319769; box-shadow:0 0 0 3px #31976925 }
+.execution-state[data-running=true]::before { background:var(--acc); box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent) }
 .app :is(.dropdown,.sheet,.graft-dialog,.msheet) { border-radius:16px; box-shadow:var(--lift); border:1px solid var(--line) }
 .app .dropdown { padding:6px; max-height:70vh; overflow:auto }
 .app .dropdown button { padding:8px 12px; border-radius:8px }
-.app .graft-dialog::backdrop { background:#071d1861; backdrop-filter:blur(4px) }
+.app .graft-dialog::backdrop { background:#12172461; backdrop-filter:blur(4px) }
 .app .studio-lab>header { padding:22px 24px 16px }
 .studio-lab>header strong,.app .lesson h2,.app .sheet h3,.app .guide h2 { font:500 24px/1.18 var(--display); letter-spacing:-.6px }
 .studio-lab>header strong small { font:500 14px var(--sans); letter-spacing:0 }
@@ -100,7 +90,7 @@
   .app .runbar .go { min-width:34px }
   .app .bottomnav { background:var(--bg); padding-top:5px }
   .app .bottomnav button.on,.app .chips-row button.on { background:var(--hl); color:var(--acc); border-radius:12px }
-  .app .msheet-panel { border-radius:16px 16px 0 0; box-shadow:0 -10px 24px #11282010 }
+  .app .msheet-panel { border-radius:16px 16px 0 0; box-shadow:0 -10px 24px #171c2b10 }
   .app .studio-lab>header { padding:12px 16px }
   .app .studio-lab>nav { padding:4px 10px 10px }
 }
@@ -141,8 +131,8 @@
   }
   .app ::-webkit-scrollbar-thumb:hover { background-color:var(--scroll-hover); border-width:2px }
   .app ::-webkit-scrollbar-thumb:active { background-color:var(--acc) }
-  .app :is(.tabstrip,.activity,.bk-tools,.values,.studio-lab>nav)::-webkit-scrollbar { height:8px; width:8px }
-  .app :is(.tabstrip,.activity,.bk-tools,.values,.studio-lab>nav)::-webkit-scrollbar-thumb { border-width:2px }
+  .app :is(.tabstrip,.navbar,.activity,.bk-tools,.values,.studio-lab>nav)::-webkit-scrollbar { height:8px; width:8px }
+  .app :is(.tabstrip,.navbar,.activity,.bk-tools,.values,.studio-lab>nav)::-webkit-scrollbar-thumb { border-width:2px }
 }
 .app .scroll-paints { position:absolute; pointer-events:none }
 .app .blocklyScrollbarVertical .blocklyScrollbarHandle { fill:url(#graft-scroll-vertical) var(--scroll-ink)!important }

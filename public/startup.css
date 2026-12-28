@@ -6,27 +6,27 @@
   justify-items:center;
   overflow:hidden;
   background:
-    radial-gradient(ellipse at 0 0, #2c695f88, transparent 62%),
-    radial-gradient(ellipse at 100% 100%, #39746155, transparent 56%),
-    #11332c;
-  color:#fffaf0;
+    radial-gradient(ellipse at 0 0, #2f5bd855, transparent 62%),
+    radial-gradient(ellipse at 100% 100%, #7a45c433, transparent 56%),
+    #171c2b;
+  color:#eef1fa;
   font:14px/1.5 'Segoe UI', system-ui, sans-serif;
   user-select:none;
 }
 .startup img {
   border-radius:19px;
-  box-shadow:0 0 0 1px #f0d9a642,0 8px 22px #04171233;
+  box-shadow:0 0 0 1px #8fabff70,0 8px 22px #0b102a66;
 }
 .startup strong {
   font:500 44px/1.1 Georgia,serif;
   letter-spacing:-1.5px;
   margin:13px 0 8px;
 }
-.startup span { color:#c2dacf; font-size:13px; letter-spacing:.25px }
+.startup span { color:#bbc9ef; font-size:13px; letter-spacing:.25px }
 .loading-track {
   width:min(176px,60vw);
   height:3px;
-  background:#e1fff11f;
+  background:#8fabff40;
   border-radius:8px;
   overflow:hidden;
   margin-top:23px;
@@ -34,7 +34,7 @@
 .loading-track::after {
   content:'';
   display:block;
-  background:linear-gradient(90deg,#bd934f,#ffe0a1);
+  background:linear-gradient(90deg,#8fabff,#fff0b3);
   height:100%;
   width:45%;
   border-radius:inherit;

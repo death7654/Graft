@@ -6,20 +6,29 @@ export { ICONS, Icon };
 
 interface Props { order: PanelId[]; active: PanelId | null; titles: Record<PanelId, string>; onSelect: (id: PanelId) => void; onReorder: (o: PanelId[]) => void }
 
-/** Icons can be dragged to reorder; this never touches Blockly's own drag handling. */
-export function ActivityBar({ order, active, titles, onSelect, onReorder }: Props) {
-  const [drag, setDrag] = useState<PanelId | null>(null);
-  const [over, setOver] = useState<PanelId | null>(null);
-  const drop = (t: PanelId) => { if (drag && drag !== t) { const o = order.filter((x) => x !== drag); o.splice(order.indexOf(t), 0, drag); onReorder(o); } setDrag(null); setOver(null); };
+const GROUPS: { name: string; items: [PanelId, string][] }[] = [
+  { name: 'Start', items: [['learn', 'Learn'], ['tasks', 'Practice'], ['files', 'My files'], ['projects', 'Projects']] },
+  { name: 'See it run', items: [['exec', 'Step through'], ['mem', 'Variables'], ['console', 'Output']] },
+  { name: 'Improve', items: [['quality', 'Code tips'], ['bigo', 'Speed']] },
+];
+const MORE: [PanelId, string][] = [['udf', 'My functions'], ['native', 'Native run'], ['lang', 'Languages'], ['theme', 'Theme']];
+
+/** Labelled navigation, grouped by what a learner is trying to do. Less common tools sit under More. */
+export function ActivityBar({ active, titles, onSelect }: Props) {
+  const [open, setOpen] = useState(false);
+  const showMore = open || MORE.some(([id]) => id === active);
+  const item = ([id, label]: [PanelId, string]) => (
+    <button key={id} title={titles[id]} aria-label={label} aria-pressed={id === active} onClick={() => onSelect(id)}>
+      <Icon d={ICONS[id]} size={17} /><span>{label}</span>
+    </button>
+  );
   return (
-    <nav className="activity" aria-label="Views">
-      {order.map((id) => (
-        <button key={id} draggable title={titles[id]} aria-label={titles[id]} aria-pressed={id === active} className={`${id === active ? 'on' : ''} ${over === id && drag !== id ? 'over' : ''}`}
-          onClick={() => onSelect(id)} onDragStart={() => setDrag(id)} onDragEnd={() => { setDrag(null); setOver(null); }}
-          onDragOver={(e) => { e.preventDefault(); setOver(id); }} onDrop={() => drop(id)}>
-          <Icon d={ICONS[id]} size={19} />
-          <span aria-hidden="true">{{ exec: 'Trace', native: 'Native', tasks: 'Practice', udf: 'Functions', projects: 'Projects', files: 'Files', mem: 'Memory', console: 'Output', learn: 'Learn', quality: 'Review', bigo: 'Big O', lang: 'Packs', theme: 'Theme' }[id]}</span>
-        </button>))}
+    <nav className="navbar" aria-label="Views">
+      {GROUPS.map((g) => <div key={g.name} role="group" aria-label={g.name}><h2>{g.name}</h2>{g.items.map(item)}</div>)}
+      <div>
+        <button className="more" aria-expanded={showMore} onClick={() => setOpen(!showMore)}><b aria-hidden="true">{showMore ? '−' : '+'}</b><span>More tools</span></button>
+        {showMore && MORE.map(item)}
+      </div>
     </nav>
   );
 }

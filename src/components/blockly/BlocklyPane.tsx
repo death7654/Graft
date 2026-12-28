@@ -218,8 +218,8 @@ const mkTheme = (dark: boolean) => Blockly.Theme.defineTheme(dark ? 'ide-dark' :
   blockStyles: { flow_blocks: BS('#445D86', '#617CA5', '#334968'), var_blocks: BS('#A34E32', '#C07858', '#85381E'),
     math_blocks: BS('#196E63', '#358679', '#10574F'), io_blocks: BS('#795280', '#976F9D', '#603E68') },
   fontStyle: { family: 'Inter, system-ui, sans-serif', weight: '600', size: 11 },
-  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: dark ? '#1d2027' : '#ffffff', toolboxForegroundColour: dark ? '#cccccc' : '#3b3b3b',
-    flyoutBackgroundColour: dark ? '#1d2027' : '#ffffff', flyoutForegroundColour: dark ? '#cccccc' : '#3b3b3b', flyoutOpacity: 0.97, scrollbarColour: dark ? '#79797966' : '#64646466' },
+  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: dark ? '#171c2b' : '#ffffff', toolboxForegroundColour: dark ? '#eef1fa' : '#1c2540',
+    flyoutBackgroundColour: dark ? '#171c2b' : '#ffffff', flyoutForegroundColour: dark ? '#eef1fa' : '#1c2540', flyoutOpacity: 0.97, scrollbarColour: dark ? '#8fabff66' : '#2f5bd866' },
 });
 
 /** Category icons are painted with CSS masks so they inherit the toolbox text colour in every theme. Packs may add categories, so this is rebuilt per language. */

@@ -17,7 +17,10 @@
         "center": true,
         "visible": false,
         "width": 1500,
-        "height": 750
+        "height": 750,
+        "decorations": false,
+        "minWidth": 800,
+        "minHeight": 500
       }
     ],
     "security": {

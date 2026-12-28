@@ -241,7 +241,7 @@ fn launch_workspace(app: &AppHandle) -> Result<(), String> {
     .center()
     .decorations(false)
     .resizable(false)
-    .background_color(tauri::window::Color(17, 51, 44, 255))
+    .background_color(tauri::window::Color(23, 28, 43, 255))
     .build();
     let Ok(window) = splash else {
         return reveal_workspace(app);

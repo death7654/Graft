@@ -70,7 +70,7 @@ it('mounts the studio with the Blockly canvas, switches languages and opens Big 
       });
       expect(select.value).toBe(id);
     }
-    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Big-O"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Speed"]')!.click());
     expect(host.textContent).toContain('What if the input doubles?');
     const editor = host.querySelector<HTMLTextAreaElement>('[aria-label="Code editor"]')!;
     const source = 'def unfinished(\n# keep this comment';

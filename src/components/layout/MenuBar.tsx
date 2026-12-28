@@ -34,11 +34,11 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
     </nav>);
 
   return (
-    <nav className="menubar">
-      <strong className="brand"><svg viewBox="0 0 32 32" aria-hidden="true">
+    <nav className="menubar" data-tauri-drag-region>
+      <strong className="brand" data-tauri-drag-region><svg viewBox="0 0 32 32" aria-hidden="true">
         <rect width="32" height="32" rx="10" fill="currentColor"/>
         <path d="M10 24V10m0 10Q21 20 22 9" stroke="var(--bg)" strokeWidth="2.3" strokeLinecap="round" fill="none"/>
-        <path d="M22 7c-5 0-7 3-7 7 5 0 7-3 7-7Z" fill="var(--brass)"/>
+        <path d="M22 7c-5 0-7 3-7 7 5 0 7-3 7-7Z" fill="var(--leaf)"/>
       </svg>Graft</strong>
       {menus.map((m, i) => (
         <div key={m.label} className="menu">

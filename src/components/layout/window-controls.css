@@ -1,0 +1,17 @@
+/* Sits above menu backdrops so the window can always be closed from an open menu. */
+.app .window-controls { display:flex; align-self:stretch; position:relative; z-index:45; margin:0 -20px 0 8px }
+.app .window-controls button { width:46px; display:grid; place-items:center; padding:0; border:0; border-radius:0; background:transparent; color:var(--fg) }
+.app .window-controls button:hover { background:var(--hover) }
+.app .window-controls .wc-close:hover { background:#c42b1c; color:#fff }
+
+.app .window-controls.mac { align-self:center; align-items:center; gap:8px; margin:0 14px 0 0 }
+.app .window-controls.mac button { width:13px; height:13px; min-height:0; border-radius:50%; color:#0000 }
+.app .window-controls.mac .wc-close { background:#ff5f57 }
+.app .window-controls.mac .wc-minimize { background:#febc2e }
+.app .window-controls.mac .wc-maximize { background:#28c840 }
+.app .window-controls.mac svg { width:7px; height:7px; stroke-width:1.6 }
+.app .window-controls.mac:is(:hover,:focus-within) button { color:#000a }
+
+/* Let clicks on the logo fall through to the draggable element. */
+.app .brand[data-tauri-drag-region] > * { pointer-events:none }
+.app [data-tauri-drag-region] { user-select:none; -webkit-user-select:none }

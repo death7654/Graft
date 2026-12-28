@@ -1,3 +1,4 @@
+import StartHere from './components/learn/StartHere';
 import {VectorPlot} from './components/lab/VectorPlot';
 import {BlockDesigner} from './components/code/BlockDesigner';
 import {SourceRegions} from './components/code/SourceRegions';
@@ -5,6 +6,7 @@ import {chooseSource} from './services/tauriBridge';
 import {StudioLab,modes,type Mode} from './components/lab/StudioLab';
 import { validateFiles, validateProgram } from './services/validateProject';
 import { extendPack, apiFiles, libraryApi } from './languages/sdk';
+import { WindowControls, hasWindowControls, isMac } from './components/layout/WindowControls';
 import { TraceTools } from './components/debug/TraceTools';
 import { Navigate } from './components/project/Navigate';
 import { PatchPreview } from './components/project/PatchPreview';
@@ -566,10 +568,11 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   return (
     <div className="app" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void dropFiles(e.dataTransfer.files); } }}>
       <div className="titlebar">
-        <div className="masthead">
+        <div className="masthead" data-tauri-drag-region>
+          {hasWindowControls && isMac && <WindowControls />}
           <MenuBar menus={menus} compact={mobile} />
           {!mobile && <>
-            <span className="spacer"/>
+            <span className="spacer" data-tauri-drag-region/>
             <button className="find-project" onClick={()=>setNavigate(true)} aria-label="Search project files" title="Search project (Ctrl+K)">
               <Icon d={ICONS.findProject} size={15}/> Search project <kbd>Ctrl K</kbd>
             </button>
@@ -577,19 +580,20 @@ export default function App({ draft }: { draft?: Draft } = {}) {
               <Icon d={ICONS.learn} size={16}/> Block guide
             </button>
           </>}
+          {hasWindowControls && !isMac && <WindowControls />}
         </div>
-        <div className="work-controls">
+        <div className="work-controls" data-tauri-drag-region>
         {!mobile && <div className="workspace-name">
           <button title="Projects" aria-label="Open projects" onClick={()=>select('projects')}><Icon d={ICONS.projects} size={18}/></button>
           <input aria-label="Project name" title="Project name" value={projectName} onChange={e => nameProject(e.target.value)} />
           {dirty && <i title="Unsaved project changes" />}
         </div>}
-        <span className="spacer" />
+        <span className="spacer" data-tauri-drag-region />
         {!mobile && <div className="display-picker" role="group" aria-label="Editor layout">
           {(['blocks', 'split', 'code'] as const).map(choice => <button key={choice} aria-pressed={display === choice}
             onClick={() => setDisplay(choice)}><Icon d={ICONS[choice]} size={15}/>{choice.charAt(0).toUpperCase() + choice.slice(1)}</button>)}
         </div>}
-        <span className="spacer" />
+        <span className="spacer" data-tauri-drag-region />
         {mobile && <span className="stepcount">{steps.length ? `${Math.max(idx + 1, 0)}/${steps.length}` : ''}</span>}
         <select className="language-choice" aria-label="Programming language" value={lang.id} onChange={e => setLangId(e.target.value)}>
           {langs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -598,10 +602,11 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           <button title="Step back" aria-label="Step back" onClick={back} disabled={idx < 0}><Icon d={ICONS.stepBack} size={16} /></button>
           {playing ? <button title="Pause (F5)" aria-label="Pause" onClick={() => setPlaying(false)}><Icon d={ICONS.pause} size={16} /></button>
             : <button className="go" title="Run (F5)" aria-label="Run" onClick={play} disabled={!steps.length}><Icon d={ICONS.play} size={16} /><span className="hide-sm">Run</span></button>}
-          <button title="Step (F10)" aria-label="Step" onClick={step} disabled={atEnd}><Icon d={ICONS.step} size={16} /><span className="hide-sm">Step</span></button>
+          <button title="Step (F10)" aria-label="Step" onClick={step} disabled={atEnd}><Icon d={ICONS.step} size={16} /><span className="hide-sm">Next line</span></button>
           <button title="Reset (Shift+F5)" aria-label="Reset" onClick={reset} disabled={idx < 0 && !playing}><Icon d={ICONS.reset} size={16} /></button>
         </div>
       </div></div>
+      {!mobile && <StartHere canRun={!!steps.length} onExample={() => sample()} onRun={play} onStep={step} onGuide={() => { setPlaying(false); setLab('Block guide'); }} />}
       <div className="shell">
         {!mobile && <ActivityBar order={layout.dock} active={view} titles={TITLES} onSelect={select} onReorder={(dock) => setLayout((l) => ({ ...l, dock }))} />}
         {!mobile && view && <div className="sidebar"><div className="sidehead"><Icon d={ICONS[view]} size={14} />{TITLES[view]}<span className="spacer" />
@@ -620,7 +625,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
                   save={text=>setOther(list=>list.map((f,i)=>i===viewing?{...f,text}:f))} /></div> : output === outputs[0] ? <CodeView key={active} files={outputNames} onSaveSource={saveSource} onSelectFile={setShown} lines={lines} activeLine={activeLine} warnings={warnings} lang={lang} onApply={(prog) => { setLoad((s) => ({ n: s.n + 1, prog: prog.filter((p) => !(p.kind === 'function' && shared.some((x) => x.kind === 'function' && x.name === p.name))) })); if (mobile) setTab('blocks'); }} /> : <pre className="console">{output.lines.map((l) => l.text).join('\n')}</pre>}</div>
               {!mobile && <section className="live-output" data-open={outputOpen}>
                 <header><button className="output-toggle" aria-expanded={outputOpen} onClick={()=>setOutputOpen(v=>!v)}>
-                  <Icon d={ICONS.foldOutput} size={15}/>Output</button><span>{cur ? 'Step ' + (idx + 1) : 'Ready'}</span><button onClick={() => setView('console')}>{cur?.plot?'Plot in console':'Console'} {'\u2197'}</button></header>
+                  <Icon d={ICONS.foldOutput} size={15}/>Output</button><span>{cur ? 'Step ' + (idx + 1) : 'Press Run to watch your code work'}</span><button onClick={() => setView('console')}>{cur?.plot?'Plot in console':'Console'} {'\u2197'}</button></header>
                 {outputOpen&&<><pre aria-live="polite" data-empty={!cur?.output.length}>{cur?.output.length ? cur.output.slice(-4).join('\n') : 'Run the program to see its output here.'}</pre>
                 {!!cur?.memory.variables.length && <div className="values">{cur.memory.variables.slice(-8).map((v, i) => <button key={i} onClick={() => setView('mem')} className={v.changed ? 'changed' : ''}>{v.name} = {v.value}</button>)}</div>}
                 </>}
@@ -636,8 +641,8 @@ export default function App({ draft }: { draft?: Draft } = {}) {
         ? <nav className="bottomnav" aria-label="Main">{nav.map((n) => <button key={n.id} className={n.on ? 'on' : ''} aria-pressed={n.on} onClick={n.go}><Icon d={ICONS[n.icon]} size={20} /><span>{n.label}</span></button>)}</nav>
         : <footer className="statusbar">
           <span className="execution-state" data-running={playing}>{steps.length ? `Step ${Math.max(idx + 1, 0)}/${steps.length}` : 'Ready'}</span><span className="spacer" />
-          <button onClick={() => setView('bigo')}><Icon d={ICONS.bigo} size={13} />{cx.time}</button>
-          <button onClick={() => setView('quality')}><Icon d={ICONS.quality} size={13} />Quality {q.score}</button>
+          <button onClick={() => setView('bigo')}><Icon d={ICONS.bigo} size={13} />Speed {cx.time}</button>
+          <button onClick={() => setView('quality')}><Icon d={ICONS.quality} size={13} />Code tips {q.score}</button>
           <button onClick={swap}><Icon d={ICONS.swap} size={13} />Swap panes</button>
           <button onClick={() => setView('theme')}><Icon d={ICONS.theme} size={13} />{theme.name}</button>
 

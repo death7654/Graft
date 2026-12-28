@@ -1,0 +1,49 @@
+/* Study theme: clear blue for actions, highlighter yellow for the running line. Loaded last. */
+:root, [data-theme=light-plus] {
+  --bg:#ffffff; --side:#f4f7fd; --line:#dde4f2; --fg:#1c2540; --mute:#5a6482;
+  --acc:#2f5bd8; --btn:#2f5bd8; --hl:#fff0b3; --hover:#e8eefb; --chg:#e3ecff;
+  --act:#f4f7fd; --actfg:#5a6482; --actfgon:#2f5bd8; --status:#f4f7fd; --statusfg:#5a6482;
+  --g1:#2f5bd8; --g2:#7a45c4; --g3:#b85a0a;
+}
+[data-theme=dark-plus] {
+  --bg:#171c2b; --side:#121724; --line:#2b3348; --fg:#eef1fa; --mute:#a3acc6;
+  --acc:#8fabff; --btn:#3b63d6; --hl:#4a4020; --hover:#222a3f; --chg:#26345c;
+  --act:#121724; --actfg:#a3acc6; --actfgon:#8fabff; --status:#121724; --statusfg:#a3acc6;
+  --g1:#8fabff; --g2:#c4a1f5; --g3:#f2ab66;
+}
+:root { --code-fs:15px; --code-lh:26px; }
+
+.app .status.ok, .app .score.good b { color: var(--acc); }
+
+.start-here { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--side); color: var(--fg); font-size: 13px; }
+.start-here ol { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0 0 0 18px; }
+.start-here li::marker { color: var(--mute); }
+.start-here button { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; padding: 5px 12px; font: inherit; cursor: pointer; }
+.start-here button:hover:not(:disabled) { border-color: var(--acc); }
+.start-here button:disabled { opacity: .45; cursor: default; }
+.start-here .quiet { border-color: transparent; background: none; color: var(--mute); }
+.start-here .quiet:first-of-type { margin-left: auto; }
+
+/* Labelled nav bar */
+.navbar { flex: 0 0 176px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; padding: 12px 10px; }
+.navbar > div { display: flex; flex-direction: column; gap: 2px; }
+.navbar h2 { margin: 0 0 4px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--mute); }
+.app .navbar button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.app .navbar button:hover { background: var(--hover); }
+.app .navbar button[aria-pressed=true] { background: var(--hover); box-shadow: inset 3px 0 0 var(--acc); font-weight: 600; }
+.app .navbar .more { color: var(--mute); }
+.navbar .more b { width: 17px; text-align: center; }
+.app .sidebar { flex-basis: clamp(240px, 20vw, 310px); }
+@media (max-width: 1200px) {
+  .navbar { flex-basis: 56px; padding: 10px 8px; gap: 10px; }
+  .navbar h2, .navbar span { display: none; }
+  .app .navbar button { justify-content: center; padding: 9px 0; }
+  .navbar > div + div { border-top: 1px solid var(--line); padding-top: 8px; }
+}
+
+.navbar > div:nth-child(1) { --g: var(--g1); }
+.navbar > div:nth-child(2) { --g: var(--g2); }
+.navbar > div:nth-child(3) { --g: var(--g3); }
+.navbar > div:nth-child(4) { --g: var(--mute); }
+.navbar h2, .app .navbar button svg { color: var(--g); }
+.app .navbar button[aria-pressed=true] { background: color-mix(in srgb, var(--g) 13%, var(--bg)); box-shadow: inset 3px 0 0 var(--g); }
