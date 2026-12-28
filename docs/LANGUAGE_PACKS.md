@@ -1,8 +1,106 @@
 # Graft language packs
 
-A language pack is one JSON file that tells Graft how to **write** a language (blocks → code), how to **read** it
-(code → blocks) and which **extra blocks** that language needs. Python, C, C++ and JavaScript are packs
-(`src/languages/packs/*.json`); Lua and Rust are in `examples/language-packs/` to show how to add your own.
+A language pack describes block templates, code generation and parsing. Python, C, C++, JavaScript, Lua and Rust ship with Tree-sitter grammars. TypeScript uses the TypeScript compiler for syntax diagnostics. R, Ruby, Java and C# use partial structural checks. All five convert source to blocks using templates. The TypeScript module generates CommonJS files for Node with native .cts support. It handles JavaScript-compatible expressions, annotated bindings, type aliases and multiline interfaces. The TypeScript checker parses TS syntax without resolving imports or checking types. JSX is outside this mode. Some valid TypeScript constructs have no corresponding block. The examples directory also contains older, independent Lua and Rust packs.
+
+## Building a language module
+
+For a simple language, install a JSON pack or add it to `src/languages/packs/`. For a language that needs shared definitions, a grammar, or runtime presets, create `src/languages/modules/<id>/`. Use the Ruby module as a standalone example and TypeScript as an example that inherits JavaScript templates.
+
+| File | Purpose |
+| --- | --- |
+| `pack.ts` | Default export a pack object. Its unique id should match the folder. The build discovers it automatically. |
+| `runner.ts` | Optionally default export an array of trusted presets. Each has command, flags, libs, compiled and timeout. Set project to true to run in the project directory without appending the entry path. |
+| `grammar.ts` | Optional trusted provider for a packaged WASM asset or a syntax checker. The module directory is the grammar ID. |
+| `<grammar>.wasm` | Optionally include a compatible Tree-sitter grammar and use its basename as syntax.grammar. Rebuild and inspect the Language panel to confirm it loaded. |
+
+The web editor and Tauri webview use the same WASM loader. The separate Rust check_syntax command has a fixed grammar list in `src-tauri/src/parser.rs` and requires a native crate to extend it. Without a loaded grammar, Graft tries the line templates. Files that cannot be converted are kept as text. Native commands come from trusted application code or user settings. Installing JSON cannot register an executable or WASM binary.
+
+Use fileExtension for output and extensions for additional input suffixes, without dots. Matching ignores case. The first matching language wins unless Add files explicitly prefers the current language. For example, the C++ pack also recognizes cc, cxx, hpp and hxx.
+
+## Grammar providers
+
+The editor, project import worker and Node CLI discover the same providers. Select one with `syntax.grammar`. Different packs can share a provider. A grammar ID may have only one provider. Rebuild after adding a trusted module. JSON packs can select installed providers without loading additional executable code.
+
+For a Tree-sitter grammar installed as a dependency, create `modules/example/grammar.ts` using the actual package and file names.
+
+~~~ts
+import wasm from 'tree-sitter-example/tree-sitter-example.wasm?url';
+export default {wasm};
+~~~
+
+Alternatively place a compatible WASM file directly inside the module folder. The filename without .wasm determines its grammar ID. Use either registration mechanism once per ID.
+
+~~~json
+{
+  "syntax": {
+    "grammar": "example",
+    "bodyNodes": ["block", "statement_block"],
+    "entryHeads": ["fn main("],
+    "rules": [
+      {"node":"break_statement", "within":["while_statement","for_statement"], "message":"Break needs a loop"}
+    ]
+  }
+}
+~~~
+
+For Tree-sitter, bodyNodes lists the nearest nested bodies that supply block contents. Entry heads are literal prefixes compared after removing whitespace. A match unwraps the entry point. An empty list disables unwrapping. Omitted settings retain the older reader defaults.
+
+A checker provider exports a kind of compiler or structural and an asynchronous load function returning a synchronous checker. The checker receives source text and returns diagnostics with one-based line, col and message. An optional source string can mask comments for conversion while preserving line positions. See the R and TypeScript modules. Structural checks cover balanced delimiters, quoted text, comments and selected language rules such as Ruby block endings and R assignment targets. They can miss syntax errors or flag valid constructs outside the supported subset, including multiline literals.
+
+~~~sh
+node scripts/graft.mjs languages
+node scripts/graft.mjs syntax examples/countdown.py
+node scripts/graft.mjs syntax input.my examples/language-packs/lua.json
+~~~
+
+The syntax command reports the selected checker independently of block conversion and exits with a nonzero status on diagnostics or missing grammar. The optional JSON pack overrides extension selection. Use analyze to check block conversion separately.
+
+## Project modules
+
+The active file is the default entry. Pin another file under Projects to keep Native Run and exports on that entry while editing. The simulator and code editor follow the active file. Graft follows function calls, including nested expressions, and emits each reachable file once. A module contributes its function definitions. Only the entry runs top-level statements. Local definitions win. Duplicate providers produce a warning and resolve in project order. Circular imports and calls back to the entry can fail in native runtimes. Select **Copy definitions** to put reachable functions in one source file. Calls inside opaque code blocks cannot be resolved statically.
+
+A Python-style pack can declare the following fields.
+
+```json
+{
+  "modules": {
+    "import": "from {module} import {names}",
+    "library": "import {lib}"
+  },
+  "project": {
+    "entry": "main.py",
+    "source": "{file}",
+    "dependency": "{lib}",
+    "files": { "requirements.txt": "{deps}" }
+  }
+}
+```
+
+The optional modules.export template receives all function names. modules.header adds a C-style header. modules.declare adds one declaration per reachable module in the entry, and modules.functionPrefix marks exported definitions. See the Rust pack for Cargo layout and visibility. project.std excludes standard libraries, project.separator joins dependency lines, and project.imports can suppress generated library lines. Manifest templates accept {name} and {deps}.
+
+## Large folders
+
+Folder selection reads up to 16 files concurrently, without a file-count cutoff. Generated, hidden and dependency directories are filtered. There is no fixed file-size filter. Sources above 500,000 characters stay editable as text to avoid creating a very large Blockly workspace. The Explorer searches files and functions and pages each section in groups of 100. Import and generation still use memory proportional to the project. Autosave writes changed files to IndexedDB. Keep a separate folder or ZIP backup. Storage quota, available memory and ZIP32 limits still apply.
+
+## Source trees and libraries
+
+Use **File > Open folder** for a source directory. A saved Graft folder loads project.json first. Other folders are converted where possible. Text files remain editable, and converted files retain their original source. **File > Export project (ZIP)** includes the block project, generated files and a separate sources directory. Extract the ZIP before reopening the folder. Binary assets, hidden files, dependency directories and unrecognized suffixes are outside this import workflow.
+
+In **Native Run**, select a source path to run the imported tree in a temporary folder. This uses the imported source plus edits to text files. Choose Generated blocks to run edits made on the canvas. Only run trusted projects. Install the appropriate interpreter, compiler and dependencies separately.
+
+Add libraries in Files or the code toolbar. Python accepts numpy@2.1.0 as np, JavaScript accepts @scope/name@1.2.3, and Cargo accepts serde@1.0. The optional project.pinned template receives {lib} and {version}. For Python use {lib}=={version}. The library template can use {binding} for a local name and {alias} for the Python alias clause. Version conflicts produce a warning. Templates produce manifests and import lines and do not install packages.
+
+## Language examples
+
+R supports x <- 5, x = 5 and 5 -> x. Numeric vectors use c(1, 2, 3). Graft translates between zero-based block indices and one-based R indices. The Rscript preset runs scripts with --vanilla.
+
+The C++ Classes category includes class definitions, access sections, fields, methods, object declarations and calls. A class referenced through an object block in a separate file is emitted in a header. Use Native Run for object behavior. The simulator does not implement C++ object lifetimes, overload resolution or templates.
+
+## Learning tools
+
+Learn lets you predict the next printed value and compare the result by stepping through the trace. Practice saves completed loop exercises locally. Big O models polynomial, logarithmic and exponential growth. The chart shows relative growth rather than measured execution time. It treats varying bounds as the same input size, uses the dominant branch, and reports Unknown when a bound or call cannot be modeled. These estimates cannot prove termination.
+
+Run `npm test` and `npm run build` after adding a module. Add a runtime test for any new command and a grammar test if you supply WASM.
 
 ## Adding a language
 
@@ -98,3 +196,56 @@ Blocks the built-in set cannot express. They appear in the toolbox of that langu
 `npm test` (vitest) checks, for every built-in and example pack: blocks → code → blocks gives the same program, and
 the generated program is **compiled/run with gcc, g++, python3, node, lua and rustc** and must print what the
 simulator printed. Tools that are not installed are skipped.
+
+## Language-specific tools
+
+Graft discovers a default array of custom block definitions in each
+`src/languages/modules/<id>/blocks.ts` at build time. The module folder matches
+the pack ID. The loader adds the group to the toolbox before validation.
+Use `idiom` from `modules/blocks.ts` for a native statement or container.
+Pass an empty closing string for indentation-based bodies. The `value`
+placeholder accepts an expression and other placeholders are identifiers.
+Use a full custom definition for other field types or simulator operations.
+
+| Pack | Examples |
+| --- | --- |
+| Python | File context managers and enumeration |
+| C | Structures, integer fields and pointers |
+| C++ | Classes, namespaces and range loops |
+| JavaScript | Sets and object keys |
+| TypeScript | JavaScript tools and enums |
+| Rust | Structures and optional values |
+| Lua | Key-value iteration and indexed insertion |
+| Ruby | Unless and counting loops |
+| R | Right assignment, data frames, summaries and plots |
+
+The simulator labels and skips `nativeOnly` statements and their bodies.
+Use Native Run with the required toolchain to see their effects. A later
+simulator step that depends on a skipped statement can give incomplete results.
+The built-in R, Ruby and TypeScript readers use templates. The other six
+packs also have syntax grammars. Conversion can normalize formatting and
+discard comments. Choose **Save as source** while editing to preserve a separate
+text file in the project, including incomplete syntax. It stays independent
+of the generated blocks. Drafts above 500,000 characters use this path.
+
+## Extension API 1
+
+The typed helper in `src/languages/sdk.ts` accepts an API number, target language ID, category ID, display name and block definitions. `extendPack` validates the resulting pack, leaving the base object intact. The SDK is a build-time TypeScript API. Installed JSON packs do not load arbitrary plugin scripts.
+
+Select Python and choose **Create API blocks from Python** to inspect a local module or stub and review its generated pack before applying it. Alternatively run `npm run graft -- api maths.py maths-pack.json`. Use a file whose basename is its Python import name. Install or make the module available separately in your runtime.
+
+Discovery reads top-level public functions with simple required positional arguments. The reader excludes decorators, async definitions, optional arguments, unpacking and keyword-only signatures. Explicit `None` returns generate statements. Other signatures become value blocks with scalar type hints. Unannotated returns default to integer hints. Calls require native execution.
+
+## Entry classes
+
+The Java and C# modules share `modules/managed.ts`. Use `{functions}` in the prelude to place static methods inside a class before the entry method. Generated helpers and entry class names are reserved by convention. These packs target simple console programs, scalar functions and integer lists. Java generics, C# LINQ and arbitrary class hierarchies have no general semantic model yet.
+
+## Adding language support in stages
+
+1. Inspect a file with the outline CLI command. It works on UTF-8 text without loading a grammar. Each region uses a half-open UTF-16 offset range and one-based inclusive line numbers. Concatenating the slices reproduces the decoded source.
+2. Define generation templates and test a portable subset with generate, parseCode and runProgram. Keep original source for constructs outside that subset.
+3. Use the language panel designer or the SDK designBlock helper for native-specific statements, expressions and containers. The designer creates up to 16 expression inputs from named placeholders. Repeated placeholders share an input. The reserved body slot is added automatically for containers. Generated blocks are marked nativeOnly.
+4. Register a compatible grammar for syntax diagnostics and tree conversion. The block checker handles portable expressions conservatively. Arbitrary custom blocks invalidate inferred variable types.
+5. Verify generated files with a real toolchain before advertising native support. Test comments, malformed edits, non-ASCII identifiers, imports, repeated names, recursion and language-specific numeric semantics.
+
+The outline and custom block labels do not execute a parser or a compiler. Pack validation checks shape and placeholders. It cannot verify generated code or guarantee that a third-party runtime is safe.
