@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "graft": "node scripts/graft.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
