@@ -28,8 +28,17 @@ const fieldVal = (def: CustomBlockDef, fields: Record<string, string>, n: string
 
 /** Regenerates code from the language-neutral program; the block program is never touched on hot-swap. */
 export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; argumentsByName?: Map<string, Expr[]>; module?: boolean } = {}): { lines: CodeLine[]; warnings: string[] } {
+  const native=prog.filter(s=>s.kind==='custom'&&s.block===l.id+'.native_unit');
+  if(native.length&&native.length===prog.length&&l.syntax?.templateReader){
+    const lines:CodeLine[]=[];
+    for(const s of native)if(s.kind==='custom'){
+      for(const text of (s.fields.code??'').split('\u23ce'))lines.push({text,blockId:s.id});
+    }
+    return {lines,warnings:['Native source blocks require the original language runtime. The simulator skips them.']};
+  }
   const lines: CodeLine[] = []; const warnings: string[] = []; const seen = new Set<string>();
   const warn = (m: string) => { if (!seen.has(m)) { seen.add(m); warnings.push(m); } };
+  if(native.length)warn('Native source and generated blocks are mixed. Review the program structure before running.');
   const T = l.typing; const strict = !!T?.strict; const always = /^\(.*\)$/.test(l.binary.trim());
   let vars = new Map<string, VarInfo>(); const retTypes = new Map<string, VarType>(); const imports = new Set<string>();
   const cmt = commentPrefix(l);
@@ -130,7 +139,8 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
       case 'call': return `${e.name}(${e.args.map((a) => ex(a)).join(', ')})`;
       case 'custom': {
         const d = ownDef(l, e.block); if (!d) { warn(`Block "${e.block}" is not available in ${l.name}`); return '0'; }
-        const text = fill(d.code.open, argMap(d, e.fields, e.inputs));
+        const map=argMap(d,e.fields,e.inputs);
+        const text = fill(d.code.open,map);
         return P > 0 && !/^[\w.:]+\(.*\)$/.test(text) ? `(${text})` : text;
       }
       case 'bin': {
@@ -152,7 +162,11 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     const m: Vars = {};
     for (const a of d.args ?? []) {
       if (NAME_ARGS.includes(a.kind)) m[a.name] = a.kind === 'code' ? fieldVal(d, fields, a.name).replace(/⏎/g, '\n') : fieldVal(d, fields, a.name);
-      else if (a.kind === 'input') m[a.name] = ex(inputs[a.name] ?? { k: 'num', v: Number(a.default ?? 0) || 0 });
+      else if (a.kind === 'input') {
+        const input=inputs[a.name]??{k:'num',v:Number(a.default??0)||0};
+        const vector=d.sim&&['frame','column_assign','factor','summary','plot','aggregate'].includes(d.sim);
+        m[a.name]=vector&&input.k==='var'?input.n:ex(input);
+      }
     }
     return m;
   };

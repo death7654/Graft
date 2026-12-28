@@ -23,8 +23,25 @@ export function parseCode(text: string, l: LanguageConfigJSON, ranges?: Map<stri
   const src = text.replace(/\r/g, '');
   const spec = syntaxOf(l);
   const tree = treeOf(src, spec, session);
-  const lineReader=(source=src)=>{
+  const lineReader=(source=src,boundaries?:()=>number[])=>{
     const parsed=parseLines(source,l);
+    // Preserve a valid compilation unit when a line template cannot lower it.
+    // Keep the whole file in its original dialect so wrappers never get duplicated.
+    if(parsed.error&&boundaries&&spec?.templateReader&&l.customBlocks?.some(d=>d.id==='native_unit')&&!src.includes('\u23ce')){
+      const lines=boundaries();
+      const rows=text.split('\n');
+      const offsets=[0];
+      for(const row of rows)offsets.push(offsets[offsets.length-1]+row.length+1);
+      const starts=[1];
+      for(const n of lines.slice(1))if(n>starts[starts.length-1]&&n<=rows.length&&starts.length<2000)starts.push(n);
+      const prog=starts.map((line,i):Stmt=>{
+        const start=offsets[line-1],end=i+1<starts.length?offsets[starts[i+1]-1]-1:text.length;
+        const id='N'+line;
+        ranges?.set(id,{start,end,line,column:1});
+        return {id,kind:'custom',block:l.id+'.native_unit',fields:{code:enc(text.slice(start,end).replace(/\r/g,''))},inputs:{},bodies:{}};
+      });
+      return {prog};
+    }
     if (ranges && parsed.prog) {
       const rows=text.split('\n');
       const offsets:number[]=[];
@@ -44,7 +61,7 @@ export function parseCode(text: string, l: LanguageConfigJSON, ranges?: Map<stri
     const checked=checkModule(src,spec);
     const bad=checked?.diagnostics[0];
     if(bad)return {error:{line:bad.line,msg:'Syntax error at column '+bad.col+': '+bad.message}};
-    return lineReader(checked?.source??src);
+    return lineReader(checked?.source??src,checked?.statementLines?()=>checked.statementLines!:undefined);
   }
   try {
     const bad = diagnostics(src, spec, tree.rootNode)[0];
@@ -59,7 +76,7 @@ export function parseCode(text: string, l: LanguageConfigJSON, ranges?: Map<stri
         chunks.push(src.slice(from,node.startIndex),node.text.replace(/[^\n]/g,' '));
         from=node.endIndex;
       }
-      return lineReader(chunks.join('')+src.slice(from));
+      return lineReader(chunks.join('')+src.slice(from),()=>tree.rootNode.namedChildren.flatMap(n=>n?[n.startPosition.row+1]:[]));
     }
     if (!l.customBlocks?.some(d => d.dynamic)) return lineReader();
     if (!ranges) return convertTree(src,l,tree.rootNode);
@@ -155,7 +172,7 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
           const kind=simple===name+'()' && supports('default_constructor')?'default_constructor':
             simple==='~'+name+'()' && supports('destructor')?'destructor':'method';
           members.push({ id: id(), kind: 'custom', block: l.id + '.'+kind, fields: kind==='method'?{signature}:{name}, inputs: {},
-            bodies: { body: methodBody.namedChildren.flatMap(child => child ? [code(child.text)] : []) } });
+            bodies: { body: methodBody.namedChildren.flatMap(child => child ? convert(child) : []) } });
         } else {
           const member = read(raw,true)?.[0];
           members.push(member?.kind === 'custom' && /\.(access|member|alias_type)$/.test(member.block) ? member : code(raw));

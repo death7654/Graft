@@ -78,7 +78,7 @@ async function main(server) {
   if(command==='index') {
     const {updateIndex}=await import('./index.mjs');
     return save(null,json(await updateIndex(input,target,{languages:BUILTIN,parse:parseCode,
-      complexity:analyzeComplexity,occurrences,version:JSON.stringify([3,BUILTIN.map(l=>capabilities(l).checker)])})));
+      complexity:analyzeComplexity,occurrences,version:JSON.stringify([4,BUILTIN.map(l=>capabilities(l).checker)])})));
   }
   if(command==='analyze' && (await stat(input)).isDirectory()) {
     return save(null,json(await analyzeFolder(input,{languages:BUILTIN,parse:parseCode,complexity:analyzeComplexity,resolve:resolveCalls,index:symbolIndex})));
@@ -129,8 +129,10 @@ async function main(server) {
   const to=BUILTIN.find(l=>l.id===target);
   if (!to) throw Error(usage);
   const result=generate(program,to);
-  if (result.warnings.length) throw Error(result.warnings.join('\n'));
-  const source=result.lines.map(line=>line.text).join('\n')+'\n';
+  const native=lang===to&&program.length>0&&program.every(s=>s.kind==='custom'&&s.block===to.id+'.native_unit');
+  if(result.warnings.length&&!native)throw Error(result.warnings.join('\n'));
+  if(native)for(const warning of result.warnings)console.error(warning);
+  const source=result.lines.map(line=>line.text).join('\n')+(native?'':'\n');
   const back=parseCode(source,to);
   if (back.error) throw Error('Target parse error on line '+back.error.line+' - '+back.error.msg);
   console.error('Generated source passed the target reader. Behavioural equivalence has not been verified.');

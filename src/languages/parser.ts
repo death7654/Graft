@@ -4,13 +4,13 @@ import { commentPrefix, DEFAULT_ITER } from './generator';
 
 const LEVELS = [['or'], ['and'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/', '%']];
 const WORD: Record<string, string> = { '||': 'or', or: 'or', '&&': 'and', and: 'and', '//': '/', '~=': '!=' };
-const TOKEN = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+(?:\.\d+)?|[A-Za-z_]\w*|==|!=|<=|>=|&&|\|\||~=|\/\/|[-+*/%<>()!\[\].,:]/g;
+const TOKEN = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+(?:\.\d+)?|[A-Za-z_]\w*|==|!=|<=|>=|&&|\|\||~=|\/\/|[-+*/%$<>()!\[\].,:]/g;
 const IDENT = '[A-Za-z_]\\w*';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /* ---------- per-language tables, built once and cached ---------- */
 interface CallForm { block: string; head: string[]; order: string[] }
-interface Tables { byHead: Map<string,CallForm>; wrappers: RegExp[]; rewrites: [RegExp, string][] }
+interface Tables { member?:string; literals:Map<string,string>; byHead: Map<string,CallForm>; wrappers: RegExp[]; rewrites: [RegExp, string][] }
 
 /** Turns a template such as "{a}.size()" into a regular expression; `slot` says what each {placeholder} matches. */
 const tplRegex = (t: string, slot: (k: string) => string) => {
@@ -29,9 +29,11 @@ function tablesFor(l: LanguageConfigJSON): Tables {
   if (T?.strNe) rewrites.push([new RegExp(tplRegex(T.strNe, pair), 'g'), '($1 != $2)']);
   for (const t of Object.values(l.opTemplates ?? {})) { const m = t.match(/^(.*\()\{a\}.*\{b\}\)$/); if (m) wrappers.push(new RegExp(`(?<![\\w.])${esc(m[1])}`, 'g')); }
   const calls: CallForm[] = [];
+  const literals=new Map<string,string>();
   const bw = l.boolToInt?.match(/^(.*\()\{a\}\)$/);
   for (const d of l.customBlocks ?? []) {
     if (d.shape !== 'value') continue;
+    if(!d.args?.length&&/^[A-Za-z_]\w*$/.test(d.code.open))literals.set(d.code.open,l.id+'.'+d.id);
     const m = d.code.open.match(/^([A-Za-z_][\w.:]*)\(((?:\{\w+\}(?:,\s*)?)*)\)$/); if (!m) continue;
     calls.push({ block: `${l.id}.${d.id}`, head: m[1].match(TOKEN) ?? [], order: [...m[2].matchAll(/\{(\w+)\}/g)].map((x) => x[1]) });
   }
@@ -41,7 +43,7 @@ function tablesFor(l: LanguageConfigJSON): Tables {
     const name=c.head.join('');
     if (!byHead.has(name)) byHead.set(name,c);
   }
-  const t = { byHead, wrappers, rewrites }; tables.set(l, t); return t;
+  const t = { member:l.customBlocks?.find(d=>d.sim==='member_read')?.code.open,literals, byHead, wrappers, rewrites }; tables.set(l, t); return t;
 }
 
 /* ---------- expressions ---------- */
@@ -67,6 +69,11 @@ export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
     return a;
   };
   const unary = (): Expr => {
+    if(t[i]==='*'&&l.customBlocks?.some(d=>d.id==='dereference'&&d.sim==='deref')){
+      i++;const pointer=t[i++];
+      if(!pointer||!/^\w+$/.test(pointer))throw Error('Expected a pointer name');
+      return {k:'custom',block:l.id+'.dereference',fields:{pointer},inputs:{}};
+    }
     if (t[i] === '!' || t[i] === 'not') { i++; return { k: 'not', a: unary() }; }
     if (t[i] === '-') { i++; const a = unary(); return a.k === 'num' ? { k: 'num', v: -a.v } : { k: 'bin', op: '-', a: { k: 'num', v: 0 }, b: a }; }
     return postfix();
@@ -108,9 +115,25 @@ export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
     if (x === '(') { const e = lvl(0); close(); return e; }
     if (/^\d+(\.\d+)?$/.test(x)) return { k: 'num', v: +x };
     if (x[0] === '"' || x[0] === "'") return { k: 'str', v: x.slice(1, -1).replace(/\\(.)/g, (_, c: string) => (({ n: '\n', t: '\t', r: '\r' } as Record<string, string>)[c] ?? c)) };
+    const literal=tablesFor(l).literals.get(x);
+    if(literal)return {k:'custom',block:literal,fields:{},inputs:{}};
     if (/^(true|True)$/.test(x)) return { k: 'num', v: 1 };
     if (/^(false|False)$/.test(x)) return { k: 'num', v: 0 };
     if (x === 'len' && t[i] === '(') { i++; const a = lvl(0); close(); return { k: 'len', a }; }
+    if(tb.member&&/^[A-Za-z_]/.test(x)&&['.','$'].includes(t[i])&&tb.member==='{object}'+t[i]+'{field}'&&
+        /^[A-Za-z_]/.test(t[i+1]??'')&&t[i+1]!=='length'&&t[i+2]!=='('){
+      const field=t[i+1];i+=2;
+      return {k:'custom',block:l.id+'.member_read',fields:{object:x,field},inputs:{}};
+    }
+    if(l.id==='cpp'&&t[i]===':'&&t[i+1]===':'&&/^\w+$/.test(t[i+2]??'')){
+      const field=t[i+2];i+=3;
+      if(t[i]==='('){
+        i++;const args:Expr[]=[];
+        while(t[i]!==')'){args.push(lvl(0));if(t[i]!==',')break;i++;}
+        close();return {k:'call',name:x+'::'+field,args};
+      }
+      return {k:'custom',block:'cpp.namespace_read',fields:{space:x,field},inputs:{}};
+    }
     let name = x;
     while (/^[A-Za-z_]/.test(x) && t[i] === '.' && t[i + 1] !== 'length' && !(l.idx==='{a}.get({b})' && t[i+1]==='get') && /^[A-Za-z_]/.test(t[i + 1] ?? '')) { name += `.${t[i + 1]}`; i += 2; }
     if (/^[A-Za-z_][\w.]*$/.test(name) && t[i] === '(') {
@@ -176,7 +199,7 @@ function compileLanguage(l: LanguageConfigJSON): Compiled {
     for (const p of [d.code.open, ...(d.code.alts ?? [])]) { const c = compile(p.trim(), argSlot(d.args ?? [])); rules.push({ kind: 'custom', ...c, def: d }); }
   }
   // A list constructor such as x <- c(1, 2) also looks like an ordinary assignment.
-  const specific = (r: Rule) => Number(r.def?.nativeOnly || r.def?.sim === 'list_new' || r.def?.sim === 'assign' || r.def?.sim === 'list_sort' || r.def?.sim === 'list_pop');
+  const specific = (r: Rule) => Number(r.def?.category==='designed' || r.def?.category==='idioms'&&r.def.sim!=='times' || r.def?.nativeOnly || !!r.def?.sim && ['list_new','assign','list_sort','list_pop','outer_assign','set_new','set_add'].includes(r.def.sim));
   rules.sort((a, b) => specific(b) - specific(a));
   // lines the generator writes around the program, which code reading should ignore
   const lit = (s: string) => ({ re: new RegExp(`^${esc(s.trim()).replace(/\s+/g, '\\s*')}$`) });

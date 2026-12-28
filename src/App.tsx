@@ -1,3 +1,4 @@
+import {VectorPlot} from './components/lab/VectorPlot';
 import {BlockDesigner} from './components/code/BlockDesigner';
 import {SourceRegions} from './components/code/SourceRegions';
 import {chooseSource} from './services/tauriBridge';
@@ -122,12 +123,14 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     try {
       let external=saved.some(f=>f.libs?.trim());
       if (!external) walkStmts(full,s=>{ if (s.kind==='custom' && /\.(code|wrap)$/.test(s.block)) external=true; });
-      return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), external), error: '' }; }
+      return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), external,
+        new Map(other.map(f=>[f.path,f.text]))), error: '' }; }
     catch (error) {
       // A malformed or unsupported program must not crash the React render tree.
       return { steps: [] as ReturnType<typeof runProgram>, error: error instanceof Error ? error.message : 'Program execution failed' };
     }
-  }, [full, langs, simInput, saved]);
+  const [other, setOther] = useState<ForeignFile[]>(() => { if (draft) return draft.other; try { return JSON.parse(localStorage.getItem('graft-other') ?? '[]'); } catch { return []; } });
+  }, [full, langs, simInput, saved, other]);
   const steps = execution.steps;
   useEffect(() => { if (execution.error) setToast(`Execution error: ${execution.error}`); }, [execution.error]);
   const cur = steps[idx];
@@ -273,7 +276,6 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   };
   const loadPack = async () => { for (const f of await openTextFiles('.json', true)) await installText(f.text, f.name); };
   const dropFiles = async (files: FileList) => { for (const f of [...files].filter((x) => /\.json$/i.test(x.name))) await installText(await f.text(), f.name); };
-  const [other, setOther] = useState<ForeignFile[]>(() => { if (draft) return draft.other; try { return JSON.parse(localStorage.getItem('graft-other') ?? '[]'); } catch { return []; } });
   const [storageError, setStorageError] = useState(false);
   const current = useMemo(() => ({ name: projectName, language: lang.id, mode, active, files: saved, other }),
     [projectName, lang.id, mode, active, saved, other]);

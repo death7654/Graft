@@ -34,6 +34,14 @@ export function validatePack(raw: unknown): PackReport {
         { id: 'code', category: 'code', shape: 'statement', dynamic: true, message: 'code {code}', args: [{ name: 'code', kind: 'code' }], code: { open: '{code}' } },
         { id: 'wrap', category: 'code', shape: 'container', dynamic: true, message: '{head} {body} {tail}', args: [{ name: 'head', kind: 'code' }, { name: 'body', kind: 'body' }, { name: 'tail', kind: 'code' }], code: { open: '{head}', close: '{tail}' } }] };
   }
+  if(isObj(p.syntax)&&p.syntax.templateReader===true&&Array.isArray(p.customBlocks)&&
+      !p.customBlocks.some(b=>b?.id==='native_unit')){
+    p={...p,customBlocks:[...p.customBlocks,{
+      id:'native_unit',category:'code',shape:'statement',dynamic:true,nativeOnly:true,
+      message:'native {code}',args:[{name:'code',kind:'code'}],code:{open:'{code}'},
+      tooltip:'Source validated by the language parser. Use Native Run for this block.'
+    }]};
+  }
   const str = (k: string, req = true) => { const v = p[k]; if (typeof v === 'string' && v) return v; if (req) err(k, 'required text is missing'); return undefined; };
   const id = str('id'); const name = str('name');
   if (id && !/^[A-Za-z][\w-]*$/.test(id)) err('id', 'use letters, digits, - and _ only, starting with a letter');
@@ -54,6 +62,13 @@ export function validatePack(raw: unknown): PackReport {
     if (typeof b.message !== 'string' || !b.message) err(`${at}.message`, 'required, e.g. "read number into {name}"');
     if (!isObj(b.code) || typeof b.code.open !== 'string') return err(`${at}.code.open`, 'required: the code this block generates');
     if (typeof b.category !== 'string') err(`${at}.category`, 'required');
+    if (b.lesson !== undefined) {
+      for (const field of ['title','source','hint','explanation'] as const) {
+        const value = b.lesson?.[field];
+        if (!isObj(b.lesson) || typeof value !== 'string' || !value.trim() || value.length > (field === 'source' ? 8000 : 600))
+          err(at + '.lesson.' + field, 'expected non-empty lesson text within the length limit');
+      }
+    }
     if (b.topLevel !== undefined && typeof b.topLevel !== 'boolean') err(at + '.topLevel', 'expected a boolean');
     if (b.nativeOnly !== undefined && typeof b.nativeOnly !== 'boolean') err(at + '.nativeOnly', 'expected a boolean');
     if (b.args !== undefined && !Array.isArray(b.args)) return err(at + '.args', 'expected an array');
@@ -81,7 +96,7 @@ export function validatePack(raw: unknown): PackReport {
     if (b.shape !== 'container' && bodies) err(`${at}.args`, 'only containers can have a "body" argument');
     [b.code.open, ...(b.code.alts ?? []), ...(b.code.close ? [b.code.close] : [])].forEach((t) => placeholdersOf(t).forEach((n) => { if (!names.has(n)) warn(`${at}.code`, `{${n}} is not an argument, so it is written literally`); }));
     (b.defines ?? []).forEach((d, j) => { const a = args.find((x) => x?.name === d.arg); if (!a || a.kind !== 'name') err(`${at}.defines[${j}]`, `"${d.arg}" must be an argument of kind "name"`); });
-    if (b.shape === 'value' && !/^[A-Za-z_][\w.:]*\((\{\w+\}(,\s*\{\w+\})*)?\)$/.test(b.code.open)) warn(`${at}.code.open`, 'value blocks are only recognised when typed code uses the form name({a}, {b}); this one is generate-only');
+    if (b.shape === 'value' && b.sim!=='member_read' && b.sim!=='deref' && !(args.length===0&&/^[A-Za-z_]\w*$/.test(b.code.open)) && !/^[A-Za-z_][\w.:]*\((\{\w+\}(,\s*\{\w+\})*)?\)$/.test(b.code.open)) warn(`${at}.code.open`, 'value blocks are only recognised when typed code uses the form name({a}, {b}); this one is generate-only');
   });
 
   const templates = isObj(p.templates) ? p.templates : (err('templates', 'required object, e.g. { "set": { "open": "{name} = {value}" } }'), {});
@@ -110,7 +125,7 @@ export function validatePack(raw: unknown): PackReport {
     });
   });
   customs.forEach((b, i) => { if (isObj(b) && typeof b.category === 'string' && !catIds.has(b.category)) err(`customBlocks[${i}].category`, `no category "${b.category}"`); });
-  customs.forEach((b) => { if (isObj(b) && typeof b.id === 'string' && ![...cats].some((c) => isObj(c) && Array.isArray(c.blocks) && c.blocks.includes(b.id))) warn(`customBlocks.${b.id}`, 'is not listed in any category, so it will not appear in the toolbox'); });
+  customs.forEach((b) => { if (isObj(b) && typeof b.id === 'string' && b.id!=='native_unit' && ![...cats].some((c) => isObj(c) && Array.isArray(c.blocks) && c.blocks.includes(b.id))) warn(`customBlocks.${b.id}`, 'is not listed in any category, so it will not appear in the toolbox'); });
 
   if (p.functions !== undefined) {
     const f = p.functions;
@@ -124,7 +139,7 @@ export function validatePack(raw: unknown): PackReport {
     else if (s.entryHeads!==undefined&&(!Array.isArray(s.entryHeads)||!s.entryHeads.every(n=>typeof n==='string'&&n.trim())))err('syntax.entryHeads','expected a list of entry point prefixes');
     else if (s.indentation!==undefined&&typeof s.indentation!=='boolean')err('syntax.indentation','expected a boolean');
     else if (s.topLevel !== undefined && typeof s.topLevel !== 'string') err('syntax.topLevel', 'expected a regular expression');
-    else if (s.rules !== undefined && !(Array.isArray(s.rules) && s.rules.every((r) => isObj(r) && typeof r.node === 'string' && typeof r.message === 'string' && (r.within === undefined || Array.isArray(r.within)&&r.within.every(n=>typeof n==='string'))))) err('syntax.rules', 'each rule needs node and message; within is an optional list');
+    else if (s.rules !== undefined && !(Array.isArray(s.rules) && s.rules.every((r) => isObj(r) && typeof r.node === 'string' && typeof r.message === 'string' && (r.text===undefined||typeof r.text==='string') && (r.parent===undefined||typeof r.parent==='string') && (r.within === undefined || Array.isArray(r.within)&&r.within.every(n=>typeof n==='string'))))) err('syntax.rules', 'each rule needs node and message; within is an optional list');
   }
   if (isObj(p.syntax) && typeof p.syntax.topLevel === 'string') {
     try { new RegExp(p.syntax.topLevel); } catch { err('syntax.topLevel', 'invalid regular expression'); }

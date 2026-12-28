@@ -67,6 +67,8 @@ export interface CustomBlockDef {
   dynamic?: boolean;
   topLevel?: boolean;
   shape: 'statement' | 'value' | 'container';
+  /** A simulator-based prediction challenge scoped to this block. */
+  lesson?: { title: string; source: string; hint: string; explanation: string };
   /** Text shown on the block; every argument appears once as {name}. */
   message: string; tooltip?: string; colour?: number | string;
   args?: CustomArg[];
@@ -79,13 +81,15 @@ export interface CustomBlockDef {
   /** Type produced by a value block. */
   valueType?: VarType;
   /** How the step-by-step simulator treats it: "print" shows the first input/field in the console; default is "not simulated". */
-  sim?: 'none' | 'assign' | 'print' | 'input' | ListSim;
+  sim?: 'none' | 'assign' | 'print' | 'input' | 'declaration' | 'random_int' | 'falsey' | 'outer_assign' | 'unless' | 'times' | 'set_new' | 'set_add'
+    | 'enumerate' | 'pairs' | 'insert_at' | 'keys' | 'if_some' | 'enum_def' | 'enum_member'
+    | 'member_read' | 'pipe' | 'frame' | 'column_assign' | 'aggregate' | 'class' | 'member' | 'construct' | 'member_write' | 'lifecycle' | 'address' | 'deref' | 'store' | 'with_file' | 'factor' | 'summary' | 'plot' | 'alias' | 'namespace' | 'increment' | 'decrement' | ListSim;
 }
 
 export interface HighlightConfig { keywords?: string[]; lineComment?: string; blockComment?: [string, string]; strings?: string[]; preprocessor?: boolean }
 export interface CategoryDef { id: string; name: string; colour: number | string; blocks: string[] }
 /** Which grammar checks this language, plus extra errors: a `node` type is reported unless it sits inside one of `within`. */
-export interface SyntaxSpec { grammar: string; templateReader?:boolean; bodyNodes?:string[]; entryHeads?:string[]; indentation?: boolean; topLevel?: string; rules?: { node: string; within?: string[]; message: string }[] }
+export interface SyntaxSpec { grammar: string; templateReader?:boolean; bodyNodes?:string[]; entryHeads?:string[]; indentation?: boolean; topLevel?: string; rules?: { node: string; text?:string; parent?:string; within?: string[]; message: string }[] }
 export interface LanguageConfigJSON {
   syntax?: SyntaxSpec;
   extensions?: string[];
@@ -121,6 +125,6 @@ export interface CodeLine { text: string; blockId?: string; scaffold?: boolean }
 export interface VariableEntry { name: string; type: string; value: string; scope: string; changed: boolean; ref?: string }
 export interface HeapObject { id: string; kind: 'array'; items: (number | string)[] }
 export interface MemorySnapshot { variables: VariableEntry[]; heap: HeapObject[]; slotsUsed: number }
-export interface ExecutionStep { index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
+export interface ExecutionStep { plot?: readonly number[]; index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
 export type PanelId = 'exec' | 'native' | 'tasks' | 'udf' | 'projects' | 'files' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';
 export interface WorkspaceLayout { swapped: boolean; split: number; dock: PanelId[] }

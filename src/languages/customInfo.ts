@@ -18,5 +18,5 @@ export function customText(key: string, fields: Record<string, string>, inputs: 
 export const simLookup: CustomLookup = (key) => {
   const d: CustomBlockDef | undefined = customRef(key)?.def; if (!d) return undefined;
   const firstField = d.args?.find((a) => a.kind !== 'input' && a.kind !== 'body' && a.kind !== 'name');
-  return { nativeOnly: d.nativeOnly || d.dynamic, label: PLAIN(d.message).replace(/\s+/g, ' ').split(' ').slice(0, 3).join(' '), sim: d.sim, defines: d.defines, valueType: d.valueType, printArg: d.sim === 'print' ? firstField?.name : undefined };
+  return { nativeOnly: d.nativeOnly || d.dynamic, label: PLAIN(d.message).replace(/\s+/g, ' ').split(' ').slice(0, 3).join(' '), sim: d.import ? 'declaration' : d.sim, defines: d.defines, valueType: d.valueType, printArg: d.sim === 'print' ? firstField?.name : undefined };
 };

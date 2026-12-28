@@ -5,11 +5,14 @@ const vectors = arrays({
 }, 'end');
 
 export default {
-  id: 'ruby', syntax:{grammar:'ruby',templateReader:true}, name: 'Ruby', fileExtension: 'rb', indent: '  ',
+  id: 'ruby', syntax:{grammar:'ruby',templateReader:true,rules:[{node:'identifier',parent:'program',text:'end',message:'Unexpected end'}]}, name: 'Ruby', fileExtension: 'rb', indent: '  ',
   binary: '{a} {op} {b}', ops: { and: '&&', or: '||' }, not: '!{a}',
   len: '{a}.length', idx: '{a}[{b}]', highlight: { lineComment: '#', keywords: ['def', 'end', 'if', 'else', 'elsif', 'while', 'do', 'return', 'next', 'break'] },
-  customBlocks: vectors,
+  customBlocks: [...vectors,...['false','nil'].map(name=>({
+    id:'literal_'+name,category:'literals',shape:'value',message:name,args:[],code:{open:name},sim:'falsey',valueType:'int',
+  }))],
   categories: [
+    {id:'literals',name:'Ruby literals',colour:210,blocks:['literal_false','literal_nil']},
     { id: 'arrays', name: 'Arrays', colour: 240, blocks: vectors.map(d => d.id) },
     { id: 'flow', name: 'Flow', colour: 45, blocks: ['flow_if', 'flow_ifelse', 'flow_repeat', 'flow_for', 'flow_while', 'flow_break', 'flow_continue'] },
     { id: 'values', name: 'Values', colour: 210, blocks: ['set_var', 'change_var', 'print', 'push', 'var_get', 'num', 'str', 'binop', 'not', 'len', 'idx'] },

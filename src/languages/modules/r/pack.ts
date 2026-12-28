@@ -28,8 +28,12 @@ export default {
   functions: { def: { open: '{name} <- function({params}) {', close: '}' }, call: '{name}({args})', return: 'return({value})', returnVoid: 'return()' },
   modules: { import: 'source("{module}.R")', library: 'library({lib})' },
   skip: ['^source\\('],
-  categories: [...ruby.categories, { id: 'packages', name: 'R tools', colour: 165, blocks: ['use_lib', 'right_assign'] }],
+  categories: [...ruby.categories.filter(c=>c.id!=='literals'), { id: 'packages', name: 'R tools', colour: 165, blocks: ['use_lib', 'right_assign','vector_sum','vector_mean','vector_min','vector_max','vector_prod'] }],
   customBlocks: [...vectors,
+    ...['sum','mean','min','max','prod'].map(op=>({
+      id:'vector_'+op,category:'packages',shape:'value',sim:'aggregate',valueType:'float',
+      message:op+' of {items}',args:[{name:'items',kind:'input'}],code:{open:op+'({items})'}
+    })),
     { id: 'right_assign', category: 'packages', shape: 'statement', declares: true, sim: 'assign',
       message: '{value} -> {name}', args: [{ name: 'value', kind: 'input' }, { name: 'name', kind: 'name', default: 'x' }],
       defines: [{ arg: 'name', type: 'int' }], code: { open: '{value} -> {name}' } },

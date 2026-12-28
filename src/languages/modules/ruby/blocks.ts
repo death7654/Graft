@@ -1,6 +1,6 @@
-import { idiom } from '../blocks';
+import { executable } from '../blocks';
 
 export default [
-  idiom("unless", "unless {value}", "Run when the condition is false or nil.", "end"),
-  idiom("times", "{count}.times do |{index}|", "Repeat with an index starting at zero.", "end"),
+  executable('unless',"unless", "unless {value}", "Run when the condition is false or nil.", "end"),
+  executable('times',"times", "{count}.times do |{index}|", "Repeat with an index starting at zero.", "end"),
 ];
