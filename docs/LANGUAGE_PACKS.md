@@ -1,6 +1,6 @@
 # Graft language packs
 
-A language pack describes block templates, code generation and parsing. Python, C, C++, JavaScript, Lua and Rust ship with Tree-sitter grammars. TypeScript uses the TypeScript compiler for syntax diagnostics. R, Ruby, Java and C# use partial structural checks. All five convert source to blocks using templates. The TypeScript module generates CommonJS files for Node with native .cts support. It handles JavaScript-compatible expressions, annotated bindings, type aliases and multiline interfaces. The TypeScript checker parses TS syntax without resolving imports or checking types. JSX is outside this mode. Some valid TypeScript constructs have no corresponding block. The examples directory also contains older, independent Lua and Rust packs.
+A language pack describes block templates, code generation and parsing. Python, C, C++, JavaScript, Lua and Rust ship with Tree-sitter grammars. TypeScript uses the TypeScript compiler for syntax diagnostics. R, Ruby, Java and C# use installable Tree-sitter grammars with offline fallbacks. All five convert source to blocks using templates. The TypeScript module generates CommonJS files for Node with native .cts support. It handles JavaScript-compatible expressions, annotated bindings, type aliases and multiline interfaces. The TypeScript checker parses TS syntax without resolving imports or checking types. JSX is outside this mode. Some valid TypeScript constructs have no corresponding block. The examples directory also contains older, independent Lua and Rust packs.
 
 ## Building a language module
 
@@ -16,6 +16,43 @@ For a simple language, install a JSON pack or add it to `src/languages/packs/`. 
 The web editor and Tauri webview use the same WASM loader. The separate Rust check_syntax command has a fixed grammar list in `src-tauri/src/parser.rs` and requires a native crate to extend it. Without a loaded grammar, Graft tries the line templates. Files that cannot be converted are kept as text. Native commands come from trusted application code or user settings. Installing JSON cannot register an executable or WASM binary.
 
 Use fileExtension for output and extensions for additional input suffixes, without dots. Matching ignores case. The first matching language wins unless Add files explicitly prefers the current language. For example, the C++ pack also recognizes cc, cxx, hpp and hxx.
+
+## Install the additional parsers
+
+Run these commands from the project root before starting Vite or building Tauri.
+
+~~~sh
+npm ci
+npm run grammars
+node scripts/graft.mjs languages
+~~~
+
+The installer uses pinned packages, disables package lifecycle scripts for the downloads and keeps their dependencies separate from the app. It checks the exported grammar name, loads the grammar in the installed web-tree-sitter runtime and parses a language sample for each requested file. All requested files must pass before any are activated. CI requires all four grammar assets. To refresh just R, run `npm run grammars -- r`.
+
+For offline installation, place compatible trusted binaries named `java.wasm`, `ruby.wasm`, `csharp.wasm` and `r.wasm` in a folder. Run `npm run grammars -- --from ./my-grammars`. Append individual language IDs to install a subset. The local directory `src/languages/modules/<id>/parser.local/` is ignored by Git. The app bundles its contents at build time. Restart Vite after changing a parser. Use upstream packages with their applicable license notices for distribution.
+
+The registry reports **tree-sitter** when a binary is active. If a binary is unavailable, R uses a recursive-descent parser with precedence climbing, named arguments, assignments, indexing, namespaces, formulas, pipes and control flow. This fallback has a nesting limit of 400 and does not implement every R lexical or semantic rule. Ruby, Java and C# have structural fallbacks. The syntax command checks source independently of template coverage. When templates cannot represent a syntax-checked file, Graft can preserve it as native source blocks. These blocks regenerate in the original language and require Native Run. They do not provide simulator semantics. Mixing them with generated blocks can break entry points. Review the generated file before running. Source containing the reserved block line separator or lacking a full parser may remain in source-only editing.
+
+## Executable mappings
+
+Module definitions may opt into a simulator operation with the executable helper. Ruby times counts from zero and restores the outer index. Unless supports comparisons and the false and nil literals. The simulator does not model every Ruby value type. Java and C# sorting uses numeric order. Java, C# and C++ collection loops iterate a snapshot. JavaScript and TypeScript sets support creation and insertion of unique scalars. R superassignment targets the global frame for top-level functions. Nested lexical environments and closures require native execution.
+
+The executable module suite checks every built-in idiom for a registered operation. Runtime coverage is specific to the values and forms that operation accepts.
+
+| Language | Simulator behavior | Boundary |
+| --- | --- | --- |
+| Python | Enumerate lists and read project text with read or readline inside a with block | Exact project paths only. No host filesystem access, writes or binary reads. |
+| Lua | One-based table insertion and pairs over dense arrays | Sparse and associative tables require Native Run. |
+| JavaScript and TypeScript | Array keys, scalar sets and numeric enum members | Object prototypes and arbitrary property enumeration require a runtime. |
+| C | Integer addresses, dereferencing, stores, record fields and repeatable pseudo-random values | Symbolic references only. Native rand sequences vary. |
+| C++ | Scalar fields, default construction, named methods, single inheritance, aliases, simple namespaces and end-of-program destruction | Overloading, access checks, complex types and precise scope lifetimes require a compiler. |
+| Java and C# | Nested class definitions, simple construction and scalar fields or properties | Access modifiers and general method dispatch require the native runtime. |
+| Rust | Record declarations and direct Some or None patterns | Ownership, borrowing and indirect option values require Native Run. |
+| R | Numeric vector reductions, pipes to simple functions, frame columns, factors, numeric summaries and index plots | Open Console for the plot. Statistical models, package evaluation, recycling and missing values need R. |
+
+Native source blocks still need their original runtime. Type and import declarations are recorded without running external modules.
+
+A simulator mapping needs a source-to-block test and an execution assertion. A native-only block needs a round-trip test with the original runtime when available.
 
 ## Grammar providers
 
@@ -45,7 +82,9 @@ Alternatively place a compatible WASM file directly inside the module folder. Th
 
 For Tree-sitter, bodyNodes lists the nearest nested bodies that supply block contents. Entry heads are literal prefixes compared after removing whitespace. A match unwraps the entry point. An empty list disables unwrapping. Omitted settings retain the older reader defaults.
 
-A checker provider exports a kind of compiler or structural and an asynchronous load function returning a synchronous checker. The checker receives source text and returns diagnostics with one-based line, col and message. An optional source string can mask comments for conversion while preserving line positions. See the R and TypeScript modules. Structural checks cover balanced delimiters, quoted text, comments and selected language rules such as Ruby block endings and R assignment targets. They can miss syntax errors or flag valid constructs outside the supported subset, including multiline literals.
+For languages with existing line readers, `syntax.templateReader` enables Tree-sitter validation followed by template conversion. Graft masks parsed comments while preserving line offsets. Optional rule fields `text` and `parent` restrict matches to an exact token and immediate parent type.
+
+A checker provider exports a kind of compiler, parser or structural and an asynchronous load function returning a synchronous checker. The checker receives source text and returns diagnostics with one-based line, col and message. An optional source string can mask comments for conversion while preserving line positions. See the R and TypeScript modules. Structural checks cover balanced delimiters, quoted text, comments and selected language rules such as Ruby block endings and Java iteration syntax. They can miss syntax errors or flag valid constructs outside the supported subset, including multiline literals.
 
 ~~~sh
 node scripts/graft.mjs languages
@@ -244,7 +283,32 @@ The Java and C# modules share `modules/managed.ts`. Use `{functions}` in the pre
 
 1. Inspect a file with the outline CLI command. It works on UTF-8 text without loading a grammar. Each region uses a half-open UTF-16 offset range and one-based inclusive line numbers. Concatenating the slices reproduces the decoded source.
 2. Define generation templates and test a portable subset with generate, parseCode and runProgram. Keep original source for constructs outside that subset.
-3. Use the language panel designer or the SDK designBlock helper for native-specific statements, expressions and containers. The designer creates up to 16 expression inputs from named placeholders. Repeated placeholders share an input. The reserved body slot is added automatically for containers. Generated blocks are marked nativeOnly.
+3. Use the language panel designer or the SDK designBlock helper for native-specific statements, expressions and containers. The designer creates up to 16 expression inputs from named placeholders. Repeated placeholders share an input. The reserved body slot is added automatically for containers. Generated blocks default to nativeOnly. The designer also offers explicit simulator mappings for compatible templates.
+
+### Teaching a language block
+
+Choose a simulator behavior that matches the generated source. The simulator trusts the mapping. It does not execute the template or install a library.
+
+| Behavior | Shape | Slots |
+| --- | --- | --- |
+| Print | Statement | {value} expression |
+| Assign | Statement | {name} identifier and {value} expression |
+| Repeat | Container | {count} integer expression and {index} scoped identifier starting at zero |
+
+Repeat restores the previous index after the loop. Use it only where this matches the language. For other semantics, implement a dedicated simulator handler and add a parse, generate and execution test.
+
+In the designer, enable **Add a prediction exercise**. For a JSON pack, put a lesson object directly on its custom block. Built-in modules can export a default object from lessons.ts alongside blocks.ts, keyed by local block ID. For example, the R module can teach right_assign with this entry.
+
+    {
+      "right_assign": {
+        "title": "Follow the arrow",
+        "source": "5 -> x\nprint(x + 2)",
+        "hint": "Which name receives 5?",
+        "explanation": "The arrow stores 5 in x. Adding 2 prints 7."
+      }
+    }
+
+Use up to 600 characters per text field and 8000 for source. Choose deterministic examples requiring no input, files or external services. Include printed output and keep the trace under 400 steps. The guide computes answers with the current pack and compares lines exactly, allowing a final newline. Verify that the example parses into the intended block and has no skipped operations. See tests/blockGuide.test.ts.
 4. Register a compatible grammar for syntax diagnostics and tree conversion. The block checker handles portable expressions conservatively. Arbitrary custom blocks invalidate inferred variable types.
 5. Verify generated files with a real toolchain before advertising native support. Test comments, malformed edits, non-ASCII identifiers, imports, repeated names, recursion and language-specific numeric semantics.
 

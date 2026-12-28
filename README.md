@@ -8,9 +8,12 @@ Use Node 24, npm and a recent stable Rust toolchain. Desktop builds also need th
 
 ~~~sh
 npm ci
+npm run grammars
 npm run dev
 npm run tauri -- dev
 ~~~
+
+Run the grammar installer before building or starting the app on a fresh checkout. It downloads pinned parser packages and validates the four additional WASM binaries. For an offline setup, see the [grammar guide](docs/LANGUAGE_PACKS.md). Check the actual parser in the Languages panel or run `node scripts/graft.mjs languages`.
 
 Choose the browser or desktop command. Native execution needs the desktop app and an installed toolchain. For Java source runs use JDK 17 or later. The C# preset targets the .NET 10 file-based runner.
 
@@ -53,7 +56,7 @@ Folder analysis groups calls by language, skips hidden paths, symbolic links and
 
 ## Language modules
 
-Python, C, C++, JavaScript, Lua and Rust use Tree-sitter. TypeScript uses compiler syntax diagnostics. R, Ruby, Java and C# use partial structural checks. These last five languages use templates to convert source into blocks. Run `node scripts/graft.mjs syntax examples/countdown.py` to check syntax independently of conversion. Available grammar support does not guarantee native simulation or structured blocks for every construct. See [language packs](docs/LANGUAGE_PACKS.md) for the extension API.
+Python, C, C++, JavaScript, Lua and Rust use Tree-sitter. TypeScript uses compiler syntax diagnostics. R, Ruby, Java and C# use Tree-sitter after grammar installation. Without their WASM files, R uses an offline expression and statement parser while Ruby, Java and C# fall back to structural checks. These last five languages use templates for structured conversion. Syntax-checked files outside the templates can be preserved as native source blocks. They require the original language runtime and are skipped by the simulator. Run `node scripts/graft.mjs syntax examples/countdown.py` to check syntax independently of conversion. Available grammar support does not guarantee native simulation or structured blocks for every construct. See [language packs](docs/LANGUAGE_PACKS.md) for the extension API.
 
 ## Verification
 
@@ -73,7 +76,9 @@ Source blocks are editable sections of text. Their headings use leading words, b
 
 Install a matching pack and choose **Try language pack** to convert the current text to executable blocks. Conversion uses the existing 500,000-character ceiling. It keeps the source snapshot, and code generated from blocks can differ from that snapshot. Inspect native-only operations before running. Source blocks alone do not define runtime semantics.
 
-In Languages, **Design a custom block** creates statement, value or container templates. For example, point({x}, {y}) gives a block two inputs. Review and apply the resulting pack to add it under My blocks. The generated call requires a matching native implementation.
+In Languages, **Design a custom block** creates statement, value or container templates. For example, point({x}, {y}) gives a block two inputs. Review and apply the resulting pack to add it under My blocks. The generated call requires a matching native implementation. For compatible templates, choose a simulator behavior and optionally add a prediction exercise.
+
+Open **Learn > Block guide** or **Lab > Block guide** to search the current language's blocks. Predict the example output, check individual lines, reveal a hint or trace, then add a separate practice file to experiment in split view.
 
 ## Learning Lab
 
