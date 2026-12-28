@@ -8,11 +8,12 @@ import {analyzeComplexity} from '../../analysis/complexity';
 import {generate} from '../../languages/generator';
 import {compareFrames,experiment,inputSites} from '../../analysis/experiment';
 import './lab.css';
+import {BlockGuide} from './BlockGuide';
 
-export const modes=['Architecture','Compare languages','Replay','Experiments','Check blocks','Predict output'] as const;
+export const modes=['Architecture','Compare languages','Replay','Experiments','Check blocks','Predict output','Block guide'] as const;
 export type Mode=typeof modes[number];
 type Props={
-  mode:Mode; files:SourceFile[]; active:number; graph:ReturnType<typeof resolveModules>;
+  practice:(program:Stmt[])=>void; mode:Mode; files:SourceFile[]; active:number; graph:ReturnType<typeof resolveModules>;
   program:Stmt[]; langs:LanguageConfigJSON[]; lang:LanguageConfigJSON; steps:ExecutionStep[];
   index:number; input:string; close:()=>void; jump:(file:number,block?:string)=>void; seek:(i:number)=>void;
 };
@@ -209,7 +210,7 @@ export function StudioLab(props:Props) {
   const [mode,select]=useState<Mode>(props.mode);
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
-  const Page={'Architecture':Architecture,'Compare languages':Comparison,'Replay':Replay,'Experiments':Experiments,'Check blocks':Checks,'Predict output':Predict}[mode];
+  const Page={'Architecture':Architecture,'Compare languages':Comparison,'Replay':Replay,'Experiments':Experiments,'Check blocks':Checks,'Predict output':Predict,'Block guide':BlockGuide}[mode];
   return <dialog className="graft-dialog studio-lab" ref={dialog} onCancel={props.close} aria-label="Learning lab">
     <header><strong>Graft <small>/ Learning lab</small></strong><button onClick={props.close}>Close</button></header>
     <nav>{modes.map(m=><button aria-pressed={mode===m} key={m} onClick={()=>select(m)}>{m}</button>)}</nav>

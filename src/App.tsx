@@ -514,8 +514,8 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     udf: <UdfPanel api={udfs} onUse={useFunction} />,
     tasks: <ChallengePanel looped={hasLoop} output={(steps[steps.length - 1]?.output ?? []).join('\n')} />,
     mem: <MemoryVisualizer mem={cur?.memory} prev={steps[idx - 1]?.memory} />,
-    console: <pre className="console">{(cur?.output ?? []).join('\n') || 'Output appears here when your program prints.'}</pre>,
-    learn: <><Coach key={active + '-' + load.n} steps={steps} index={idx} onSeek={seek} onView={setView} onSample={sample}
+    console: <>{cur?.plot&&<VectorPlot values={cur.plot}/>}<pre className="console">{(cur?.output ?? []).join('\n') || 'Output appears here when your program prints.'}</pre></>,
+    learn: <><button className="btn" onClick={()=>{setPlaying(false);setLab('Block guide');}}>{lang.name} block guide</button><Coach key={active + '-' + load.n} steps={steps} index={idx} onSeek={seek} onView={setView} onSample={sample}
       complexity={cx.time} explanation={ex.items.find(x => x.id === cur?.blockId)?.text}/>
       <details className="walkthrough"><summary>Full walkthrough</summary><LearnPanel items={ex.items} concepts={ex.concepts} active={cur?.blockId} label={cur?.label} onFocus={setFocus} /></details></>,
     quality: <QualityPanel q={q} onFocus={setFocus} />,
@@ -633,7 +633,13 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           <div className="row"><button className="primary" onClick={() => setReport(null)}>OK</button></div>
         </div></div>
       )}
-      {lab && <StudioLab mode={lab} files={saved} active={active} graph={graph} program={full} langs={langs} lang={lang}
+      {lab && <StudioLab mode={lab} practice={program=>{
+        const names=new Set(saved.map(f=>f.name.toLowerCase()));
+        let i=1;
+        while(names.has('practice_'+i))i++;
+        addNamed('practice_'+i,program);
+        setLab(null);reset();setDisplay('split');
+      }} files={saved} active={active} graph={graph} program={full} langs={langs} lang={lang}
         steps={steps} index={idx} input={simInput} close={()=>setLab(null)} seek={i=>{seek(i);setView('exec');}}
         jump={(file,id)=>{
           setLab(null); reset();setViewing(null);setShown(0);

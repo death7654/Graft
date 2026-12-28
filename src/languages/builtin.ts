@@ -7,11 +7,16 @@ const modules = import.meta.glob('./modules/*/pack.ts', { eager: true, import: '
 const ORDER = ['python', 'c', 'cpp', 'javascript', 'lua', 'rust'];
 
 const extras = import.meta.glob('./modules/*/blocks.ts', { eager: true, import: 'default' }) as Record<string, NonNullable<LanguageConfigJSON['customBlocks']>>;
+const guides = import.meta.glob('./modules/*/lessons.ts', { eager: true, import: 'default' }) as
+  Record<string, Record<string, NonNullable<LanguageConfigJSON['customBlocks']>[number]['lesson']>>;
 function extend(raw: unknown) {
   const pack = raw as LanguageConfigJSON;
   const additions = extras['./modules/' + pack.id + '/blocks.ts'];
-  if (!additions) return raw;
-  return { ...pack, customBlocks: [...(pack.customBlocks ?? []), ...additions],
+  const lessons = guides['./modules/' + pack.id + '/lessons.ts'] ?? {};
+  const customBlocks = [...(pack.customBlocks ?? []), ...(additions ?? [])].map(block =>
+    Object.prototype.hasOwnProperty.call(lessons, block.id) ? {...block, lesson: lessons[block.id]} : block);
+  if (!additions) return {...pack, customBlocks};
+  return { ...pack, customBlocks,
     categories: [...pack.categories, { id: 'idioms', name: pack.name, colour: 235, blocks: additions.map(b => b.id) }] };
 }
 

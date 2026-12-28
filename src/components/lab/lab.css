@@ -30,3 +30,9 @@ dialog.studio-lab{padding:0;width:min(1050px,95vw);height:min(770px,90vh);max-he
 .lab-body :is(td,th){padding:10px;border-bottom:1px solid var(--line);text-align:left}
 .lab-body meter{width:min(15vw,140px);accent-color:var(--acc)}
 @media(max-width:720px){.lab-grid,.lab-pair{grid-template-columns:minmax(0,1fr)}.lab-grid aside{max-height:18vh;border:none}.lab-body{padding:14px}.lab-edges{gap:4px}.studio-lab>nav{padding:4px}.lab-body td{padding:5px}}
+
+.guide h2 code{display:inline-block;background:var(--hl);color:var(--acc);border-radius:8px;padding:3px 8px;font-size:.85em}
+.guide textarea{display:block;width:100%;margin:8px 0;font:14px/1.5 var(--mono);background:var(--side);color:inherit;border:1px solid var(--line);border-radius:9px;padding:10px;resize:vertical}
+.guide details{margin:14px 0;line-height:1.7}
+.guide summary{cursor:pointer;color:var(--acc)}
+.guide section{min-width:0}
