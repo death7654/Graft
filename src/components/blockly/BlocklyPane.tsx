@@ -215,8 +215,8 @@ const BS = (p: string, s: string, t: string) => ({ colourPrimary: p, colourSecon
 // Scratch-inspired palette: bright fills with a darker rim so stacked blocks read clearly.
 const mkTheme = (dark: boolean) => Blockly.Theme.defineTheme(dark ? 'ide-dark' : 'ide-light', {
   name: dark ? 'ide-dark' : 'ide-light', base: Blockly.Themes.Classic,
-  blockStyles: { flow_blocks: BS('#6063C7', '#797CDA', '#4A4DAD'), var_blocks: BS('#BE6545', '#CF805E', '#A74D32'),
-    math_blocks: BS('#208779', '#39A297', '#16685F'), io_blocks: BS('#9260B7', '#AC79CD', '#734899') },
+  blockStyles: { flow_blocks: BS('#445D86', '#617CA5', '#334968'), var_blocks: BS('#A34E32', '#C07858', '#85381E'),
+    math_blocks: BS('#196E63', '#358679', '#10574F'), io_blocks: BS('#795280', '#976F9D', '#603E68') },
   fontStyle: { family: 'Inter, system-ui, sans-serif', weight: '600', size: 11 },
   componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: dark ? '#1d2027' : '#ffffff', toolboxForegroundColour: dark ? '#cccccc' : '#3b3b3b',
     flyoutBackgroundColour: dark ? '#1d2027' : '#ffffff', flyoutForegroundColour: dark ? '#cccccc' : '#3b3b3b', flyoutOpacity: 0.97, scrollbarColour: dark ? '#79797966' : '#64646466' },
@@ -238,6 +238,7 @@ const sample = () => layout(sampleProgram());
 const KEY = 'blocks-workspace';
 const readSaved = (): object | null => { try { const t = localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch { return null; } };
 const writeSaved = (s: object) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ } };
+const initialZoom = (compact:boolean) => compact ? Math.min(0.8, Math.max(0.55, (window.innerWidth - 100) / 410)) : 0.9;
 const isCompact = () => window.matchMedia('(max-width: 720px)').matches;
 
 type Bin = { id: number; json: Blockly.serialization.blocks.State };
@@ -296,7 +297,7 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
     const prev = ws.current ? Blockly.serialization.workspaces.save(ws.current) : null;
     const w = Blockly.inject(host.current!, { toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current), sounds: false,
       grid: { spacing: 24, length: 2, colour: 'rgba(128,128,128,.18)', snap: true },
-      zoom: { controls: false, wheel: !compact, pinch: true, startScale: compact ? 0.8 : 0.9, minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
+      zoom: { controls: false, wheel: !compact, pinch: true, startScale: initialZoom(compact), minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });
     ws.current = w; registerLists(w, langRef.current);
     Blockly.Events.disable();
@@ -355,7 +356,7 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
   useEffect(() => { if (!confirmClear) return; const t = window.setTimeout(() => setConfirmClear(false), 3000); return () => window.clearTimeout(t); }, [confirmClear]);
 
   const zoom = useCallback((d: number) => { const w = ws.current; if (w) w.zoomCenter(d); }, []);
-  const fit = useCallback(() => { const w = ws.current; if (!w) return; w.setScale(compact ? 0.8 : 0.9); w.scrollCenter(); }, [compact]);
+  const fit = useCallback(() => { const w = ws.current; if (!w) return; w.setScale(initialZoom(compact)); w.scrollCenter(); }, [compact]);
   const del = () => { const b = selected.current ? ws.current?.getBlockById(selected.current) : null; if (b) { b.dispose(true); selected.current = null; } };
   const clear = () => { if (!confirmClear) { setConfirmClear(true); return; } const w = ws.current; if (w) {
       const tops = w.getTopBlocks(true).map((b) => Blockly.serialization.blocks.save(b)).filter((j): j is Blockly.serialization.blocks.State => !!j);
@@ -375,6 +376,18 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
 
   return (
     <div className="blockly-wrap">
+      {/* Transparent edges keep the full Blockly drag target available. */}
+      <svg className="scroll-paints" width="0" height="0" aria-hidden="true">
+        <defs>
+          {['vertical','horizontal'].map(axis=>
+            <linearGradient key={axis} id={'graft-scroll-'+axis} x2={axis==='vertical'?'100%':'0%'} y2={axis==='horizontal'?'100%':'0%'}>
+              <stop offset="24%" stopColor="transparent"/>
+              <stop offset="25%" stopColor="var(--scroll-ink)"/>
+              <stop offset="75%" stopColor="var(--scroll-ink)"/>
+              <stop offset="76%" stopColor="transparent"/>
+            </linearGradient>)}
+        </defs>
+      </svg>
       <div ref={host} className="blockly-host" />
       <div className="bk-tools" role="toolbar" aria-label="Block editor tools">
         <Btn icon="undo" label="Undo" onClick={() => ws.current?.undo(false)} />
@@ -382,7 +395,8 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
         <i className="sep" />
         <Btn icon="zoomOut" label="Zoom out" onClick={() => zoom(-1)} />
         <Btn icon="zoomIn" label="Zoom in" onClick={() => zoom(1)} />
-        <Btn icon="fit" label="Reset view" onClick={fit} />
+        <Btn icon="fit" label="Fit all blocks" onClick={() => ws.current?.zoomToFit()} />
+        <Btn icon="reset" label="Reset zoom and center blocks" onClick={fit} />
         <Btn icon="broom" label="Tidy up blocks" onClick={() => ws.current?.cleanUp()} />
         <i className="sep" />
         <Btn icon="close" label="Delete selected block" onClick={del} />

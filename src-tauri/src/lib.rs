@@ -212,12 +212,73 @@ fn stop_native() {
     runner::STOP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
+// Keep window management in Rust. The splash needs no IPC permissions.
+fn reveal_workspace(app: &AppHandle) -> Result<(), String> {
+    let main = app.get_webview_window("main").ok_or("Missing main window")?;
+    main.show().map_err(|error| error.to_string())?;
+    if let Some(splash) = app.get_webview_window("splash") {
+        splash.destroy().map_err(|error| error.to_string())?;
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn workspace_ready(app: AppHandle) -> Result<(), String> {
+    if app.get_webview_window("splash").is_some() {
+        reveal_workspace(&app)?;
+    }
+    Ok(())
+}
+
+#[cfg(desktop)]
+fn launch_workspace(app: &AppHandle) -> Result<(), String> {
+    let splash = tauri::WebviewWindowBuilder::new(
+        app, "splash", tauri::WebviewUrl::App("splash.html".into()),
+    )
+    .title("Opening Graft")
+    .inner_size(460.0, 300.0)
+    .center()
+    .decorations(false)
+    .resizable(false)
+    .background_color(tauri::window::Color(17, 51, 44, 255))
+    .build();
+    let Ok(window) = splash else {
+        return reveal_workspace(app);
+    };
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+            if let Some(main) = handle.get_webview_window("main") {
+                let _ = main.show();
+            }
+        }
+    });
+    // If the webview cannot bootstrap, never strand a hidden process.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        if handle.get_webview_window("splash").is_some() {
+            let _ = reveal_workspace(&handle);
+        }
+    });
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            #[cfg(desktop)]
+            launch_workspace(app.handle())?;
+            #[cfg(mobile)]
+            reveal_workspace(app.handle())?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            workspace_ready,
             language_packs_dir,
             list_language_packs,
             save_language_pack,

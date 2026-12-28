@@ -10,6 +10,7 @@ import { Navigate } from './components/project/Navigate';
 import { PatchPreview } from './components/project/PatchPreview';
 import { patchSource } from './languages/patch';
 import { ScratchDialog } from './components/project/ScratchDialog';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BlocklyPane } from './components/blockly/BlocklyPane';
 import { CodeView } from './components/code/CodeView';
@@ -71,10 +72,19 @@ function useMobile() {
 export default function App({ draft }: { draft?: Draft } = {}) {
   const mobile = useMobile();
   const { langs, ready, problems, install, remove, isUser, isBuiltin } = useLanguagePacks();
+  useEffect(() => {
+    if (!ready || !isTauri()) return;
+    // Hidden webviews may suspend animation frames. Signal after React commits.
+    const timer = window.setTimeout(() => {
+      void invoke('workspace_ready').catch(error => console.error('Could not show Graft', error));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [ready]);
   const [langId, setLangId] = useState(() => draft?.language ?? storedLang());
   const [themeId, setThemeId] = useState(stored);
   const [layout, setLayout] = useState<WorkspaceLayout>(DEFAULT_LAYOUT);
   const [view, setView] = useState<PanelId | null>(null);
+  const [outputOpen,setOutputOpen]=useState(true);
   const [display, setDisplay] = useState<'blocks' | 'split' | 'code'>('split');
   const [tab, setTab] = useState<'blocks' | 'code'>('blocks');
   const [initial] = useState(() => draft ?? storedFiles());
@@ -118,6 +128,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const lines = outputs[0].lines;
   const outputNames = useMemo(() => outputs.map(o => o.name), [outputs]);
   const output = outputs[shown] ?? outputs[0];
+  const [other, setOther] = useState<ForeignFile[]>(() => { if (draft) return draft.other; try { return JSON.parse(localStorage.getItem('graft-other') ?? '[]'); } catch { return []; } });
   const [simInput, setSimInput] = useState('');
   const execution = useMemo(() => {
     try {
@@ -129,7 +140,6 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       // A malformed or unsupported program must not crash the React render tree.
       return { steps: [] as ReturnType<typeof runProgram>, error: error instanceof Error ? error.message : 'Program execution failed' };
     }
-  const [other, setOther] = useState<ForeignFile[]>(() => { if (draft) return draft.other; try { return JSON.parse(localStorage.getItem('graft-other') ?? '[]'); } catch { return []; } });
   }, [full, langs, simInput, saved, other]);
   const steps = execution.steps;
   useEffect(() => { if (execution.error) setToast(`Execution error: ${execution.error}`); }, [execution.error]);
@@ -556,15 +566,28 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   return (
     <div className="app" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void dropFiles(e.dataTransfer.files); } }}>
       <div className="titlebar">
-        <MenuBar menus={menus} compact={mobile} />
+        <div className="masthead">
+          <MenuBar menus={menus} compact={mobile} />
+          {!mobile && <>
+            <span className="spacer"/>
+            <button className="find-project" onClick={()=>setNavigate(true)} aria-label="Search project files" title="Search project (Ctrl+K)">
+              <Icon d={ICONS.findProject} size={15}/> Search project <kbd>Ctrl K</kbd>
+            </button>
+            <button className="open-guide" onClick={()=>{setPlaying(false);setLab('Block guide');}}>
+              <Icon d={ICONS.learn} size={16}/> Block guide
+            </button>
+          </>}
+        </div>
+        <div className="work-controls">
         {!mobile && <div className="workspace-name">
+          <button title="Projects" aria-label="Open projects" onClick={()=>select('projects')}><Icon d={ICONS.projects} size={18}/></button>
           <input aria-label="Project name" title="Project name" value={projectName} onChange={e => nameProject(e.target.value)} />
           {dirty && <i title="Unsaved project changes" />}
         </div>}
         <span className="spacer" />
         {!mobile && <div className="display-picker" role="group" aria-label="Editor layout">
           {(['blocks', 'split', 'code'] as const).map(choice => <button key={choice} aria-pressed={display === choice}
-            onClick={() => setDisplay(choice)}>{choice.charAt(0).toUpperCase() + choice.slice(1)}</button>)}
+            onClick={() => setDisplay(choice)}><Icon d={ICONS[choice]} size={15}/>{choice.charAt(0).toUpperCase() + choice.slice(1)}</button>)}
         </div>}
         <span className="spacer" />
         {mobile && <span className="stepcount">{steps.length ? `${Math.max(idx + 1, 0)}/${steps.length}` : ''}</span>}
@@ -578,7 +601,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           <button title="Step (F10)" aria-label="Step" onClick={step} disabled={atEnd}><Icon d={ICONS.step} size={16} /><span className="hide-sm">Step</span></button>
           <button title="Reset (Shift+F5)" aria-label="Reset" onClick={reset} disabled={idx < 0 && !playing}><Icon d={ICONS.reset} size={16} /></button>
         </div>
-      </div>
+      </div></div>
       <div className="shell">
         {!mobile && <ActivityBar order={layout.dock} active={view} titles={TITLES} onSelect={select} onReorder={(dock) => setLayout((l) => ({ ...l, dock }))} />}
         {!mobile && view && <div className="sidebar"><div className="sidehead"><Icon d={ICONS[view]} size={14} />{TITLES[view]}<span className="spacer" />
@@ -595,10 +618,12 @@ export default function App({ draft }: { draft?: Draft } = {}) {
                 <b>{viewing !== null ? other[viewing]?.path : output.name}</b></div>}
               <div className="fill">{viewing !== null && other[viewing] ? <div className="col"><p className="hint">{other[viewing].path}: {other[viewing].reason} <button className="btn" onClick={() => setViewing(null)}>Close</button></p><SourceRegions key={other[viewing].path} file={other[viewing]} convert={()=>convertSource(viewing)}
                   save={text=>setOther(list=>list.map((f,i)=>i===viewing?{...f,text}:f))} /></div> : output === outputs[0] ? <CodeView key={active} files={outputNames} onSaveSource={saveSource} onSelectFile={setShown} lines={lines} activeLine={activeLine} warnings={warnings} lang={lang} onApply={(prog) => { setLoad((s) => ({ n: s.n + 1, prog: prog.filter((p) => !(p.kind === 'function' && shared.some((x) => x.kind === 'function' && x.name === p.name))) })); if (mobile) setTab('blocks'); }} /> : <pre className="console">{output.lines.map((l) => l.text).join('\n')}</pre>}</div>
-              {!mobile && <section className="live-output">
-                <header><b>Output</b><span>{cur ? 'Step ' + (idx + 1) : 'Ready'}</span><button onClick={() => setView('console')}>Console &nearr;</button></header>
-                <pre aria-live="polite">{cur?.output.length ? cur.output.slice(-4).join('\n') : 'Run the program to see its output here.'}</pre>
+              {!mobile && <section className="live-output" data-open={outputOpen}>
+                <header><button className="output-toggle" aria-expanded={outputOpen} onClick={()=>setOutputOpen(v=>!v)}>
+                  <Icon d={ICONS.foldOutput} size={15}/>Output</button><span>{cur ? 'Step ' + (idx + 1) : 'Ready'}</span><button onClick={() => setView('console')}>{cur?.plot?'Plot in console':'Console'} {'\u2197'}</button></header>
+                {outputOpen&&<><pre aria-live="polite" data-empty={!cur?.output.length}>{cur?.output.length ? cur.output.slice(-4).join('\n') : 'Run the program to see its output here.'}</pre>
                 {!!cur?.memory.variables.length && <div className="values">{cur.memory.variables.slice(-8).map((v, i) => <button key={i} onClick={() => setView('mem')} className={v.changed ? 'changed' : ''}>{v.name} = {v.value}</button>)}</div>}
+                </>}
               </section>}
             </div>} />
         </div>
@@ -610,7 +635,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       {mobile
         ? <nav className="bottomnav" aria-label="Main">{nav.map((n) => <button key={n.id} className={n.on ? 'on' : ''} aria-pressed={n.on} onClick={n.go}><Icon d={ICONS[n.icon]} size={20} /><span>{n.label}</span></button>)}</nav>
         : <footer className="statusbar">
-          <span>{steps.length ? `Step ${Math.max(idx + 1, 0)}/${steps.length}` : 'No program'}</span><span className="spacer" />
+          <span className="execution-state" data-running={playing}>{steps.length ? `Step ${Math.max(idx + 1, 0)}/${steps.length}` : 'Ready'}</span><span className="spacer" />
           <button onClick={() => setView('bigo')}><Icon d={ICONS.bigo} size={13} />{cx.time}</button>
           <button onClick={() => setView('quality')}><Icon d={ICONS.quality} size={13} />Quality {q.score}</button>
           <button onClick={swap}><Icon d={ICONS.swap} size={13} />Swap panes</button>

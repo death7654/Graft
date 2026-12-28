@@ -10,7 +10,7 @@ export const typeFor = (packId: string, blockId: string) => `cb_${slug(packId)}_
 export const regByType = (t: string) => byType.get(t);
 export const regByKey = (k: string) => byKey.get(k);
 
-export const BUILTIN_COLOURS: Record<string, string> = { flow: '#6063C7', vars: '#BE6545', math: '#208779', io: '#9260B7' };
+export const BUILTIN_COLOURS: Record<string, string> = { flow: '#445D86', vars: '#A34E32', math: '#196E63', io: '#795280' };
 const hslHex = (h: number, s = 0.55, l = 0.5) => {
   const a = s * Math.min(l, 1 - l); const f = (n: number) => { const k = (n + h / 30) % 12; const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(255 * c).toString(16).padStart(2, '0'); };
   return `#${f(0)}${f(8)}${f(4)}`;

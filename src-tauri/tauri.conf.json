@@ -12,7 +12,10 @@
   "app": {
     "windows": [
       {
-        "title": "graft",
+        "label": "main",
+        "title": "Graft",
+        "center": true,
+        "visible": false,
         "width": 1500,
         "height": 750
       }

@@ -1,0 +1,161 @@
+/* Workspace surfaces share the palette chosen in Appearance. */
+:root {
+  --brass:#deb874;
+  --display:Georgia,'Times New Roman',serif;
+  --sans:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --mono:'Cascadia Mono',Consolas,monospace;
+}
+[data-theme=light-plus] {
+  --bg:#fffefa; --side:#f6f5ef; --line:#e1e3dc; --fg:#202e29; --mute:#596861;
+  --acc:#17594b; --btn:#17594b; --hl:#deeee5; --hover:#ecefe9; --chg:#d4eddc;
+  --act:#f6f5ef; --actfg:#53635d; --actfgon:#17594b; --status:#f6f5ef; --statusfg:#53635d;
+}
+[data-theme=dark-plus] {
+  --bg:#182320; --side:#111b19; --line:#31403b; --fg:#f1f1e9; --mute:#acbdb5;
+  --acc:#a3d8c3; --btn:#226955; --hl:#25443a; --hover:#24332f; --chg:#265540;
+  --act:#111b19; --actfg:#acbdb5; --actfgon:#a3d8c3; --status:#111b19; --statusfg:#acbdb5;
+}
+.app { --lift:0 14px 48px #0b211c24,0 2px 8px #0b211c0a }
+.app .titlebar { height:auto; padding:0; gap:0; align-items:stretch; flex-direction:column; border:0 }
+.masthead,.work-controls,.titlebar :is(.find-project,.open-guide,.display-picker button),.execution-state {
+  display:flex; align-items:center; gap:7px;
+}
+.masthead { min-height:52px; padding:0 20px; border-bottom:1px solid var(--line) }
+.app .brand { font:600 25px/1.2 var(--display); letter-spacing:-1px; margin-right:18px }
+.app .brand svg { width:30px; height:30px; color:var(--btn) }
+.app .brand svg path:first-of-type { stroke:white }
+.app .masthead .find-project { background:var(--side); border:1px solid var(--line); color:var(--mute); border-radius:9px; padding:6px 10px; font-size:12px; gap:10px }
+.find-project kbd { margin-left:28px; font:11px var(--sans); border-left:1px solid var(--line); padding-left:10px }
+.app .masthead .find-project:hover { border-color:var(--acc) }
+.open-guide { font-weight:600; color:var(--acc) }
+.work-controls { background:var(--side); min-height:54px; padding:0 18px; position:relative }
+.app .workspace-name { display:flex; border:0; padding:0; gap:0 }
+.workspace-name button { padding:5px; color:var(--acc); display:flex }
+.workspace-name i { background:#b48137 }
+.app .workspace-name input[aria-label="Project name"]:not(.ed-input):not(.editor) { width:clamp(112px,16vw,270px); font-size:14px }
+.app .display-picker { border:1px solid var(--line); background:color-mix(in srgb,var(--line) 45%,var(--side)); padding:2px }
+.app .display-picker button[aria-pressed=true] { color:var(--acc); box-shadow:0 1px 4px #102a2117 }
+.app .runbar .go { border-radius:9px; min-width:82px }
+.app .runbar .go:hover:not(:disabled) { background:var(--btn); filter:brightness(1.14) }
+.app .shell { background:var(--side) }
+.app .activity { border:0; padding:0 6px 6px; gap:3px; align-items:center; flex-basis:66px }
+.app .activity button { width:52px; height:44px; font-size:10px; font-weight:500 }
+.app .activity button.on { color:var(--actfgon); background:color-mix(in srgb,var(--actfgon) 13%,var(--act)) }
+.app .activity button:is(:nth-child(5),:nth-child(11)) { margin-top:6px }
+@media(min-height:790px) and (min-width:1051px) { .app .activity button span { display:block } }
+@media(max-height:789px),(max-width:1050px) {
+  .app .activity { flex-basis:52px }
+  .app .activity button { width:38px; height:36px }
+}
+@media(min-width:721px) {
+  .app .shell { padding-right:12px }
+  .app .sidebar,.app .editor { border:1px solid var(--line); background:var(--bg); border-radius:15px; overflow:hidden }
+  .app .sidebar { margin-right:10px }
+  .app .sidehead { font:500 20px/1.2 var(--display); letter-spacing:-.45px; min-height:49px }
+  .app .tabstrip { min-height:49px; border-bottom:1px solid var(--line) }
+  .app .blocklyToolboxDiv { background:color-mix(in srgb,var(--side) 65%,var(--bg))!important; padding:12px 7px }
+  .app .blocklyToolboxCategory { padding:5px 4px; margin:2px 0; border-radius:7px }
+  .app .statusbar { border:none; height:32px; font-size:11.5px }
+}
+.app .tabstrip .pane-label { font:600 11px var(--sans); text-transform:uppercase; letter-spacing:1.3px; color:var(--acc) }
+.app .tabstrip .tab { border:1px solid var(--line); background:var(--side); border-radius:8px }
+.app .bk-tools { border:1px solid var(--line); box-shadow:0 4px 16px #142d2312 }
+.app .divider::before { content:''; position:absolute; top:46%; height:36px; width:3px; left:-1px; background:var(--mute); opacity:.45; border-radius:4px; z-index:1 }
+.app .live-output { background:var(--side); padding:10px 16px }
+.app .live-output[data-open=false] { min-height:0; padding-block:6px }
+.app .live-output .output-toggle { display:flex; gap:6px; align-items:center; margin:0; color:var(--fg); font-weight:600; padding:4px }
+.live-output[data-open=false] .output-toggle svg { transform:rotate(-90deg) }
+.app .live-output pre { color:var(--fg); margin:8px 4px }
+.app .live-output pre[data-empty=true] { font:13px/1.5 var(--sans); color:var(--mute) }
+.execution-state::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor }
+.execution-state[data-running=true]::before { background:#319769; box-shadow:0 0 0 3px #31976925 }
+.app :is(.dropdown,.sheet,.graft-dialog,.msheet) { border-radius:16px; box-shadow:var(--lift); border:1px solid var(--line) }
+.app .dropdown { padding:6px; max-height:70vh; overflow:auto }
+.app .dropdown button { padding:8px 12px; border-radius:8px }
+.app .graft-dialog::backdrop { background:#071d1861; backdrop-filter:blur(4px) }
+.app .studio-lab>header { padding:22px 24px 16px }
+.studio-lab>header strong,.app .lesson h2,.app .sheet h3,.app .guide h2 { font:500 24px/1.18 var(--display); letter-spacing:-.6px }
+.studio-lab>header strong small { font:500 14px var(--sans); letter-spacing:0 }
+.app .studio-lab>nav { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin }
+.app .studio-lab>nav button { white-space:nowrap }
+.app .lesson,.app .now { background:var(--side); border-color:var(--line) }
+.app .sidebody :is(.btn,.primary),.app .lab-action { border-radius:9px; padding:8px 12px }
+.app .guide section { max-width:680px }
+.app .guide h3 { margin-top:24px; font-size:17px }
+.app .guide pre { border-left:3px solid var(--acc) }
+.app .guide textarea:not(.ed-input):not(.editor) { padding:10px; font:14px/1.5 var(--mono) }
+@media(min-width:721px) and (max-width:950px) {
+  .masthead,.work-controls { padding:0 10px }
+  .app .display-picker button { padding-inline:9px }
+  .display-picker svg,.find-project kbd,.app .runbar .hide-sm { display:none }
+  .app .titlebar select.language-choice:not(.ed-input):not(.editor) { max-width:112px }
+  .app .runbar .go { min-width:38px; padding:0 9px }
+  .app .menu>button { padding-inline:6px }
+}
+@media(max-width:720px) {
+  .app .titlebar { flex-direction:row; align-items:center; padding:0 6px; border-bottom:1px solid var(--line) }
+  .masthead,.work-controls { min-height:50px; padding:0; border:none; background:var(--bg) }
+  .work-controls { flex:1; gap:2px }
+  .app .brand { font-size:20px; margin:0 }
+  .app .runbar .go { min-width:34px }
+  .app .bottomnav { background:var(--bg); padding-top:5px }
+  .app .bottomnav button.on,.app .chips-row button.on { background:var(--hl); color:var(--acc); border-radius:12px }
+  .app .msheet-panel { border-radius:16px 16px 0 0; box-shadow:0 -10px 24px #11282010 }
+  .app .studio-lab>header { padding:12px 16px }
+  .app .studio-lab>nav { padding:4px 10px 10px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .app :is(.activity,.titlebar,.studio-lab,.bottomnav) button { transition:color .14s,background-color .14s,box-shadow .14s }
+}
+
+@media(max-width:450px) {
+  .app .stepcount { display:none }
+  .app .bk-tools { left:6px; right:6px; max-width:none; justify-content:safe center; scrollbar-width:thin; gap:0 }
+  .app .bk-tools button { min-width:clamp(31px,9vw,38px); padding:0 4px }
+  .app .bk-tools .sep { margin:0 1px }
+  .app .titlebar select.language-choice:not(.ed-input):not(.editor) { max-width:84px }
+  .app .blocklyToolboxCategoryLabel::before { display:none!important }
+  .app .blocklyToolboxCategory { padding-inline:0 }
+  .app .blocklyToolboxCategoryLabel { font-size:11px }
+}
+@media(min-width:360px) and (max-width:390px) { .app .masthead .brand { display:inline-flex } }
+
+/* Keep scroll targets wide enough to grab without painting a heavy track. */
+:root {
+  --scroll-ink:color-mix(in srgb,var(--acc) 68%,var(--mute));
+  --scroll-thumb:color-mix(in srgb,var(--scroll-ink) 44%,transparent);
+  --scroll-hover:color-mix(in srgb,var(--scroll-ink) 76%,transparent);
+}
+.app * { scrollbar-color:var(--scroll-thumb) transparent; scrollbar-width:thin }
+@supports selector(::-webkit-scrollbar) {
+  .app.app * { scrollbar-color:auto; scrollbar-width:auto }
+  .app ::-webkit-scrollbar { width:12px; height:12px }
+  .app ::-webkit-scrollbar-corner,.app ::-webkit-scrollbar-track { background:transparent }
+  .app ::-webkit-scrollbar-thumb {
+    background:var(--scroll-thumb);
+    border:3px solid transparent;
+    background-clip:padding-box;
+    border-radius:20px;
+    min-height:32px;
+    min-width:32px;
+  }
+  .app ::-webkit-scrollbar-thumb:hover { background-color:var(--scroll-hover); border-width:2px }
+  .app ::-webkit-scrollbar-thumb:active { background-color:var(--acc) }
+  .app :is(.tabstrip,.activity,.bk-tools,.values,.studio-lab>nav)::-webkit-scrollbar { height:8px; width:8px }
+  .app :is(.tabstrip,.activity,.bk-tools,.values,.studio-lab>nav)::-webkit-scrollbar-thumb { border-width:2px }
+}
+.app .scroll-paints { position:absolute; pointer-events:none }
+.app .blocklyScrollbarVertical .blocklyScrollbarHandle { fill:url(#graft-scroll-vertical) var(--scroll-ink)!important }
+.app .blocklyScrollbarHorizontal .blocklyScrollbarHandle { fill:url(#graft-scroll-horizontal) var(--scroll-ink)!important }
+.app .blocklyScrollbarHandle { opacity:.36; cursor:grab; pointer-events:all }
+.app :is(.blocklyScrollbarVertical,.blocklyScrollbarHorizontal):hover .blocklyScrollbarHandle { opacity:.82 }
+.app .blocklyScrollbarHandle:active { cursor:grabbing; opacity:1 }
+.app .blocklyToolboxCategory:hover { background-color:var(--hover) }
+.app .bk-tools button:hover:not(:disabled) { color:var(--acc); background:var(--hl) }
+@media(max-width:450px) {
+  .app .bk-tools button { min-width:clamp(30px,8.6vw,38px) }
+}
+@media(forced-colors:active) {
+  .app.app * { scrollbar-color:auto }
+  .app.app .blocklyScrollbarHandle { fill:CanvasText!important; opacity:1 }
+}

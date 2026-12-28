@@ -35,7 +35,11 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
 
   return (
     <nav className="menubar">
-      <strong className="brand"><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="currentColor"/><path d="M9 20V8m0 8c6 0 10-3 10-8" fill="none" stroke="var(--bg)" strokeWidth="2.4" strokeLinecap="round"/><circle cx="19" cy="8" r="2.4" fill="var(--bg)"/></svg>Graft</strong>
+      <strong className="brand"><svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="10" fill="currentColor"/>
+        <path d="M10 24V10m0 10Q21 20 22 9" stroke="var(--bg)" strokeWidth="2.3" strokeLinecap="round" fill="none"/>
+        <path d="M22 7c-5 0-7 3-7 7 5 0 7-3 7-7Z" fill="var(--brass)"/>
+      </svg>Graft</strong>
       {menus.map((m, i) => (
         <div key={m.label} className="menu">
           <button className={open === i ? 'on' : ''} aria-haspopup="menu" aria-expanded={open === i}

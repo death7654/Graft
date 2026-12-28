@@ -1,4 +1,7 @@
 export const ICONS = {
+  split: 'M3 4h18v16H3z M12 4v16',
+  findProject: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0 M15 15l6 6',
+  foldOutput: 'M6 9l6 6 6-6',
   exec: 'M12 8a4 4 0 014 4v3a4 4 0 01-8 0v-3a4 4 0 014-4z M9 5l2 3 M15 5l-2 3 M4 12h4 M16 12h4 M5 19l3-2 M19 19l-3-2',
   files: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6',
   projects: 'M3 6h6l2 2h10v11H3z',
