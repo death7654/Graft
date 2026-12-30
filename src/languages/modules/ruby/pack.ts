@@ -5,6 +5,7 @@ const vectors = arrays({
 }, 'end');
 
 export default {
+  collections:{assignment:'share',negativeIndex:true},
   id: 'ruby', syntax:{grammar:'ruby',templateReader:true,rules:[{node:'identifier',parent:'program',text:'end',message:'Unexpected end'}]}, name: 'Ruby', fileExtension: 'rb', indent: '  ',
   binary: '{a} {op} {b}', ops: { and: '&&', or: '||' }, not: '!{a}',
   len: '{a}.length', idx: '{a}[{b}]', highlight: { lineComment: '#', keywords: ['def', 'end', 'if', 'else', 'elsif', 'while', 'do', 'return', 'next', 'break'] },

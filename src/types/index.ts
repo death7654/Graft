@@ -51,9 +51,13 @@ export interface Typing {
   strConcat?: boolean; strEq?: string; strNe?: string; lenStr?: string;
 }
 
-export type ListSim = 'list_repeat' | 'list_new' | 'list_set' | 'list_pop' | 'list_sort' | 'list_each';
+export type ListSim = 'list_nested' | 'list_repeat' | 'list_new' | 'list_set' | 'list_pop' | 'list_sort' | 'list_each';
 export type ArgKind = 'field' | 'name' | 'number' | 'dropdown' | 'input' | 'body' | 'code';
-export interface CustomArg { name: string; kind: ArgKind; default?: string | number; options?: string[]; pattern?: string }
+export interface CustomArg {
+  name:string; kind:ArgKind; default?:string|number; options?:string[]; pattern?:string;
+  /** Optional runtime input constraint. Unspecified inputs remain polymorphic. */
+  inputType?:VarType;
+}
 export interface CustomBlockDef {
   id: string; category: string;
   /** Same id in every pack means the same block, so it survives a language switch. */
@@ -90,7 +94,14 @@ export interface HighlightConfig { keywords?: string[]; lineComment?: string; bl
 export interface CategoryDef { id: string; name: string; colour: number | string; blocks: string[] }
 /** Which grammar checks this language, plus extra errors: a `node` type is reported unless it sits inside one of `within`. */
 export interface SyntaxSpec { grammar: string; templateReader?:boolean; bodyNodes?:string[]; entryHeads?:string[]; indentation?: boolean; topLevel?: string; rules?: { node: string; text?:string; parent?:string; within?: string[]; message: string }[] }
+export interface CollectionPolicy {
+  assignment:'share'|'copy'|'move'|'fixed';
+  negativeIndex?:boolean;
+}
 export interface LanguageConfigJSON {
+  collections?:CollectionPolicy;
+  /** JSON format revision. Independent of the author's release version. */
+  schema_version?:number;
   syntax?: SyntaxSpec;
   extensions?: string[];
   id: string; name: string; version: string; fileExtension: string;
@@ -123,7 +134,8 @@ export interface LanguageConfigJSON {
 /* ---------- runtime ---------- */
 export interface CodeLine { text: string; blockId?: string; scaffold?: boolean }
 export interface VariableEntry { name: string; type: string; value: string; scope: string; changed: boolean; ref?: string }
-export interface HeapObject { id: string; kind: 'array'; items: (number | string)[] }
+export interface HeapReference { readonly ref:string }
+export interface HeapObject { id: string; kind: 'array'; items: (number | string | HeapReference)[] }
 export interface MemorySnapshot { variables: VariableEntry[]; heap: HeapObject[]; slotsUsed: number }
 export interface ExecutionStep { plot?: readonly number[]; index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
 export type PanelId = 'exec' | 'native' | 'tasks' | 'udf' | 'projects' | 'files' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';

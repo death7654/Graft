@@ -60,7 +60,7 @@ it('uses installed suffixes, supports repeated basenames and retains large sourc
 
 for (const id of ['javascript','typescript','python','rust','ruby','lua']) {
   const cmd=nativeTool(id);
-  it.skipIf(!cmd)('executes transitive modules in ' + id, () => {
+  it.skipIf(!cmd)('executes transitive modules in ' + id, {timeout:40000}, () => {
     const dir = mkdtempSync(join(tmpdir(), 'graft-modules-'));
     try {
       const { outputs } = buildProject(project(), 0, pack(id), 'import');
@@ -70,8 +70,9 @@ for (const id of ['javascript','typescript','python','rust','ruby','lua']) {
         writeFileSync(path, o.lines.map(l => l.text).join('\n'));
       }
       const bin = join(dir, 'test.exe');
-      if (id === 'rust') execFileSync(cmd!, ['--edition=2021', outputs[0].name, '-o', bin], { cwd: dir });
-      const output = id === 'rust' ? execFileSync(bin) : execFileSync(cmd!, [outputs[0].name], { cwd: dir });
+      const options={cwd:dir,timeout:15000};
+      if (id === 'rust') execFileSync(cmd!, ['--edition=2021', outputs[0].name, '-o', bin], options);
+      const output = id === 'rust' ? execFileSync(bin,[],options) : execFileSync(cmd!, [outputs[0].name], options);
       expect(output.toString().trim()).toBe('6');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

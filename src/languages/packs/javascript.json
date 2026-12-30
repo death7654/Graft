@@ -1,5 +1,6 @@
 {
   "id": "javascript",
+  "collections": {"assignment":"share"},
   "name": "JavaScript",
   "version": "2.0",
   "extensions": ["mjs", "cjs", "jsx"],

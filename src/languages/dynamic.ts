@@ -254,7 +254,7 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
         if(type?.type==='generic_type'&&name?.type==='identifier'&&/^let\s+mut\s+/.test(one)&&
           /^Vec::new\(\)$/.test(value?.text.replace(/\s/g,'')??'')){
           const vectorType=type.text.replace(/\s/g,'');
-          if(parseVector(vectorType)&&vectorType!=='Vec<i64>'){
+          if(parseVector(type.text)&&vectorType!=='Vec<i64>'){
             return [{id:id(),kind:'custom',block:'rust.typed_vec',fields:{name:name.text,vectorType},inputs:{},bodies:{}}];
           }
         }

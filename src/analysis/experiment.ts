@@ -1,4 +1,4 @@
-import type { ExecutionStep, Stmt } from '../types';
+import type { CollectionPolicy, ExecutionStep, Stmt } from '../types';
 import { runProgram } from '../engine/interpreter';
 import { simLookup } from '../languages/customInfo';
 
@@ -19,14 +19,14 @@ export function inputSites(program:Stmt[]) {
 }
 
 // Run a bounded experiment on an immutable copy. Time includes snapshot construction.
-export function experiment(program:Stmt[],index:number,size:number,inputs:string[]=[]) {
+export function experiment(program:Stmt[],index:number,size:number,inputs:string[]=[],collections?:CollectionPolicy) {
   if(!Number.isSafeInteger(size)||size<1||size>65536) throw Error('Choose a size between 1 and 65536.');
   const stmt=program[index];
   if(stmt?.kind!=='set'||stmt.value.k!=='num') throw Error('Choose a numeric assignment.');
   const copy=program.slice();
   copy[index]={...stmt,value:{k:'num',v:size}};
   const start=performance.now();
-  const steps=runProgram(copy,401,simLookup,inputs.slice());
+  const steps=runProgram(copy,401,simLookup,inputs.slice(),false,undefined,undefined,collections);
   const ms=performance.now()-start;
   const truncated=steps.length>400;
   const visible=steps.slice(0,400);

@@ -1,5 +1,6 @@
 {
   "id": "python",
+  "collections": {"assignment":"share", "negativeIndex":true},
   "name": "Python",
   "version": "2.0",
   "extensions": ["pyw"],

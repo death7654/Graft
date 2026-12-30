@@ -14,7 +14,10 @@ export function idiom(id: string, open: string, tip: string, close?: string, top
 export function executable(sim:NonNullable<CustomBlockDef['sim']>,id:string,open:string,tip:string,close?:string,topLevel=false):CustomBlockDef {
   const block=idiom(id,open,tip,close,topLevel);
   const args=block.args?.filter((a,i,all)=>all.findIndex(b=>b.name===a.name)===i);
-  return {...block,nativeOnly:false,sim,tooltip:tip,message:sim==='construct'&&open.includes('new ')?'new {type} named {name}':block.message,args:args?.map(a=>['count','position'].includes(a.name)?{name:a.name,kind:'input'}:a)};
+  return {...block,nativeOnly:false,sim,tooltip:tip,
+    message:sim==='construct'&&open.includes('new ')?'new {type} named {name}':block.message,
+    args:args?.map((a):CustomArg=>['count','position'].includes(a.name)?
+      {name:a.name,kind:'input',inputType:'int',default:a.name==='position'?1:0}:a)};
 }
 
 export const memberRead=(separator:string):CustomBlockDef=>({

@@ -1,5 +1,6 @@
 import type {CustomBlockDef,LanguageConfigJSON} from '../types';
-import { validatePack } from './pack';
+import { PACK_SCHEMA_VERSION,validatePack } from './pack';
+export {PACK_SCHEMA_VERSION};
 import { grammarKind,hasGrammar,syntaxOf,treeOf } from './syntax';
 
 export interface Extension {
@@ -23,7 +24,7 @@ export function extendPack(pack:LanguageConfigJSON, extension:Extension) {
 import {blockRegistry} from './contracts';
 export function capabilities(pack:LanguageConfigJSON) {
   const blocks=pack.customBlocks??[];
-  return {id:pack.id,version:pack.version,manifest:blockRegistry.get(pack.id),extensions:[pack.fileExtension,...pack.extensions??[]],
+  return {id:pack.id,version:pack.version,schema_version:pack.schema_version??1,manifest:blockRegistry.get(pack.id),extensions:[pack.fileExtension,...pack.extensions??[]],
     checker:grammarKind(pack),grammar:hasGrammar(pack)?syntaxOf(pack)?.grammar:null,modules:!!pack.modules,
     blocks:blocks.length,nativeOnly:blocks.filter(b=>b.nativeOnly||b.dynamic).length};
 }

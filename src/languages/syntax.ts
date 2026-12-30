@@ -13,6 +13,7 @@ export type GrammarProvider={wasm:string}|{kind:'structural'|'compiler'|'parser'
 const checkers=new Map<string,{kind:'structural'|'compiler'|'parser';check:Checker}>();
 export function registerChecker(id:string,kind:'structural'|'compiler'|'parser',check:Checker){
   checkers.set(id,{kind,check});
+  changedBinding(id);
 }
 export function checkModule(source:string,spec?:SyntaxSpec,path?:string,capture?:CompilerCapture){
   return spec&&checkers.get(spec.grammar)?.check(source,path,capture);
@@ -29,10 +30,17 @@ for(const pack of BUILTIN)if(pack.syntax){
 }
 
 const failures=new Map<string,string>();
+// Two revisions of a provider can have the same grammar kind.
+const bindings=new Map<string,object>();
+function changedBinding(id:string){bindings.set(id,{});}
+export function grammarBinding(pack:LanguageConfigJSON){
+  return bindings.get(syntaxOf(pack)?.grammar??pack.id);
+}
 export function grammarLoadIssue(id:string){return failures.get(id);}
-export function clearGrammarIssue(id:string){failures.delete(id);}
+export function clearGrammarIssue(id:string){if(failures.delete(id))changedBinding(id);}
 export function recordGrammarFailure(id:string,error:unknown){
   failures.set(id,error instanceof Error?error.message:String(error));
+  if(!grammars.has(id))changedBinding(id);
   console.error('Grammar unavailable: '+id,error);
 }
 export async function initSyntax(runtime: string | undefined, files: Record<string, string | Uint8Array>) {
@@ -56,6 +64,7 @@ export async function initSyntax(runtime: string | undefined, files: Record<stri
       }
       parser.setLanguage(language); // Verify ABI before publishing it to the registry.
       grammars.set(name,language);
+      changedBinding(name);
       clearGrammarIssue(name);
       initialized.push(name);
     } catch (e) { recordGrammarFailure(name,e); }

@@ -1,5 +1,6 @@
 {
   "id": "rust",
+  "collections": {"assignment":"move"},
   "name": "Rust",
   "version": "2.0",
   "fileExtension": "rs",
@@ -280,6 +281,7 @@
         {
           "name": "index",
           "kind": "input",
+          "inputType": "int",
           "default": 0
         },
         {

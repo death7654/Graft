@@ -92,6 +92,16 @@ const run = (lang: string, code: string): string => {
 };
 
 describe('generated code behaves like the simulator', () => {
+  for(const lang of BUILTIN){
+    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('nested cell in '+lang.id,{timeout:60000},()=>{
+      const program:Stmt[]=[
+        {kind:'custom',block:lang.id+'.nested_array',id:I(),fields:{name:'grid',items:'[[1,-2],[3,4]]'},inputs:{},bodies:{}},
+        print({k:'idx',a:{k:'idx',a:v('grid'),b:n(0)},b:n(1)})
+      ];
+      const code=generate(program,lang,{hasMain:true}).lines.map(l=>l.text).join('\n')+'\n';
+      expect(run(lang.id,code).trimEnd(),code).toBe('-2');
+    });
+  }
   for (const [name, prog] of Object.entries(programs)) for (const lang of BUILTIN) {
     it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])(`${name} in ${lang.id}`, {timeout:60000}, () => {
       const want = (runProgram(prog, 5000).at(-1)?.output ?? []).join('\n');

@@ -1,20 +1,21 @@
 import {objectLayout,type Instance,type Block,type Method} from './objects';
 import {parseFieldArgs} from '../languages/arguments';
-import type { CustomBlockDef, Expr, ExecutionStep, HeapObject, MemorySnapshot, Stmt, VariableEntry } from '../types';
+import {readRows,type Row} from '../languages/nestedArray';
+import type { CollectionPolicy, CustomBlockDef, Expr, ExecutionStep, HeapObject, HeapReference, MemorySnapshot, Stmt, VariableEntry } from '../types';
 type Scalar = number | string;
-type Val = Scalar | { ref: string };
+type Val = Scalar | HeapReference;
 const truthy = (v: Scalar) => (typeof v === 'string' ? v.length > 0 : v !== 0);
 const num = (v: Scalar) => (typeof v === 'number' ? v : Number(v) || 0);
 class Signal { constructor(readonly kind: 'break' | 'continue') {} }
 class StepLimit extends Error {}
-class ReturnSignal { constructor(readonly value: Scalar) {} }
+class ReturnSignal { constructor(readonly value: Val) {} }
 
 /** What a pack's custom blocks mean to the simulator. Packs only describe their blocks, so these are looked up by the block's key. */
 export interface CustomSim { nativeOnly?: boolean; label: string; sim?: CustomBlockDef['sim']; defines?: { arg: string; type: 'int' | 'float' | 'str' | 'list' }[]; valueType?: 'int' | 'float' | 'str' | 'list'; printArg?: string }
 export type CustomLookup = (block: string) => CustomSim | undefined;
 
 /** Deterministic interpreter: records one ExecutionStep (with a memory snapshot) per executed block. */
-export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false, files:ReadonlyMap<string,string>=new Map(),rootLabel="main()"): ExecutionStep[] {
+export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false, files:ReadonlyMap<string,string>=new Map(),rootLabel="main()",policy:CollectionPolicy={assignment:'share'}): ExecutionStep[] {
   let nextInput = 0,randomState=1;
   let concatenated=0;
   const add=(a:Scalar,b:Scalar):Scalar=>{
@@ -24,7 +25,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     if(size>262144||concatenated>4194304)throw Error('Simulator text limit reached. Check for repeated string growth.');
     return String(a)+String(b);
   };
-  const frames:{locals:Set<string>;outer:Map<string,Scalar>}[]=[];
+  const frames:{locals:Set<string>;outer:Map<string,Val>}[]=[];
   const classes=new Map<string,Block>(),objects=new Map<string,Instance>();
   const aliases=new Map<string,string>();
   const factors=new Map<string,Scalar[]>();
@@ -33,9 +34,58 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   const readers=new Map<string,{text:string;at:number}>();
   const sets=new Map<string,Set<Scalar>>();
   const locals = new Map<Stmt,Set<string>>();
-  const vars = new Map<string, Val>(); const functions = new Map<string, Extract<Stmt, { kind: 'function' }>>(); const heap = new Map<string, Scalar[]>();
+  const vars = new Map<string, Val>(); const functions = new Map<string, Extract<Stmt, { kind: 'function' }>>(); const heap = new Map<string, Val[]>();
   const out: string[] = []; const steps: ExecutionStep[] = []; const stack = [rootLabel]; const scopes = ['global']; let addr = 0x1000; let repeatedSlots=0;
-  const list = (e: Expr) => { if (e.k !== 'var') return null; const v = vars.get(e.n); return typeof v === 'object' ? heap.get(v.ref) ?? null : null; };
+  // A moved binding is distinct from the live reference now owned by its destination.
+  const moved=new WeakSet<HeapReference>();
+  const fixedArrays=new Set<string>();
+  let copyBudget=20000;
+  function binding(name:string){
+    const value=vars.get(name);
+    if(typeof value==='object'&&moved.has(value))
+      throw Error("Use of moved collection '"+name+"'. Reinitialize it before reuse.");
+    return value;
+  }
+  function copyRow(value:HeapReference,depth=0):HeapReference{
+    const items=heap.get(value.ref)!;
+    copyBudget-=items.length+1;
+    if(copyBudget<0||depth>=128)throw Error('Collection copy exceeds the simulator memory budget');
+    const ref='0x'+(addr+=16).toString(16);
+    heap.set(ref,items.map(item=>typeof item==='object'?copyRow(item,depth+1):item));
+    if(fixedArrays.has(value.ref))fixedArrays.add(ref);
+    const levels=factors.get(value.ref);
+    if(levels)factors.set(ref,levels);
+    return {ref};
+  }
+  function transfer(expr:Expr,destination?:HeapReference):Val{
+    const value=resolveValue(expr);
+    if(typeof value!=='object'||policy.assignment==='share')return value;
+    if(policy.assignment==='fixed')throw Error('C arrays require an explicit element copy.');
+    if(policy.assignment==='copy'||fixedArrays.has(value.ref))return copyRow(value);
+    if(expr.k==='idx')throw Error('Cannot move a vector out of an indexed collection. Borrow or clone the row in native code.');
+    if(destination?.ref===value.ref)throw Error('Cannot move a vector into itself.');
+    if(expr.k==='var'){
+      const old={ref:value.ref};
+      moved.add(old);
+      vars.set(expr.n,old);
+    }
+    return value;
+  }
+  const collection = (e: Expr) => {
+    if(e.k!=='var'&&e.k!=='idx')return null;
+    const v=resolveValue(e);
+    return typeof v==='object'?heap.get(v.ref)??null:null;
+  };
+  // Scalar operations must not turn row references into zero or an address.
+  const flat=(items:Val[]):Scalar[]=>{
+    if(!items.every((item):item is Scalar=>typeof item!=='object'))
+      throw Error('This operation requires a flat array. Select a row first.');
+    return items;
+  };
+  const list=(e:Expr)=>{
+    const items=e.k==='var'?collection(e):null;
+    return items?flat(items):null;
+  };
   const math = new Map<string, (...args: number[]) => number>([
     ['sqrt', Math.sqrt], ['abs', Math.abs], ['floor', Math.floor], ['ceil', Math.ceil],
     ['ceiling', Math.ceil], ['min', Math.min], ['max', Math.max], ['pow', Math.pow],
@@ -54,13 +104,37 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
       default:throw Error('Use Native Run for '+op);
     }
   };
-  const ev = (e: Expr): Scalar => {
-    switch (e.k) {
+  const arrayIndex=(index:Scalar,length:number,name:string)=>{
+    if(typeof index!=='number'||!Number.isSafeInteger(index))
+      throw Error(`Index for '${name}' must be a whole number`);
+    const offset=policy.negativeIndex&&index<0?length+index:index;
+    if(offset<0||offset>=length)throw Error(`Index ${index} is outside '${name}'`);
+    return offset;
+  };
+  // Preserve references when passing a collection or selecting a nested row.
+  // Evaluate each index once, in source order, including calls with side effects.
+  function ev(e:Expr):Scalar {
+    const value=resolveValue(e);
+    return typeof value==='object'?heap.get(value.ref)!.length:value;
+  }
+  function resolveValue(e:Expr):Val {
+    switch(e.k){
       case 'num': case 'str': return e.v;
-      case 'var': { const v = vars.get(e.n); return v === undefined ? 0 : typeof v === 'object' ? heap.get(v.ref)!.length : v; }
+      case 'var': return binding(e.n)??0;
+      case 'idx': {
+        const parent=resolveValue(e.a);
+        const index=ev(e.b);
+        if(typeof parent==='object'){
+          const items=heap.get(parent.ref)!;
+          return items[arrayIndex(index,items.length,e.a.k==='var'?e.a.n:'array')];
+        }
+        return typeof parent==='string'?parent[Math.trunc(num(index))]??'':0;
+      }
       case 'not': return +!truthy(ev(e.a));
-      case 'len': { const l = list(e.a); if (l) return l.length; const v = ev(e.a); return typeof v === 'string' ? v.length : 0; }
-      case 'idx': { const i = Math.trunc(num(ev(e.b))); const l = list(e.a); if (l) return l[i] ?? 0; const v = ev(e.a); return typeof v === 'string' ? v[i] ?? '' : 0; }
+      case 'len': {
+        const v=resolveValue(e.a);
+        return typeof v==='object'?heap.get(v.ref)!.length:typeof v==='string'?v.length:0;
+      }
       case 'custom': {
         if (custom(e.block)?.nativeOnly) throw Error('Use Native Run for '+e.block+'. Its result is unavailable in the simulator.');
         if(custom(e.block)?.sim==='random_int'){
@@ -99,14 +173,14 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           const value=reader.text.slice(reader.at,end<0?undefined:end+1);
           reader.at+=value.length;return value;
         }
-        if(method&&objects.has(receiver))return callMethod(receiver,method,e.args.map(ev));
+        if(method&&objects.has(receiver))return callMethod(receiver,method,e.args.map(resolveValue));
         const fn = functions.get(e.name); if (!fn) {
           const op = math.get(e.name.replace(/^(math|Math|std)\./, ''));
           if (op) return op(...e.args.map(a => num(ev(a))));
           if (external || e.name.includes('.')) throw new Error('Use Native Run for external call ' + e.name);
         }
         if (scopes.length >= 128) throw new Error('Simulator recursion limit reached. Check the base case.');
-         if (!fn) throw new Error(`Unknown function '${e.name}'`); const args = e.args.map(ev); if (args.length !== fn.params.length) throw new Error(`${e.name}() expects ${fn.params.length} argument(s), got ${args.length}`); const before = new Map(vars); frames.push({locals:new Set(fn.params),outer:new Map()}); fn.params.forEach((p, i) => vars.set(p, args[i])); stack.push(`${e.name}()`); scopes.push(e.name); try { exec(fn.body); return 0; } catch (err) { if (err instanceof ReturnSignal) return err.value; throw err; } finally { scopes.pop(); stack.pop(); let own = locals.get(fn);
+         if (!fn) throw new Error(`Unknown function '${e.name}'`); const args = e.args.map(resolveValue); if (args.length !== fn.params.length) throw new Error(`${e.name}() expects ${fn.params.length} argument(s), got ${args.length}`); const before = new Map(vars); frames.push({locals:new Set(fn.params),outer:new Map()}); fn.params.forEach((p, i) => vars.set(p, args[i])); stack.push(`${e.name}()`); scopes.push(e.name); try { exec(fn.body); return 0; } catch (err) { if (err instanceof ReturnSignal) return err.value; throw err; } finally { scopes.pop(); stack.pop(); let own = locals.get(fn);
           if (!own) { own = new Set(fn.params);
           const scan = (ss: Stmt[]) => ss.forEach((s) => { if (s.kind === 'set' || s.kind === 'for') own!.add(s.name); Object.values(s).forEach((v) => { if (Array.isArray(v) && v[0]?.kind) scan(v as Stmt[]); }); });
           scan(fn.body); locals.set(fn,own); } vars.forEach((v, k) => { if (before.has(k) && !own!.has(k)) before.set(k, v); }); frames.pop()!.outer.forEach((v,k)=>before.set(k,v)); vars.clear(); before.forEach((v, k) => vars.set(k, v)); } }
@@ -126,11 +200,43 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
       }
     }
   };
-  const show = (v: Scalar) => (typeof v === 'string' ? `"${v}"` : String(v));
+  const show = (v: Val) => typeof v==='object'?'→ '+v.ref:typeof v === 'string' ? `"${v}"` : String(v);
+  function formatArray(root:HeapReference){
+    const path=new Set<string>();
+    let remaining=10001,characters=262144;
+    function format(value:Val):string{
+      if(--remaining<0||path.size>128)throw Error('Simulator array display limit reached. Print a smaller slice.');
+      if(typeof value!=='object'){
+        const text=typeof value==='string'?JSON.stringify(value):String(value);
+        characters-=text.length;
+        if(characters<0)throw Error('Simulator text limit reached while printing an array.');
+        return text;
+      }
+      if(path.has(value.ref))return '[...]';
+      path.add(value.ref);
+      const text='['+heap.get(value.ref)!.map(format).join(', ')+']';
+      path.delete(value.ref);
+      return text;
+    }
+    return format(root);
+  }
+  // Rows are shared between trace frames until the simulator writes to them.
+  // Replacing a heap binding naturally creates a new cache key.
+  const snapshots=new WeakMap<Val[],HeapObject>();
   const snap = (changed: string[]): MemorySnapshot => {
     const variables: VariableEntry[] = [...vars].map(([name, v]) => ({ name, scope: scopes[scopes.length - 1], changed: changed.includes(name),
-      type: typeof v === 'number' ? (Number.isInteger(v) ? 'int' : 'float') : typeof v === 'string' ? 'str' : 'list', value: typeof v === 'object' ? `→ ${v.ref}` : show(v), ref: typeof v === 'object' ? v.ref : undefined }));
-    const h: HeapObject[] = [...heap].map(([id, items]) => ({ id, kind: 'array', items: [...items] }));
+      type: typeof v === 'number' ? (Number.isInteger(v) ? 'int' : 'float') : typeof v === 'string' ? 'str' : 'list',
+      value:typeof v==='object'&&moved.has(v)?'moved':show(v),
+      ref:typeof v==='object'&&!moved.has(v)?v.ref:undefined }));
+    const h:HeapObject[]=[];
+    for(const [id,items] of heap){
+      let row=snapshots.get(items);
+      if(!row||row.id!==id){
+        row={id,kind:'array',items:[...items]};
+        snapshots.set(items,row);
+      }
+      h.push(row);
+    }
     return { variables, heap: h, slotsUsed: variables.length + h.reduce((n, o) => n + o.items.length, 0) };
   };
   let lastOutput: string[] = [];
@@ -149,7 +255,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   };
   // A loop can run without emitting a step (e.g. nested empty repeats).
   let budget = Math.max(10000, limit * 100);
-  function invokeMember(name:string,instance:Instance,method:Method,args:Scalar[]):Scalar{
+  function invokeMember(name:string,instance:Instance,method:Method,args:Val[]):Val{
     if(method.params.length!==args.length)throw Error('Wrong number of method arguments');
     if(scopes.length>=128)throw Error('Simulator recursion limit reached');
     const before=new Map(vars);
@@ -170,7 +276,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
       stack.pop();scopes.pop();
     }
   }
-  function callMethod(name:string,key:string,args:Scalar[]){
+  function callMethod(name:string,key:string,args:Val[]){
     const instance=objects.get(name);
     const method=instance?.methods.get(key);
     if(!instance||!method)throw Error('Use Native Run for '+name+'.'+key);
@@ -183,17 +289,22 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
       switch (s.kind) {
         case 'function': emit(s, `def ${s.name}(${s.params.join(', ')})`); break;
         case 'invoke': { ev({ k: 'call', name: s.name, args: s.args }); emit(s, `${s.name}()`); break; }
-        case 'return': { const v = s.value ? ev(s.value) : 0; emit(s, `return ${show(v)}`); throw new ReturnSignal(v); }
-        case 'set': { const v = ev(s.value); frames[frames.length-1]?.locals.add(s.name);vars.set(s.name, v); emit(s, `${s.name} = ${show(v)}`, [s.name]); break; }
+        case 'return': { const v = s.value ? resolveValue(s.value) : 0; emit(s, `return ${show(v)}`); throw new ReturnSignal(v); }
+        case 'set': { const v = transfer(s.value); frames[frames.length-1]?.locals.add(s.name);vars.set(s.name, v); emit(s, `${s.name} = ${show(v)}`, [s.name]); break; }
         case 'change': {
-          const cur = vars.get(s.name); const base: Scalar = cur === undefined || typeof cur === 'object' ? 0 : cur; const d = ev(s.value);
+          const cur = binding(s.name); const base: Scalar = cur === undefined || typeof cur === 'object' ? 0 : cur; const d = ev(s.value);
           const v = add(base,d); vars.set(s.name, v); emit(s, `${s.name} += ${show(d)}  →  ${show(v)}`, [s.name]); break;
         }
-        case 'print': { const v = ev(s.value); out.push(String(v)); emit(s, `print ${show(v)}`); break; }
+        case 'print': { const v=resolveValue(s.value); out.push(typeof v==='object'?formatArray(v):String(v)); emit(s, `print ${show(v)}`); break; }
         case 'push': {
-          let v = vars.get(s.name);
+          let v = binding(s.name);
           if (typeof v !== 'object') { v = { ref: `0x${(addr += 16).toString(16)}` }; heap.set(v.ref, []); vars.set(s.name, v); }
-          const x = ev(s.value); heap.get(v.ref)!.push(x); emit(s, `${s.name}.push(${show(x)})`, [s.name]); break;
+          if(fixedArrays.has(v.ref))throw Error('Cannot push onto a fixed-length array.');
+          const x=transfer(s.value,v);
+          const items=heap.get(v.ref)!;
+          items.push(x);
+          snapshots.delete(items);
+          emit(s, `${s.name}.push(${show(x)})`, [s.name]); break;
         }
         case 'break': emit(s, 'break'); throw new Signal('break');
         case 'continue': emit(s, 'continue'); throw new Signal('continue');
@@ -206,7 +317,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         case 'for': {
           if(s.iterable){
             const call=s.to.k==='call'&&s.to.name==='enumerate'?s.to:undefined;
-            const values=list(call?call.args[0]??{k:'num',v:0}:s.to);
+            const values=collection(call?call.args[0]??{k:'num',v:0}:s.to);
             const [first,second]=s.name.split(/\s*,\s*/);
             if(!values||(!call&&second)||(call&&call.args.length>2))throw Error('Use Native Run for this iterable');
             const offset=call?.args[1]?num(ev(call.args[1])):0;
@@ -394,12 +505,14 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           }
           if(m?.sim==='pairs'||m?.sim==='enumerate'||m?.sim==='keys'||m?.sim==='insert_at'){
             const name=f.items??f.record;
-            const items=list({k:'var',n:name});
+            const items=collection({k:'var',n:name});
             if(!items)throw Error('Use Native Run for non-array '+name);
             if(m.sim==='insert_at'){
               const pos=ev(s.inputs.position);
               if(typeof pos!=='number'||!Number.isInteger(pos)||pos<1||pos>items.length+1)throw Error('Invalid Lua insertion position');
-              items.splice(pos-1,0,ev(s.inputs.value));emit(s,'Insert at '+pos,[name]);break;
+              items.splice(pos-1,0,resolveValue(s.inputs.value));
+              snapshots.delete(items);
+              emit(s,'Insert at '+pos,[name]);break;
             }
             const key=f.index??f.key;
             const saved=new Map([key,f.item].filter(Boolean).map(n=>[n,vars.get(n)]));
@@ -417,9 +530,10 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
             }
             break;
           }
-          const vals = m?.sim?.startsWith('list_') ? [] : Object.values(s.inputs).map(ev); const changed: string[] = [];
+          const assigning=m?.sim==='assign'||m?.sim==='outer_assign'||s.block==='r.right_assign'||s.block==='typescript.typed';
+          const vals = assigning||m?.sim?.startsWith('list_') ? [] : Object.values(s.inputs).map(ev); const changed: string[] = [];
           if(m?.sim==='outer_assign'){
-            const name=s.fields.name,value=vals[0];
+            const name=s.fields.name,value=transfer(s.inputs.value);
             // A top-level R function writes through its local bindings to the global frame.
             const global=frames[0];
             if(global)global.outer.set(name,value);
@@ -457,11 +571,16 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
             const key=s.fields.items,v=vars.get(key);
             if(typeof v!=='object'||!sets.has(v.ref))throw Error(key+' is not a set');
             const members=sets.get(v.ref)!;
-            if(!members.has(vals[0])){members.add(vals[0]);heap.get(v.ref)!.push(vals[0]);}
+            if(!members.has(vals[0])){
+              members.add(vals[0]);
+              const items=heap.get(v.ref)!;
+              items.push(vals[0]);
+              snapshots.delete(items);
+            }
             emit(s,'Add '+show(vals[0])+' to '+key,[key]);break;
           }
           if (m?.sim === 'assign' || s.block === 'r.right_assign' || s.block === 'typescript.typed') {
-            const value = vals[0] ?? 0;
+            const value = transfer(s.inputs.value);
             frames[frames.length-1]?.locals.add(s.fields.name);
             vars.set(s.fields.name, value);
             emit(s, s.fields.name + ' = ' + show(value), [s.fields.name]);
@@ -469,6 +588,24 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           }
           if (m?.sim?.startsWith('list_')) {
             const name = s.fields.name ?? s.fields.items;
+            if(m.sim==='list_nested'){
+              const literal=readRows(s.fields.items);
+              if(policy.assignment==='fixed'&&(!literal.rectangular||literal.dimensions.includes(0)))
+                throw Error('C arrays need rectangular, nonempty rows');
+              repeatedSlots+=literal.slots;
+              if(repeatedSlots>20000)throw Error('Nested arrays exceed the simulator memory budget');
+              const allocate=(row:Row):HeapReference=>{
+                const ref='0x'+(addr+=16).toString(16);
+                if(policy.assignment==='fixed')fixedArrays.add(ref);
+                const items:Val[]=[];
+                heap.set(ref,items);
+                for(const item of row)items.push(typeof item==='number'?item:allocate(item));
+                return {ref};
+              };
+              vars.set(name,allocate(literal.row));
+              emit(s,'Create '+literal.depth+'D array '+name,[name]);
+              break;
+            }
             if(m.sim==='list_repeat'){
               const count=Number(s.fields.count),value=Number(s.fields.value);
               if(!Number.isSafeInteger(count)||count<0||count>10000||!Number.isSafeInteger(value))
@@ -477,10 +614,13 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
               if(repeatedSlots>20000)throw Error('Repeated arrays exceed the simulator memory budget');
               const ref='0x'+(addr+=16).toString(16);
               heap.set(ref,Array(count).fill(value));vars.set(name,{ref});
+              if(policy.assignment==='move')fixedArrays.add(ref);
               emit(s,'Repeat '+value+' in '+name+' '+count+' times',[name]);break;
             }
             if (m.sim === 'list_new') { const ref = `0x${(addr += 16).toString(16)}`; heap.set(ref, (s.fields.items ?? '').split(',').filter((x) => x.trim()).map(Number)); vars.set(name, { ref }); emit(s, `new array ${name}`, [name]); break; }
-            const items = list({ k: 'var', n: name }); if (!items) throw new Error(`'${name}' is not an array`);
+            const target=binding(name);
+            if(typeof target!=='object')throw new Error(`'${name}' is not an array`);
+            const items=heap.get(target.ref)!;
             if (m.sim === 'list_each') {
               const key=s.fields.item,prior=vars.get(key);
               emit(s,'for each in '+name);
@@ -492,9 +632,16 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
               }finally{if(s.fields.items){if(prior===undefined)vars.delete(key);else vars.set(key,prior);}}
               break;
             }
-            if (m.sim === 'list_set') { const i = Math.trunc(num(ev(s.inputs.index))); if (i < 0 || i >= items.length) throw new Error(`Index ${i} is outside '${name}'`); items[i] = ev(s.inputs.value); }
-            else if (m.sim === 'list_pop') items.pop();
-            else items.sort((a, b) => num(a) - num(b));
+            if (m.sim === 'list_set') {
+              const i=arrayIndex(ev(s.inputs.index),items.length,name);
+              items[i]=transfer(s.inputs.value,target);
+            }
+            else if (m.sim === 'list_pop') {
+              if(fixedArrays.has(target.ref))throw Error('Cannot pop from a fixed-length array.');
+              items.pop();
+            }
+            else flat(items).sort((a, b) => num(a) - num(b));
+            snapshots.delete(items);
             emit(s, `${label} ${name}`, [name]); break;
           }
           for (const d of m?.defines ?? []) { const n = s.fields[d.arg]; if (n) { const given = m?.sim === 'input' ? inputs[nextInput++] ?? '' : ''; vars.set(n, d.type === 'str' ? given : Number(given) || 0); changed.push(n); } }

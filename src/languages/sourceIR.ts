@@ -96,7 +96,14 @@ export function sourceIR(text:string,lang:LanguageConfigJSON,options:ParseOption
       message:'Line '+line+' has '+count+' expression'+(count===1?'':'s')+
         ' without an exact source range. Review generated code for edits here.'});
   }
-  const facts=analyzeSyntax(lang.id,text,cst);
+  // Optional guidance must never prevent a valid program from opening.
+  let facts:ReturnType<typeof analyzeSyntax>=[];
+  try{facts=analyzeSyntax(lang.id,text,cst,span);}
+  catch(error){
+    const message='Semantic guidance unavailable for '+lang.id+': '+String(error);
+    issues.push({severity:'Warning',message});
+    parsed.report.diagnostics.push(message);
+  }
   return {
     parsed,cst,issues,byId,byStatement,ranges,unsupported,identity,
     facts,factsAtByte:spanLookup(facts,fact=>fact.span),

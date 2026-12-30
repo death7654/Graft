@@ -9,6 +9,7 @@ const vectors = arrays({
 
 export default {
   ...ruby, id: 'r', syntax:{grammar:'r',templateReader:true}, name: 'R', fileExtension: 'R', indexBase: 1,
+  collections:{assignment:'copy'},
   description: 'R scripts with left and right assignment, one-based vectors, functions and packages.',
   highlight: { lineComment: '#', keywords: ['if', 'else', 'for', 'while', 'function', 'return', 'next', 'break', 'in', 'library', 'source'] },
   len: 'length({a})', boolToInt: 'as.integer({a})',

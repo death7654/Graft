@@ -179,7 +179,7 @@ function Replay({steps,index,seek,close}:Props) {
   </>;
 }
 
-function Experiments({program,input}:Props) {
+function Experiments({program,input,lang}:Props) {
   const sites=inputSites(program);
   const [site,change]=useState(sites[0]?.i);
   const [size,setSize]=useState(2);
@@ -194,7 +194,7 @@ function Experiments({program,input}:Props) {
       {sites.map(s=><option key={s.i} value={s.i}>{s.name} = {s.value}</option>)}</select>
       <label>Start <input type="number" min={1} max={4096} value={size} onChange={e=>{setSize(+e.target.value);store([]);}}/></label>
       <button className="lab-action" disabled={!Number.isInteger(size)||size<1||size>4096} onClick={()=>{
-        try {report('');store([1,2,4,8,16].map(m=>experiment(program,site,size*m,input.split(/\s+/).filter(Boolean))));}
+        try {report('');store([1,2,4,8,16].map(m=>experiment(program,site,size*m,input.split(/\s+/).filter(Boolean),lang.collections)));}
         catch(e){report(String(e));store([]);}
       }}>Run five trials</button></nav>
     {error&&<p role="alert">{error}</p>}

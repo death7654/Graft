@@ -1,5 +1,6 @@
 import type { CodeLine, CustomBlockDef, Expr, LanguageConfigJSON, Stmt, VarType } from '../types';
 import { exprsOf, walkExpr, walkStmts } from '../types/ast';
+import {renderRows} from './nestedArray';
 
 type Fn = Extract<Stmt, { kind: 'function' }>;
 
@@ -66,6 +67,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     if ((v.type === 'int' && type === 'float') || (v.type === 'float' && type === 'int')) { v.type = 'float'; return; }
     if (v.type !== type) { v.mixed = true; if (strict) warn(`"${name}" holds both ${v.type === 'str' ? 'text' : v.type === 'list' ? 'a list' : 'numbers'} and ${type === 'str' ? 'text' : type === 'list' ? 'a list' : 'numbers'}, but ${l.name} needs one type per variable`); }
   };
+  const nested=new WeakSet<VarInfo>();
   const need = (def: CustomBlockDef | undefined) => def?.needs?.forEach((n) => { imports.add(n); });
   const visit = (s: Stmt, depth: number) => {
     switch (s.kind) {
@@ -74,6 +76,10 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
       case 'push': bind(s.name, 'list', 'push', depth); if (strict && typeOf(s.value) === 'str') warn(`Lists of text are not supported in ${l.name}; "${s.name}" can only hold numbers`); break;
       case 'for': bind(s.name, 'int', 'for', depth); break;
       case 'custom': { const d = ownDef(l, s.block); need(d); if (d?.import) { const x = fill(d.code.open, { lib: fieldVal(d, s.fields, 'lib') }); imports.add(x); } d?.defines?.forEach((x) => { const n = fieldVal(d, s.fields, x.arg); if (n) bind(n, x.type, d.declares ? 'declare' : 'custom', depth); }); break; }
+    }
+    if(s.kind==='custom'&&ownDef(l,s.block)?.sim==='list_nested'){
+      const info=vars.get(s.fields.name);
+      if(info)nested.add(info);
     }
     exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'custom') need(ownDef(l, x.block)); }));
   };
@@ -134,9 +140,21 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
       case 'str': return JSON.stringify(e.v);
       case 'var': return vars.get(e.n)?.type === 'list' ? lenOf(e, e.n) : e.n; // simulator reads a list variable as its length
       case 'not': { const t = l.not ?? '!{a}'; const s = fill(t, { a: ex(e.a, 99) }); return P >= 3 && P !== 99 && /^[A-Za-z]/.test(t) ? `(${s})` : s; }
-      case 'len': return lenOf(e.a, operand(e.a));
+      case 'len': {
+        let root=e.a;
+        while(root.k==='idx')root=root.a;
+        const value=operand(e.a);
+        if(l.id==='c'&&root.k==='var'&&nested.has(vars.get(root.n)!))
+          return '(int)(sizeof('+value+') / sizeof('+value+'[0]))';
+        return lenOf(e.a,value);
+      }
       case 'idx': {
         const base = l.indexBase ?? 0; const at: Expr = !base ? e.b : e.b.k === 'num' ? { k: 'num', v: e.b.v + base } : { k: 'bin', op: '+', a: e.b, b: { k: 'num', v: base } };
+        let root=e.a;
+        if(l.id==='r'){
+          while(root.k==='idx')root=root.a;
+          if(root.k==='var'&&nested.has(vars.get(root.n)!))return operand(e.a)+'[['+ex(at)+']]';
+        }
         return fill(l.idx ?? '{a}[{b}]', { a: operand(e.a), b: ex(at) });
       }
       case 'call': return `${e.name}(${e.args.map((a) => ex(a)).join(', ')})`;
@@ -241,6 +259,11 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         const def = ownDef(l, s.block);
         if (!def) { warn(`Block "${s.block}" is not available in ${l.name}`); put(d, `${cmt} unsupported: ${s.block}`, s.id); continue; }
         if (def.import) continue; // written at the top
+        if(def.sim==='list_nested'){
+          try{put(d,renderRows(l.id,s.fields.name,s.fields.items,s.fields.binding),s.id);}
+          catch(error){unsupported(d,String(error),s.id);}
+          continue;
+        }
         const open = fill(def.code.open, argMap(def, s.fields, s.inputs));
         // In C and C++, definitions and includes belong above main().
         const up = !!def.topLevel || !!(def.dynamic && d === bodyIndent && l.functions?.top && l.syntax?.topLevel && new RegExp(l.syntax.topLevel).test(open));

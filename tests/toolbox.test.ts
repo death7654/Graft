@@ -16,6 +16,8 @@ import {resolveModules} from '../src/languages/project';
 import {libraryItems,pageSize} from '../src/components/blockly/library';
 import {layout,toProgram,toolbox,TypeChecker} from '../src/components/blockly/BlocklyPane';
 import {registerPacks} from '../src/components/blockly/customBlocks';
+import {parseVector} from '../src/languages/modules/rust/typeBlocks';
+import {validatePack} from '../src/languages/pack';
 
 const rust=BUILTIN.find(l=>l.id==='rust')!;
 const python=BUILTIN.find(l=>l.id==='python')!;
@@ -23,6 +25,50 @@ beforeAll(async()=>{
   registerPacks(BUILTIN);
   await loadSyntax(async url=>new Uint8Array(await readFile(url.replace(/^\//,''))));
 },30000);
+
+it('checks known socket types while allowing unresolved variable expressions',()=>{
+  const ws=new Blockly.Workspace();
+  try{
+    const checker=new TypeChecker();
+    const input=ws.newBlock('cb_cpp__arr_set').getInput('index')!.connection!;
+    for(const [type,allowed] of [
+      ['num',true],['var_get',true],['str',false],['cb_python__py_input_text',false],
+      ['cb_python__py_int',true],['graft_rust_vec',false],
+    ] as const){
+      expect(checker.doTypeChecks(input,ws.newBlock(type).outputConnection!),type).toBe(allowed);
+    }
+  }finally{ws.dispose();}
+});
+
+it('rejects invalid socket declarations before registration',()=>{
+  const pack=BUILTIN.find(p=>p.id==='cpp')!;
+  for(const patch of [{inputType:'RustVec'},{inputType:'int',default:0.5},{inputType:'str',default:0}]){
+    const customBlocks=pack.customBlocks!.map(b=>b.id!=='arr_set'?b:{
+      ...b,args:b.args!.map(a=>a.name==='index'?{...a,...patch}:a)
+    });
+    expect(validatePack({...pack,customBlocks}).errors.join(' ')).toMatch(/inputType|default/);
+  }
+});
+
+it('preserves Rust type token boundaries and rejects unbalanced array dimensions',()=>{
+  expect(parseVector(' Vec < [ Vec < crate :: Row > ; 0 ] > ')).toBeDefined();
+  for(const malformed of ['V ec<i32>','Vec<i 32>','Vec<[i32;1 2]>','Vec<Vec<i32>','Vec<[i32;4294967296]>','Vec<i32>>'])
+    expect(parseVector(malformed),malformed).toBeUndefined();
+});
+
+it('checks both reads and writes before indexing the simulated heap',()=>{
+  setCustomIndex(BUILTIN);
+  const create={kind:'custom' as const,id:'a',block:'python.repeat_array',
+    fields:{name:'nums',count:'2',value:'7'},inputs:{},bodies:{}};
+  for(const index of [{k:'num',v:0.5},{k:'str',v:'0'},{k:'num',v:2},{k:'num',v:-1}] as const){
+    expect(()=>runProgram([create,{kind:'print',id:'read',value:{
+      k:'idx',a:{k:'var',n:'nums'},b:index
+    }}],10,simLookup)).toThrow(/Index/);
+    expect(()=>runProgram([create,{kind:'custom',id:'write',block:'python.arr_set',
+      fields:{name:'nums'},inputs:{index,value:{k:'num',v:5}},bodies:{}
+    }],10,simLookup)).toThrow(/Index/);
+  }
+});
 
 it('reopens nested vectors as composable Rust types and regenerates the edited declaration',()=>{
   expect(toolbox(rust).contents.map(c=>c.name)).toContain('Types');

@@ -3,6 +3,22 @@ import {readFileSync} from 'node:fs';
 import {BUILTIN} from '../src/languages/builtin';
 import {grammarLoadIssue,initSyntax,grammarKind} from '../src/languages/syntax';
 import {parseCode} from '../src/languages/dynamic';
+import {ImportCache} from '../src/languages/importCache';
+import {registerChecker} from '../src/languages/syntax';
+
+it('refreshes an unchanged file when a checker of the same kind replaces its provider',()=>{
+  const lang={...BUILTIN[0],id:'fixture',syntax:{grammar:'fixture'}};
+  const file={path:'same.py',text:'print(1)',mtime:1};
+  registerChecker('fixture','parser',()=>({diagnostics:[]}));
+  const read=new ImportCache().reader([lang]);
+  const original=read(file,lang);
+  expect(original.error).toBeUndefined();
+  expect(read(file,lang)).toBe(original);
+  registerChecker('fixture','parser',()=>({diagnostics:[{line:1,col:1,message:'changed grammar'}]}));
+  const updated=read(file,lang);
+  expect(updated.error?.msg).toContain('changed grammar');
+  expect(read(file,lang)).toBe(updated);
+});
 
 it('isolates incompatible binaries, reports degraded parsing and recovers on retry',async()=>{
   const python=BUILTIN.find(l=>l.id==='python')!;

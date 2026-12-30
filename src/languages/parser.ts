@@ -1,5 +1,6 @@
 import type { CustomArg, CustomBlockDef, Expr, LanguageConfigJSON, Stmt, Template } from '../types';
 import {implicitLoopStart,implicitNumber} from './implicitOperands';
+import {parseRows} from './nestedArray';
 import { usesVar } from '../types/ast';
 import { commentPrefix, DEFAULT_ITER } from './generator';
 
@@ -129,7 +130,11 @@ export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
         e={k:'idx',a:e,b};
       }
       else if (t[i] === '[') {
-        i++; let b = lvl(0); if (t[i++] !== ']') throw new Error('Missing a closing ]');
+        i++;
+        const double=l.id==='r'&&t[i]==='[';
+        if(double)i++;
+        let b = lvl(0);
+        if(t[i++]!==']'||(double&&t[i++]!==']'))throw new Error('Missing a closing ]');
         const base = l.indexBase ?? 0; // blocks count from 0, so undo the language's offset
         if (base) b = b.k === 'num' ? { k: 'num', v: b.v - base } : b.k === 'bin' && b.op === '+' && b.b.k === 'num' && b.b.v === base ? b.a : { k: 'bin', op: '-', a: b, b: implicitNumber(base,'indexBase') };
         e = { k: 'idx', a: e, b };
@@ -239,7 +244,7 @@ function compileLanguage(l: LanguageConfigJSON): Compiled {
   if(l.id==='python')rules.push({kind:'iterate',re:/^for\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)?)\s+in\s+(.+):$/,
     groups:[{key:'name',kind:'text'},{key:'to',kind:'expr'}]});
   for (const d of l.customBlocks ?? []) {
-    if (d.shape === 'value' || d.dynamic) continue; if (d.code.close) closers.add(d.code.close.trim());
+    if (d.shape === 'value' || d.dynamic || d.sim==='list_nested') continue; if (d.code.close) closers.add(d.code.close.trim());
     for (const p of [d.code.open, ...(d.code.alts ?? [])]) { const c = compile(p.trim(), argSlot(d.args ?? [])); rules.push({ kind: 'custom', ...c, def: d }); }
   }
   // A list constructor such as x <- c(1, 2) also looks like an ordinary assignment.
@@ -303,6 +308,7 @@ export { parseCode, parseCode as parseLines } from './dynamic';
 /** The line reader. `header` skips tidying, for reading one statement header at a time. */
 export function lowerLines(text: string, l: LanguageConfigJSON, header = false, record = false): { prog?: Stmt[]; error?: { line: number; msg: string } } {
   const C = compileLanguage(l); const cmt = commentPrefix(l);
+  const nested=l.customBlocks?.some(d=>d.sim==='list_nested');
   const root: Stmt[] = []; const stack: Frame[] = [{ record, mode: 'indent', col: -1, body: root }];
   const top = () => stack[stack.length - 1]; const listNames = new Set<string>();
   const lines = text.split('\n');
@@ -316,6 +322,8 @@ export function lowerLines(text: string, l: LanguageConfigJSON, header = false, 
       const fx = l.functions;
       const isElseLine = !!((C.elseRe && C.elseRe.test(s)) || (C.elseifRe && C.elseifRe.test(s)));
       const dedent = () => { if (!isElseLine) while (top().mode === 'indent' && top().col >= col && top().col >= 0) stack.pop(); };
+      const rows=nested&&parseRows(l.id,s,id);
+      if(rows){dedent();top().body.push(rows);continue;}
       if (fx?.top && s.endsWith(');') && new RegExp(`^(${Object.values(fx.types ?? {}).map(esc).join('|')})\\s*[A-Za-z_]\\w*\\s*\\(`).test(s)) continue; // prototype
       if (fx) { // functions are read before skip rules, so "return 0;" inside a function is kept
         const types = fx.types ? Object.values(fx.types).map(esc).join('|') : '';

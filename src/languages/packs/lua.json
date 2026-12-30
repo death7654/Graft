@@ -1,5 +1,6 @@
 {
   "id": "lua",
+  "collections": {"assignment":"share"},
   "name": "Lua",
   "version": "2.0",
   "fileExtension": "lua",

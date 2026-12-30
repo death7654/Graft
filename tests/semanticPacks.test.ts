@@ -1,4 +1,7 @@
-import {beforeAll,expect,it} from 'vitest';
+import {beforeAll,expect,it,vi} from 'vitest';
+import rustExtension from '../src/languages/modules/rust/semantic';
+import {validatePack} from '../src/languages/pack';
+import {simulatorIssues} from '../src/languages/simulatorContract';
 import {readFile} from 'node:fs/promises';
 import {BUILTIN} from '../src/languages/builtin';
 import {semanticNotes} from '../src/languages/semanticNotes';
@@ -15,6 +18,49 @@ beforeAll(async()=>{
 const pack=(id:string)=>BUILTIN.find(lang=>lang.id===id)!;
 it('registers a distinct semantic extension per built-in pack',()=>{
   expect(semanticLanguages).toEqual(BUILTIN.map(lang=>lang.id).sort());
+});
+
+it('checks simulator contracts across the complete built-in catalog',()=>{
+  expect(BUILTIN).toHaveLength(11);
+  for(const p of BUILTIN)for(const block of p.customBlocks??[])
+    expect(simulatorIssues(block),p.id+'.'+block.id).toEqual([]);
+});
+
+it.each([
+  [{sim:'imaginary'},'unknown simulator operation'],
+  [{sim:'constructor'},'unknown simulator operation'],
+  [{sim:'falsey'},'requires a value block'],
+  [{sim:'list_set'},'requires input index'],
+  [{sim:'list_each'},'requires a container'],
+  [{valueType:'untyped'},'unknown valueType'],
+  [{sim:'increment',nativeOnly:true},'conflicts with native'],
+])('refuses invalid simulator contracts %j',(override,reason)=>{
+  const p=pack('cpp');
+  const block=p.customBlocks!.find(b=>b.sim==='increment')!;
+  const result=validatePack({...p,customBlocks:p.customBlocks!.map(b=>b===block?{...b,...override}:b)});
+  expect(result.pack).toBeUndefined();
+  expect(result.errors.join(' ')).toContain(reason);
+});
+
+it('keeps the parsed program when an extension reports incorrect UTF-8 offsets or duplicates',()=>{
+  const text='// 🌱\npub fn demo() {}';
+  const rust=pack('rust');
+  const normal=sourceIR(text,rust);
+  expect(normal.facts).toHaveLength(1);
+  const analyze=rustExtension.analyze;
+  const spy=vi.spyOn(rustExtension,'analyze');
+  try{
+    for(const duplicate of [false,true]){
+      spy.mockImplementationOnce((source,tree)=>{
+        const [fact]=analyze(source,tree);
+        return duplicate?[fact,fact]:[{...fact,span:{...fact.span,byteStart:fact.span.start}}];
+      });
+      const doc=sourceIR(text,rust);
+      expect(doc.parsed.prog).toEqual(normal.parsed.prog);
+      expect(doc.facts).toEqual([]);
+      expect(doc.parsed.report.diagnostics.join(' ')).toContain(duplicate?'Duplicate semantic':'Inconsistent semantic');
+    }
+  }finally{spy.mockRestore();}
 });
 
 const examples=[

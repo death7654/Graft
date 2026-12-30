@@ -1,12 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {stagePackBlocks} from '../components/blockly/customBlocks';
-import { BUILTIN } from '../languages/builtin';
+import { BUILTIN,blockRegistry } from '../languages/builtin';
+import {syntaxOf} from '../languages/syntax';
 import {packLimits,readPackFile} from '../languages/packLimits';
 import { validatePack, type PackReport } from '../languages/pack';
 import { packStore } from '../services/tauriBridge';
 import type { LanguageConfigJSON } from '../types';
 
 export interface InstallReport extends PackReport { installed: LanguageConfigJSON[] }
+
+function compatiblePack(value:unknown):PackReport{
+  const result=validatePack(value);
+  if(!result.pack)return result;
+  const manifest=blockRegistry.get(result.pack.id);
+  if(manifest&&syntaxOf(result.pack)?.grammar!==manifest.grammar)
+    return {warnings:result.warnings,errors:['syntax.grammar: '+result.pack.id+' requires '+manifest.grammar+
+      '. Use a distinct pack ID for a different grammar.']};
+  const defaults=BUILTIN.find(p=>p.id===result.pack?.id)?.collections;
+  if(defaults&&!result.pack.collections)result.pack={...result.pack,collections:defaults};
+  return result;
+}
 
 /** Built-in languages plus the user's own packs, loaded from disk (desktop) or browser storage, and installable at any time. */
 export function useLanguagePacks() {
@@ -21,7 +34,7 @@ export function useLanguagePacks() {
       const ok: LanguageConfigJSON[] = []; const bad: string[] = [];
       for (const it of items) {
         try {
-          const r=validatePack(readPackFile(it.text).value);
+          const r=compatiblePack(readPackFile(it.text).value);
           if(!r.pack)throw Error(r.errors[0]);
           const id=r.pack.id.toLowerCase();
           if(id.length>64||ok.some(p=>p.id.toLowerCase()===id)||
@@ -64,7 +77,7 @@ export function useLanguagePacks() {
           if(!list.length)errors.push(file.name+': empty language list');
           list.forEach((value,i)=>{
             const label=file.name+' #'+(i+1);
-            const r=validatePack(value);
+            const r=compatiblePack(value);
             errors.push(...r.errors.map(e=>label+': '+e));
             warnings.push(...r.warnings.map(w=>label+': '+w));
             if(!r.pack)return;

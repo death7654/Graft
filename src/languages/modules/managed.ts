@@ -6,6 +6,7 @@ export function managed(java:boolean) {
   const list=java?'ArrayList<Integer>':'List<int>';
   const name=java?'Java':'C#';
   return {
+    collections:{assignment:'share'},
     id:java?'java':'csharp',syntax:{grammar:java?'java':'csharp',templateReader:true},name,version:'1.0',fileExtension:java?'java':'cs',indent:'    ',
     description:name+' console programs with static methods and integer lists.',
     highlight:{lineComment:'//',keywords:['if','else','for','while','return','new','static','void','int','double',str,'class','public','private','break','continue']},

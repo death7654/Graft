@@ -1,7 +1,8 @@
+import './rowsField';
 import {languageWords} from '../../languages/highlight';
 import {rustTypeBlocks,vectorSocket} from '../../languages/modules/rust/typeBlocks';
 import * as Blockly from 'blockly';
-import type { CategoryDef, CustomBlockDef, LanguageConfigJSON } from '../../types';
+import type { CategoryDef, CustomBlockDef, LanguageConfigJSON, VarType } from '../../types';
 
 /** Turns the customBlocks of language packs into real Blockly blocks, and remembers which pack block each Blockly type came from. */
 export interface Reg { key: string; type: string; pack: LanguageConfigJSON; def: CustomBlockDef; colour: number | string }
@@ -21,9 +22,10 @@ const hslHex = (h: number, s = 0.55, l = 0.5) => {
 export const toHex = (c: number | string): string => (typeof c === 'number' ? hslHex(((c % 360) + 360) % 360) : /^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
 export const categoryColour = (c: CategoryDef): string => BUILTIN_COLOURS[c.id] ?? toHex(c.colour);
 
+const socket:Record<VarType,string>={int:'Number',float:'Number',str:'String',list:'Array'};
 const argJson = (a: NonNullable<CustomBlockDef['args']>[number]): Record<string, unknown> => {
   switch (a.kind) {
-    case 'input': return { type: 'input_value', name: a.name };
+    case 'input': return { type: 'input_value', name: a.name, ...(a.inputType?{check:socket[a.inputType]}:{}) };
     case 'body': return { type: 'input_statement', name: a.name };
     case 'number': return { type: 'field_number', name: a.name, value: Number(a.default ?? 0) || 0, precision: 1 };
     case 'dropdown': return { type: 'field_dropdown', name: a.name, options: (a.options ?? []).map((o) => [o, o]) };
@@ -34,7 +36,11 @@ const argJson = (a: NonNullable<CustomBlockDef['args']>[number]): Record<string,
 const blockJson = (r: Reg): Record<string, unknown> => {
   const d = r.def; const order = [...d.message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]); const args = d.args ?? [];
   let message0 = d.message.replace(/%/g, '%%').replace(/\{(\w+)\}/g, (_, k: string) => `%${order.indexOf(k) + 1}`);
-  const args0 = order.map((k) => args.find((a) => a.name === k)).filter((a): a is NonNullable<typeof a> => !!a).map(a=>r.key==='rust.typed_vec'&&a.name==='vectorType'?vectorSocket:d.sim==='list_repeat'&&a.name==='count'?{...argJson(a),min:0,max:10000}:argJson(a));
+  const args0 = order.map((k) => args.find((a) => a.name === k)).filter((a): a is NonNullable<typeof a> => !!a).map(a=>{
+    if(d.sim==='list_nested' && a.name==='items') return {...argJson(a),type:'graft_rows'};
+    if(r.key==='rust.typed_vec' && a.name==='vectorType') return vectorSocket;
+    return d.sim==='list_repeat'&&a.name==='count'?{...argJson(a),min:0,max:10000}:argJson(a);
+  });
   const words=languageWords(r.pack.id);
   if(d.dynamic&&words.length&&['code','wrap','native_unit'].includes(d.id)){
     const label=d.id==='wrap'?'scope':d.id==='native_unit'?'source':'expression';
@@ -49,7 +55,7 @@ const blockJson = (r: Reg): Record<string, unknown> => {
     }
   }
   return { type: r.type, message0, args0, colour: toHex(r.colour), tooltip: d.tooltip ?? '', inputsInline: d.shape !== 'container',
-    ...(d.shape === 'value' ? { output: null } : { previousStatement: null, nextStatement: null }) };
+    ...(d.shape === 'value' ? { output: d.valueType?socket[d.valueType]:null } : { previousStatement: null, nextStatement: null }) };
 };
 
 // Exercise the same Blockly JSON builder in a disposable workspace before

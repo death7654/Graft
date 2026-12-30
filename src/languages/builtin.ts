@@ -1,4 +1,5 @@
 import {repeatedArray} from './repeatedArray';
+import {nestedArray} from './nestedArray';
 import type { LanguageConfigJSON } from '../types';
 import { validatePack } from './pack';
 
@@ -17,12 +18,14 @@ function extend(raw: unknown) {
   const customBlocks = [...(pack.customBlocks ?? []), ...(additions ?? [])].map(block =>
     Object.prototype.hasOwnProperty.call(lessons, block.id) ? {...block, lesson: lessons[block.id]} : block);
   const repeat=repeatedArray(pack.id);
+  const nested=nestedArray(pack.id);
   const categories=pack.categories.map(c=>({...c,blocks:[...c.blocks]}));
-  if(repeat){
-    customBlocks.push(repeat);
+  for(const constructor of [repeat,nested]){
+    if(!constructor)continue;
+    customBlocks.push(constructor);
     const arrays=categories.find(c=>c.id==='arrays');
-    if(arrays)arrays.blocks.push(repeat.id);
-    else categories.push({id:'arrays',name:'Arrays',colour:260,blocks:[repeat.id]});
+    if(arrays)arrays.blocks.push(constructor.id);
+    else categories.push({id:'arrays',name:'Arrays',colour:260,blocks:[constructor.id]});
   }
   if(additions)categories.push({id:'idioms',name:pack.name,colour:235,blocks:additions.map(b=>b.id)});
   return {...pack,customBlocks,categories};

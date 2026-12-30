@@ -17,6 +17,41 @@ const rootForTest=()=>{
 };
 afterEach(()=>{vi.restoreAllMocks();localStorage.removeItem('graft-packs');});
 
+it('migrates saved packs in memory and persists the current schema only on install',async()=>{
+  const old={...lua,id:'older',version:'7.8',fileExtension:'.lua',extensions:['.Lua','luax','.LUAX']};
+  const original=JSON.stringify({older:JSON.stringify(old)});
+  localStorage.setItem('graft-packs',original);
+  const view=rootForTest();
+  try{
+    await view.mount();
+    const loaded=view.api().langs.find(p=>p.id==='older')!;
+    expect(loaded).toMatchObject({version:'7.8',schema_version:2,fileExtension:'lua',extensions:['luax']});
+    expect(loaded.customBlocks?.filter(b=>b.id==='wrap')).toHaveLength(1);
+    expect(localStorage.getItem('graft-packs')).toBe(original);
+    await act(async()=>{
+      const result=await view.api().install([{name:'old.json',text:JSON.stringify({...old,schema_version:1})}]);
+      expect(result.errors).toEqual([]);
+    });
+    const stored=JSON.parse(JSON.parse(localStorage.getItem('graft-packs')!).older);
+    expect(stored).toEqual(loaded);
+    expect(view.api().langs.find(p=>p.id==='older')).toEqual(loaded);
+  }finally{view.close();}
+});
+
+it('rejects incompatible formats and grammar overrides without replacing the catalog',async()=>{
+  const view=rootForTest();
+  try{
+    await view.mount();
+    for(const change of [{schema_version:3},{schema_version:'2'},{schema_version:null},
+      {syntax:{grammar:'rust'}},{fileExtension:'../lua'}]){
+      const result=await view.api().install([file('valid'),{name:'bad',text:JSON.stringify({...lua,...change})}]);
+      expect(result.errors.length).toBeGreaterThan(0);
+      expect(result.installed).toEqual([]);
+      expect(localStorage.getItem('graft-packs')).toBeNull();
+    }
+  }finally{view.close();}
+});
+
 it('validates the entire selection before publishing or writing',async()=>{
   const view=rootForTest();
   try{

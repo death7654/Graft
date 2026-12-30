@@ -22,25 +22,36 @@ export const rustTypeItems=[
 
 type TypeState={type:string;fields?:{TYPE:string}|{SIZE:number};inputs?:{ELEMENT:{block?:TypeState;shadow:TypeState}}};
 export function parseVector(value:string){
-  let raw=value.replace(/\s+/g,'');
-  if(!raw.startsWith('Vec<'))return;
-  const layers:(number|null)[]=[];
-  while(layers.length<128){
-    if(raw.startsWith('Vec<')&&raw.endsWith('>')){
-      layers.push(null);raw=raw.slice(4,-1);
-    }else if(raw.startsWith('[')&&raw.endsWith(']')){
-      const sep=raw.lastIndexOf(';'),size=raw.slice(sep+1,-1);
-      if(sep<2||!/^\d+$/.test(size)||Number(size)>4294967295)return;
-      layers.push(Number(size));raw=raw.slice(1,sep);
-    }else break;
+  // Read each delimiter once. Whitespace may separate tokens, never identifiers.
+  let offset=0;
+  const take=(pattern:RegExp)=>{
+    pattern.lastIndex=offset;
+    const match=pattern.exec(value);
+    if(match)offset=pattern.lastIndex;
+    return match?.[1];
+  };
+  const layers:string[]=[];
+  const opening=/\s*(Vec\s*<|\[)/y;
+  for(let token=take(opening);token;token=take(opening)){
+    if(layers.length===128)return;
+    layers.push(token);
   }
-  if(!scalarPattern.test(raw))return;
+  if(!layers.length||layers[0]==='[')return;
+  const name=take(/\s*([A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*)/y);
+  if(!name)return;
+  const raw=name.replace(/\s/g,'');
   let child:TypeState|undefined;
-  for(const size of layers.reverse()){
+  for(const layer of layers.reverse()){
+    let size:number|null=null;
+    if(layer==='['){
+      const length=take(/\s*;\s*(\d+)\s*\]/y);
+      if(!length||Number(length)>4294967295)return;
+      size=Number(length);
+    }else if(!take(/\s*(>)/y))return;
     const inputs={ELEMENT:child?{block:child,shadow:leaf('i32')}:{shadow:leaf(raw)}};
     child=size===null?{type:vec,inputs}:{type:array,fields:{SIZE:size},inputs};
   }
-  return child;
+  return value.slice(offset).trim()?undefined:child;
 }
 export function vectorInput(value='Vec<Vec<i32>>'){
   const block=parseVector(value);

@@ -1,7 +1,7 @@
 import type { LanguageConfigJSON } from '../types';
 import type { Reader } from './importProject';
 import {SCHEMA_VERSION,blockRegistry} from './contracts';
-import {grammarKind,SyntaxSession} from './syntax';
+import {grammarBinding,grammarKind,SyntaxSession} from './syntax';
 import { parseCode } from './parser';
 
 function hash(text:string){
@@ -12,7 +12,7 @@ function hash(text:string){
 
 // Lives only in a worker. postMessage clones the result, so consumers cannot mutate cached trees.
 export class ImportCache {
-  private entries=new Map<string,{source:string;session:SyntaxSession;hash:number;mtime?:number;result:ReturnType<Reader>}>();
+  private entries=new Map<string,{binding?:object;source:string;session:SyntaxSession;hash:number;mtime?:number;result:ReturnType<Reader>}>();
   private characters=0;
   private config='';
   constructor(private readonly capacity=2_000_000,private readonly maxFiles=5000) {}
@@ -27,8 +27,9 @@ export class ImportCache {
     return (file,lang)=>{
       const key=lang.id+'\0'+file.path;
       const digest=hash(file.text);
+      const binding=grammarBinding(lang);
       let prior=this.entries.get(key);
-      if(prior&&prior.result.report?.schema_version!==SCHEMA_VERSION){
+      if(prior&&(prior.binding!==binding||prior.result.report?.schema_version!==SCHEMA_VERSION)){
         prior.session.dispose();
         this.entries.delete(key);
         this.characters-=prior.source.length;
@@ -51,7 +52,7 @@ export class ImportCache {
           this.entries.get(oldest)!.session.dispose();
           this.entries.delete(oldest);
         }
-        this.entries.set(key,{source:file.text,result,session,hash:digest,mtime:file.mtime});
+        this.entries.set(key,{binding,source:file.text,result,session,hash:digest,mtime:file.mtime});
         this.characters+=file.text.length;
       } else session.dispose();
       return result;

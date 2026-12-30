@@ -5,8 +5,8 @@
 | Gate | Scope | Current implementation and remaining gate |
 |---|---|---|
 | [x] 1 | Core | src/types/ast.ts, src/languages/{dynamic,patch,presence,sdk}.ts, src/App.tsx. ADR 0001 covers source provenance. Checkpoint 45 verifies supported core workflows on Windows. |
-| [~] 2 | Modules | src/languages/{pack,contracts,modules}, src-tauri/src/contracts.rs. Certify grammar inventories and isolated extensions. |
-| [ ] 3 | Blocks | src/components/blockly, src/languages/repeatedArray.ts. Verify typed sockets and collection semantics. |
+| [x] 2 | Modules | Checkpoints 1–6 cover grammar inventories, extension admission and failure isolation, semantic validation, pack migration and integrated regression. |
+| [~] 3 | Blocks | src/components/blockly, src/languages/repeatedArray.ts. Verify typed sockets and collection semantics. |
 | [ ] 4 | Synchronization | src/languages/patch.ts and structuralPatch.ts verify token and selected structural edits. Unmapped changes require separate generated output. |
 | [ ] 5 | Functions | src/languages/startPoint.ts and presence.ts. Verify target persistence and lexical scope. |
 | [ ] 6 | Scale | src/languages/importCache.ts, syntax.ts. Measure worker budgets and million-line indexing. |
@@ -487,3 +487,78 @@ The review found a last-frame recovery risk. New, project open, source import an
 - Generated C/C++ runs stage original project headers at relative paths and add include search paths for the source directory, project root and include directory. Preserved local includes avoid regenerating directly included definitions. Generated files take precedence on a header path collision.
 - `npm test -- tests/nativeHeaders.test.ts tests/toolbox.test.ts tests/sourceIR.test.ts` passed 72 tests, including actual C++ compilation and execution in both modes and Java/C# entry marker checks. `npm run typecheck` passed. No desktop rebuild. Header contents use imported source. Custom build-system include paths and conditional entry selection remain outside this test.
 - Planning estimate is six checkpoints total. Remaining work covers extension boundaries and resource limits, semantic validation, compatibility and migration, then integrated acceptance. This estimate may change with findings.
+
+## Phase 2 checkpoint 3 (selection and pack admission)
+
+- Selecting generated code uses a cached line-offset index to reveal and highlight its Blockly statement. Selecting a block scrolls the editor to the corresponding line. Value inputs use their containing statement. Multiline output, closing delimiters, else branches and generated entry headers are mapped. Playback takes priority. Draft text and unmapped scaffolding have no reliable link.
+- New installs allow 64 files or packs per batch, 8 MiB total input, 2 MiB per file, depth 32, 50,000 JSON values per file, 512 custom blocks, 64 arguments per block and 512 characters per pattern. The serialized pack is checked before persistence. Stored packs are validated and staged individually on startup. Conflicting or malformed packs are reported without discarding healthy siblings.
+- The targeted app, packTransaction, sourceIR and toolbox run passed 73 tests with one integration test failure. The test used visual select() instead of Blockly common.setSelected(). After fixing the test and the entry lookup type, npm test -- tests/app.test.tsx passed and npm run typecheck passed. No desktop build.
+- Frontend admission limits do not bound regex execution time or sandbox native programs. Checkpoint 4 covers semantic validation. Checkpoints 5 and 6 cover migrations and integrated acceptance.
+
+## Phase 2 checkpoint 4 (semantic validation)
+
+- Pack validation checks declared simulator operations, compatible block shapes, required fields and expression inputs, definition types, and contradictory native-only settings before registration. The operation table is checked against the TypeScript simulator operation union.
+- Source IR checks semantic offsets against its existing UTF-8 boundary index and rejects repeated facts with identical spans and serialized payloads. A failing semantic analyzer returns no guidance for that document and adds a warning to the source issues and presence report. The parsed program remains available.
+- npm test -- tests/semanticPacks.test.ts tests/packTransaction.test.tsx tests/sourceIR.test.ts tests/languageFeatures.test.ts passed 70 tests across four files. npm run typecheck passed. All eleven built-in catalogs passed contract checks. No desktop build.
+- These checks validate structure and source positions. Runtime equivalence and untrusted code isolation remain separate concerns. Older third-party packs with invalid simulator settings now require correction. Compatibility and migration are next.
+
+## Phase 2 checkpoint 5 (compatibility and migrations)
+
+- Legacy JSON packs load as schema 1. Validation normalizes suffixes before syntax registration and returns schema 2 without changing the author version. Startup leaves stored files intact. Reinstall persists the normalized format. Invalid schemas and incompatible grammar overrides fail before batch publication.
+- Worker caches discard stale results and trees when a provider changes, including replacements with the same grammar kind. See LANGUAGE_PACKS.md for format rules.
+- With GRAFT_REQUIRE_GRAMMARS=1, npm test -- tests/grammarIsolation.test.ts tests/packTransaction.test.tsx tests/grammarModules.test.ts tests/structural.test.ts tests/custom.test.ts tests/semanticPacks.test.ts passed 119 tests. npm run typecheck passed.
+
+## Phase 2 checkpoint 6 (integrated acceptance)
+
+- With GRAFT_REQUIRE_GRAMMARS=1 and GRAFT_REQUIRE_NATIVE=1, npm test ran 650 tests in 53 files. 649 passed and Ruby transitive modules exceeded the default five-second timeout at 5.15 seconds. No skips. Each native module subprocess now has a 15-second timeout and the test allows 40 seconds for compilation, execution and cleanup.
+- npm test -- tests/modules.test.ts -t "executes transitive modules" passed all six selected tests. Six unrelated tests were filtered out. All cases passed across these runs. No second full run or desktop build.
+- Lua used a temporary host for the installed Lua 5.4 DLL. RubyGems and R emitted configuration warnings. This verifies the supported module workflows, including admission and error isolation. It does not certify native sandboxing, arbitrary third-party code or complete executable coverage of every language dialect.
+
+## Phase 3 checkpoint 1 (implementation pending verification)
+
+- Added optional inputType declarations to custom block arguments. Blockly uses valueType for results and distinguishes numeric, text and array sockets while leaving untyped variables connectable. C, C++ and Rust array write indexes, Lua insertion positions and Ruby repetition counts use numeric sockets.
+- Rust nested vector type parsing now scans delimiters once and preserves identifier boundaries. Portable simulated array reads and writes reject out-of-range and non-integer indexes. Negative Python indexing and nested heap values are not modeled.
+- Added toolbox regression cases for socket compatibility, invalid pack declarations, Rust types and simulated reads and writes. No tests, type checks or builds run in this pass. The checkpoint remains unverified.
+
+## Phase 3 checkpoint 2 (nested simulator collections, pending verification)
+
+- Rows now retain references through push, array assignment, variable assignment, indexed reads, loop bindings and user-defined function calls. The memory view displays references and compares individual cells with the previous snapshot. Unchanged heap rows share trace storage.
+- Portable array printing limits expansion and marks cycles. Numeric operations that require flat arrays reject nested references. This is a shared-reference teaching model. It does not reproduce Rust moves, C++ value copying or each language's collection display format. Nested literal lowering remains open.
+- Added tests/nestedCollections.test.ts. No tests, type checks or builds run in this pass.
+
+Estimated Phase 3 checkpoints
+
+1. Typed sockets and nested type parsing (implemented, pending verification).
+2. Nested collection execution and heap display (implemented, pending verification).
+3. Language-specific collection semantics and ownership.
+4. Nested literal parsing and code generation.
+5. Block editing, persistence and learning guidance.
+6. Integrated acceptance and performance measurements.
+
+## Phase 3 checkpoint 3 (collection behavior, pending verification)
+
+- Added pack-specific collection assignment policies to the main simulator, block guide and experiments. C++ and R copy rows within a bounded allocation budget. Rust tracks moved vector bindings and rejects indexed vector moves and fixed array resizing. C rejects direct whole-array assignment. Python and Ruby support negative list indexes within bounds.
+- Added regression cases to tests/nestedCollections.test.ts. No tests, type checks or builds run in this pass.
+- This covers direct simulated operations only. Function argument ownership, lifetime analysis, general C pointer semantics and complete native collection behavior remain outside this implementation. Next is checkpoint 4 for nested literals and generation.
+
+## Phase 3 checkpoint 4 (nested literals and generation)
+
+- All 11 built-ins now have an Arrays toolbox block for nested integer literals. The block stores bracketed data and creates separate rows in simulator memory. Its reader and generator handle the supported declarations, including Rust vectors, C++ vectors, R lists of vectors and rectangular C arrays. JavaScript and TypeScript preserve let, const and var.
+- Limits are signed 32-bit integers, 32 dimensions, 200,000 input characters and 20,000 row and element slots. C requires rectangular nonempty rows. Arbitrary expressions, mixed-depth literals, other initializer dialects and general multiline template parsing remain outside this reader. The block currently uses one editable literal field.
+- With grammar coverage required, npm test -- tests/nestedLiterals.test.ts tests/nestedCollections.test.ts tests/toolbox.test.ts passed 66 tests. This includes the earlier socket, nested reference and ownership cases.
+- With native and grammar coverage required, npm test -- tests/nestedLiterals.test.ts tests/e2e.test.ts -t 'nested cell|nested integer rows|keeps const' passed 24 selected tests. All 11 native implementations printed -2 for the same cell. 85 unrelated cases were filtered. Lua used a temporary host for the installed Lua 5.4 library. R and RubyGems emitted configuration warnings. npm run typecheck passed. No desktop build.
+- Two planned checkpoints remain, editing and persistence with learning guidance, then integrated acceptance and performance measurements.
+
+## Phase 3 checkpoint 5 (nested array editing and persistence)
+
+- Select the nested array data field to edit individual cells, navigate leaf rows or reshape the array with bracketed data. Index labels use the active language's index base. The live declaration preview shows how the data maps to source.
+- The editor displays eight cells per page. Apply writes the existing items field once, preserving the serialized format and grouping edits into one undo step. Cancellation discards the draft. Invalid integers and incompatible C shapes prevent Apply.
+- npm test -- tests/arrayEditor.test.tsx tests/nestedLiterals.test.ts tests/toolbox.test.ts passed 54 tests. npm run typecheck passed. Coverage includes headless Blockly undo, redo and reload plus jsdom dialog interaction. Opening the editor from a rendered workspace still needs a browser smoke test.
+- One planned checkpoint remains for integrated acceptance and performance measurements. No desktop build.
+
+## Phase 3 checkpoint 6 (integrated acceptance and performance)
+
+- node scripts/accept-arrays.mjs passed in isolated headless Chrome. The rendered Rust Blockly field opened the editor, Escape cancelled a draft, and Apply, Undo and Redo produced simulator output 42, 1 and 42. Use GRAFT_BROWSER=msedge to select installed Edge.
+- For a 100 by 190 integer matrix, the median of 11 browser runs was 0.6 ms for renderRows and 0.3 ms for simulator allocation and cell read. These local timings exclude UI rendering and native compilation.
+- npm test passed 688 tests in 56 files with 11 skipped. npm run typecheck passed. A targeted npm test -- tests/e2e.test.ts tests/modules.test.ts -t 'in lua' with GRAFT_REQUIRE_NATIVE=1 and a temporary host for the installed Lua 5.4 library passed all 15 selected cases. The host is outside the repo. RubyGems and R reported configuration warnings.
+- All six planned Phase 3 checkpoints are complete. The browser harness exercises the pane in isolation. Desktop integration and executable packaging were not run. The literal limits in checkpoint 4 remain.

@@ -195,7 +195,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       let external=saved.some(f=>f.libs?.trim());
       if (!external) walkStmts(full,s=>{ if (s.kind==='custom' && /\.(code|wrap)$/.test(s.block)) external=true; });
       return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), external,
-        new Map(other.map(f=>[f.path,f.text])),saved[active].hasMain&&requiresStart(lang.id)?'main()':'module'), error: '' }; }
+        new Map(other.map(f=>[f.path,f.text])),saved[active].hasMain&&requiresStart(lang.id)?'main()':'module',lang.collections), error: '' }; }
     catch (error) {
       // A malformed or unsupported program must not crash the React render tree.
       return { steps: [] as ReturnType<typeof runProgram>, error: error instanceof Error ? error.message : 'Program execution failed' };

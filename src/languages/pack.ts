@@ -1,4 +1,5 @@
 import { BUILTIN_KINDS, type BuiltinKind, type CustomBlockDef, type LanguageConfigJSON } from '../types';
+import {simulatorIssues} from './simulatorContract';
 
 /** Built-in block ids a pack's categories may list, and the statement kind each one generates. */
 export const BUILTIN_BLOCKS: Record<string, BuiltinKind | 'expr'> = {
@@ -18,14 +19,42 @@ const IDENT = /^[A-Za-z_]\w*$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export interface PackReport { pack?: LanguageConfigJSON; errors: string[]; warnings: string[] }
+export const PACK_SCHEMA_VERSION=2;
+
+// Older packs allowed a leading dot on the primary suffix. Normalize before
+// choosing syntax blocks and keep the first spelling of each extension.
+function migrateSuffixes(raw:Record<string,unknown>){
+  const primary=typeof raw.fileExtension==='string'?raw.fileExtension.replace(/^\./,''):raw.fileExtension;
+  const migrated={...raw,fileExtension:primary};
+  if(!Array.isArray(raw.extensions)||!raw.extensions.every(x=>typeof x==='string'))return migrated;
+  const seen=new Set([typeof primary==='string'?primary.toLowerCase():'']);
+  const extensions=raw.extensions.map(x=>x.replace(/^\./,'')).filter(x=>{
+    const key=x.toLowerCase();
+    if(!key||!/^[-\w+]+$/.test(key))return true; // validation must still reject malformed aliases
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
+  return {...migrated,extensions};
+}
 
 /** Checks a language pack and says exactly what is wrong, with the JSON path. Never throws. */
 export function validatePack(raw: unknown): PackReport {
   const errors: string[] = []; const warnings: string[] = [];
   const err = (p: string, m: string) => errors.push(`${p}: ${m}`); const warn = (p: string, m: string) => warnings.push(`${p}: ${m}`);
   if (!isObj(raw)) return { errors: ['The file must contain one JSON object (a language pack).'], warnings };
-  let p = raw as Record<string, unknown>;
-  const known = p.syntax !== undefined || ['py', 'js', 'c', 'cpp', 'lua', 'rs', 'R', 'r', 'rb', 'ts', 'java', 'cs'].includes(String(p.fileExtension));
+  const schema=raw.schema_version===undefined?1:raw.schema_version;
+  if(schema!==1&&schema!==PACK_SCHEMA_VERSION)
+    return {errors:['schema_version: unsupported pack format. Expected 1 or '+PACK_SCHEMA_VERSION+'.'],warnings};
+  let p:Record<string,unknown>=schema===1?migrateSuffixes(raw):raw;
+  if(p.collections!==undefined){
+    const policy=p.collections;
+    if(!isObj(policy)||typeof policy.assignment!=='string'||
+      !['share','copy','move','fixed'].includes(policy.assignment)||
+      (policy.negativeIndex!==undefined&&typeof policy.negativeIndex!=='boolean'))
+      err('collections','expected assignment share, copy, move or fixed and an optional boolean negativeIndex');
+  }
+  const known = p.syntax !== undefined || ['py', 'js', 'c', 'cpp', 'lua', 'rs', 'r', 'rb', 'ts', 'java', 'cs'].includes(String(p.fileExtension).toLowerCase());
   const own = Array.isArray(p.customBlocks) ? (p.customBlocks as CustomBlockDef[]) : [];
   if (known && Array.isArray(p.categories) && (p.customBlocks === undefined || Array.isArray(p.customBlocks)) && !own.some((b) => b?.id === 'code' || b?.id === 'wrap')) {
     p = { ...p,
@@ -47,7 +76,8 @@ export function validatePack(raw: unknown): PackReport {
   if (id && !/^[A-Za-z][\w-]*$/.test(id)) err('id', 'use letters, digits, - and _ only, starting with a letter');
   if (typeof p.indent !== 'string' || !p.indent) err('indent', 'required, e.g. "    " (four spaces)');
   const binary = str('binary'); if (binary && !['{a}', '{op}', '{b}'].every((x) => binary.includes(x))) err('binary', 'must contain {a}, {op} and {b}, e.g. "{a} {op} {b}"');
-  let ext = typeof p.fileExtension === 'string' ? p.fileExtension.replace(/^\./, '') : ''; if (!ext) { err('fileExtension', 'required, e.g. "py"'); ext = 'txt'; }
+  const ext=typeof p.fileExtension==='string'?p.fileExtension:'';
+  if(!/^[\w+-]+$/.test(ext))err('fileExtension','expected a file suffix such as "py"');
 
   const customs: CustomBlockDef[] = Array.isArray(p.customBlocks) ? (p.customBlocks as CustomBlockDef[]) : [];
   if (p.customBlocks !== undefined && !Array.isArray(p.customBlocks)) err('customBlocks', 'must be an array');
@@ -76,10 +106,21 @@ export function validatePack(raw: unknown): PackReport {
     if (b.code.close !== undefined && typeof b.code.close !== 'string') return err(at + '.code.close', 'expected text');
     if (b.code.alts !== undefined && (!Array.isArray(b.code.alts) || !b.code.alts.every(x => typeof x === 'string'))) return err(at + '.code.alts', 'expected text templates');
     const args = Array.isArray(b.args) ? b.args : [];
+    for(const issue of simulatorIssues(b))err(at+'.sim',issue);
     const names = new Set<string>();
     args.forEach((a, j) => {
       const aa = `${at}.args[${j}]`;
       if (!isObj(a) || typeof a.name !== 'string' || !IDENT.test(a.name)) return err(aa, 'needs an identifier "name"');
+      if(a.inputType!==undefined){
+        if(a.kind!=='input'||!['int','float','str','list'].includes(a.inputType))
+          err(aa+'.inputType','expected int, float, str or list on an input socket');
+        else if(a.default!==undefined){
+          const valid=a.inputType==='str'?typeof a.default==='string':
+            a.inputType==='list'?typeof a.default==='string'&&IDENT.test(a.default):
+            a.inputType==='int'?Number.isSafeInteger(a.default):Number.isFinite(a.default);
+          if(!valid)err(aa+'.default','invalid default for '+a.inputType+' input');
+        }
+      }
       if (a.pattern !== undefined) {
         if (typeof a.pattern !== 'string') err(aa + '.pattern', 'expected a regular expression');
         else try { new RegExp(a.pattern); } catch { err(aa + '.pattern', 'invalid regular expression'); }
@@ -178,7 +219,7 @@ export function validatePack(raw: unknown): PackReport {
   if (Array.isArray(p.prelude) && p.bodyIndent === undefined && p.prelude.some((l) => typeof l === 'string' && l.trimEnd().endsWith('{'))) warn('bodyIndent', 'prelude opens a block; set "bodyIndent": 1 to indent the program inside it');
 
   if (errors.length) return { errors, warnings };
-  const pack = { ...(p as unknown as LanguageConfigJSON), version: typeof p.version === 'string' ? p.version : '1.0', fileExtension: ext, customBlocks: customs };
+  const pack = { ...(p as unknown as LanguageConfigJSON), schema_version:PACK_SCHEMA_VERSION, version: typeof p.version === 'string' ? p.version : '1.0', fileExtension: ext, customBlocks: customs };
   return { pack, errors, warnings };
 }
 

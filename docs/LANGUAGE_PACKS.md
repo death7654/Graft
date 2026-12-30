@@ -2,6 +2,31 @@
 
 A language pack describes block templates, code generation and parsing. Python, C, C++, JavaScript, Lua and Rust ship with Tree-sitter grammars. TypeScript uses the TypeScript compiler for syntax diagnostics. R, Ruby, Java and C# use installable Tree-sitter grammars with offline fallbacks. All five convert source to blocks using templates. The TypeScript module generates CommonJS files for Node with native .cts support. It handles JavaScript-compatible expressions, annotated bindings, type aliases and multiline interfaces. The TypeScript checker parses TS syntax without resolving imports or checking types. JSX is outside this mode. Some valid TypeScript constructs have no corresponding block. The examples directory also contains older, independent Lua and Rust packs.
 
+## Compatibility
+
+Use numeric `schema_version: 2` for new JSON packs. Keep the author's release in the separate string `version` field. The pack format, block presence reports and extension API have independent versions.
+
+Graft treats a missing schema version as version 1. When reading that format it removes a leading dot from file suffixes and drops duplicate aliases without changing the first spelling. Loading a saved pack leaves the stored JSON intact. Installing a validated pack writes version 2. Use suffixes such as `cpp` and `hpp` without dots in version 2.
+
+An unsupported schema or invalid simulator contract prevents the entire installation batch from being saved. A damaged pack found at startup is reported separately so other valid packs can load. To use a different grammar from an existing built-in, choose a distinct pack ID. Replacing a grammar invalidates its cached file analyses even when the file contents and modification times are unchanged.
+
+## Runtime sockets
+
+An argument with `kind: "input"` may specify `inputType`. Use `int` or `float` for a numeric socket, `str` for text, and `list` for an array. A list default names a variable. Omit `inputType` for polymorphic expressions. A value block's `valueType` supplies its Blockly output type. Blockly allows variables whose type is unknown. Both numeric types share a socket, so the simulator checks that array indexes are whole numbers within bounds. The portable simulator uses zero-based indexing and does not apply Python's negative-index convention.
+
+## Collection behavior
+
+The optional `collections` object configures the simulator, block guide and experiments. Set `negativeIndex` to true for end-relative list reads and writes, as in the Python and Ruby packs. The language-neutral default remains zero-based with no negative indexing.
+
+| assignment | Built-in packs | Simulated direct assignment |
+| --- | --- | --- |
+| share | Python, Ruby, JavaScript, TypeScript, Java, C#, Lua | Both names refer to the same collection. This is the default for new pack IDs. |
+| copy | C++, R | The destination receives independent storage. The simulator eagerly copies nested rows within a budget. |
+| move | Rust | A vector moves to the destination. A moved name requires reinitialization. Repeated integer arrays copy and cannot grow or shrink. |
+| fixed | C | Whole-array assignment requires an explicit element copy. |
+
+These rules describe block simulation. Native compilers still determine ownership, reference parameters and lifetime validity. Function arguments in the simulator continue to share rows. Existing overrides without a policy inherit the corresponding built-in policy.
+
 ## Building a language module
 
 For a simple language, install a JSON pack or add it to `src/languages/packs/`. For a language that needs shared definitions, a grammar, or runtime presets, create `src/languages/modules/<id>/`. Use the Ruby module as a standalone example and TypeScript as an example that inherits JavaScript templates.

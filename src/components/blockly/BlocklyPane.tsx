@@ -8,6 +8,8 @@ import {readVector,rustTypeItems,vectorInput} from '../../languages/modules/rust
 import { argumentText, parseFieldArgs } from '../../languages/arguments';
 import { sampleProgram } from '../../languages/samplePrograms';
 import { walkStmts } from '../../types/ast';
+import {ArrayEditor} from './ArrayEditor';
+import {rowEditors} from './rowsField';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
 import type { CustomBlockDef, Expr, LanguageConfigJSON, Stmt } from '../../types';
@@ -62,7 +64,12 @@ Blockly.defineBlocksWithJsonArray([
 const customParts = (b: Blockly.Block, def: CustomBlockDef) => {
   const fields: Record<string, string> = {}; const inputs: Record<string, Expr> = {};
   for (const a of def.args ?? []) { if(b.type===typeFor('rust','typed_vec')&&a.name==='vectorType')fields.vectorType=readVector(b.getInputTargetBlock(a.name));
-    else if (a.kind === 'input') inputs[a.name] = ex(b.getInputTargetBlock(a.name)); else if (a.kind !== 'body') fields[a.name] = String(b.getFieldValue(a.name) ?? ''); }
+    else if (a.kind === 'input') {
+      const child=b.getInputTargetBlock(a.name);
+      inputs[a.name]=child||!a.inputType?ex(child):
+        a.inputType==='list'?{k:'var',n:String(a.default??'items')}:
+        a.inputType==='str'?{k:'str',v:String(a.default??'')}:{k:'num',v:Number(a.default??0)};
+    } else if (a.kind !== 'body') fields[a.name] = String(b.getFieldValue(a.name) ?? ''); }
   if(b.getField('KEYWORD')){
     const key=def.id==='wrap'?'head':'code';
     const visibility=b.getFieldValue('VISIBILITY');
@@ -263,7 +270,10 @@ const PRESETS: Record<string, Record<string, unknown>> = {
 const customItem = (l: LanguageConfigJSON, d: CustomBlockDef) => {
   const inputs: Record<string, unknown> = {};
   if(l.id==='rust'&&d.id==='typed_vec')inputs.vectorType=vectorInput();
-  for (const a of d.args ?? []) if (a.kind === 'input') inputs[a.name] = typeof a.default === 'string' ? sh('str', { TEXT: a.default }) : sh('num', { V: Number(a.default ?? 0) || 0 });
+  for (const a of d.args ?? []) if (a.kind === 'input') inputs[a.name] =
+    a.inputType==='list'?sh('var_get',{N:a.default??'items'}):
+    a.inputType==='str'||typeof a.default==='string'?sh('str',{TEXT:a.default??''}):
+    sh('num',{V:Number(a.default??0)});
   return { kind: 'block', type: typeFor(l.id, d.id), ...(Object.keys(inputs).length ? { inputs } : {}) };
 };
 const blockItem = (l: LanguageConfigJSON, id: string) => { const d = l.customBlocks?.find((x) => x.id === id); return d ? customItem(l, d) : { kind: 'block', type: id, ...(PRESETS[id] ?? {}) }; };
@@ -386,6 +396,7 @@ export function BlocklyPane({ onPickBlock,onClear,fileIndex=0,commands,focusRequ
   const selected = useRef<string | null>(null);
   const [compact, setCompact] = useState(isCompact);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [editing,setEditing] = useState<Blockly.Block|null>(null);
   const [bin, setBin] = useState<Bin[]>([]); const [binOpen, setBinOpen] = useState(false);
 
   useEffect(() => { const m = window.matchMedia('(max-width: 720px)'); const f = () => setCompact(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
@@ -419,6 +430,7 @@ export function BlocklyPane({ onPickBlock,onClear,fileIndex=0,commands,focusRequ
     w.registerButtonCallback('LIBRARY_NEXT',()=>{page.current++;w.refreshToolboxSelection();});
     w.registerButtonCallback('LIBRARY_PREV',()=>{page.current=Math.max(0,page.current-1);w.refreshToolboxSelection();});
     ws.current = w; registerLists(w, langRef.current);
+    rowEditors.set(w,setEditing);
     Blockly.Events.disable();
     const raw = prev ?? readSaved(); const saved = raw ? detach(raw) : null;
     try { Blockly.serialization.workspaces.load(saved ?? sample(), w); }
@@ -576,6 +588,8 @@ export function BlocklyPane({ onPickBlock,onClear,fileIndex=0,commands,focusRequ
         </defs>
       </svg>
       <div ref={host} className="blockly-host" />
+      {editing && <ArrayEditor block={editing} close={()=>setEditing(null)}
+        current={()=>ws.current?.getBlockById(editing.id)===editing}/>}
       <div className="bk-tools" role="toolbar" aria-label="Block editor tools">
         <Btn icon="undo" label="Undo" onClick={() => ws.current?.undo(false)} />
         <Btn icon="redo" label="Redo" onClick={() => ws.current?.undo(true)} />
