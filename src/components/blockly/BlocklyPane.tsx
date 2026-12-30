@@ -366,17 +366,17 @@ function BinPreview({ items, themeId, dark, onPick }: { items: Bin[]; themeId?:s
   return <div ref={el} className="bk-bin-view" style={{ height: h }} title="Tap a block to restore it" />;
 }
 
-interface Props { onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
+interface Props { onPickBlock?:(id:string)=>void; onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
 
-export function BlocklyPane({ onClear,fileIndex=0,commands,focusRequest,packages,addPackage,library, lang, packs, themeId, dark, activeId, load, onProgram }: Props) {
+export function BlocklyPane({ onPickBlock,onClear,fileIndex=0,commands,focusRequest,packages,addPackage,library, lang, packs, themeId, dark, activeId, load, onProgram }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const ws = useRef<Blockly.WorkspaceSvg | null>(null);
   const needsFrame=useRef(false);
+  const pick=useRef(onPickBlock); pick.current=onPickBlock;
   const cb = useRef(onProgram); cb.current = onProgram;
   const local=useRef({packages,addPackage,offset:0});
   local.current={packages,addPackage,offset:local.current.packages===packages?local.current.offset:0};
-  const showEntry=!!library?.entry.hasMain&&['c','cpp','rust','java','csharp'].includes(lang.id)&&
-    !library.entry.program.some(s=>s.kind==='custom'&&s.block.endsWith('.native_unit'));
+  const showEntry=!!library?.entry.hasMain&&['c','cpp','rust','java','csharp'].includes(lang.id);
   const catalog=useRef(library);
   const page=useRef(0);
   if(catalog.current!==library){catalog.current=library;page.current=0;}
@@ -435,7 +435,13 @@ export function BlocklyPane({ onClear,fileIndex=0,commands,focusRequest,packages
         if (d.recordUndo !== false && d.oldJson && !(d.oldJson as { shadow?: unknown }).shadow) setBin((b) => [{ id: ++binId, json: d.oldJson as Blockly.serialization.blocks.State }, ...b].slice(0, 30));
       }
       const u = e as unknown as { isUiEvent?: boolean; isUi?: boolean };
-      if (e.type === Blockly.Events.SELECTED) selected.current = (e as Blockly.Events.Selected).newElementId ?? null;
+      if (e.type === Blockly.Events.SELECTED) {
+        selected.current = (e as Blockly.Events.Selected).newElementId ?? null;
+        let owner=selected.current?w.getBlockById(selected.current):null;
+        // Value blocks share the statement's generated line.
+        while(owner?.outputConnection&&owner.getParent())owner=owner.getParent();
+        if(owner)pick.current?.(owner.type==='program_entry'?'graft:entry':owner.id);
+      }
       if (u.isUiEvent ?? u.isUi) return;
       cancelAnimationFrame(raf); raf = requestAnimationFrame(() => cb.current(toProgram(w)));
       window.clearTimeout(timer); timer = window.setTimeout(() => writeSaved(Blockly.serialization.workspaces.save(w)), 400);
@@ -504,8 +510,9 @@ export function BlocklyPane({ onClear,fileIndex=0,commands,focusRequest,packages
         Blockly.svgResize(w);
         if(frameWorkspace(w))needsFrame.current=false;
       }
-      w.highlightBlock(activeId??null);
-      const block=activeId?w.getBlockById(activeId):null;
+      const block=activeId==='graft:entry'?w.getTopBlocks(false).find(b=>b.type==='program_entry'):
+        activeId?w.getBlockById(activeId):null;
+      w.highlightBlock(block?.id??null);
       if(block)revealBlock(w,block);
     });
     return ()=>cancelAnimationFrame(frame);

@@ -208,7 +208,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   const iterNames = l.iter?.length ? l.iter : DEFAULT_ITER;
   const pickIter = () => iterNames.find((n) => !vars.has(n) && !active.includes(n)) ?? `${iterNames[0]}${active.length}`;
   const functionLines: CodeLine[] = []; let outputLines = lines;
-  const put = (d: number, text: string, blockId?: string) => text.split('\n').forEach((x, i) => outputLines.push({ text: l.indent.repeat(d) + x, blockId: i === 0 ? blockId : undefined }));
+  const put = (d: number, text: string, blockId?: string) => text.split('\n').forEach(x => outputLines.push({ text: l.indent.repeat(d) + x, blockId }));
   const unsupported = (d: number, what: string, id?: string) => { warn(`"${what}" is not supported by ${l.name}`); put(d, `${cmt} unsupported: ${what}`, id); };
 
   const walk = (ss: Stmt[], d: number) => {
@@ -231,7 +231,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         if (fx!.global) writes.get(s.name)?.forEach((name) => put(at + 1, fill(fx!.global!, { name })));
         declare().forEach((h) => put(at + 1, h));
         walk(s.body, at + 1);
-        if (fx!.def.close) put(at, fx!.def.close);
+        if (fx!.def.close) put(at, fx!.def.close, s.id);
         vars = outer; inline.clear(); declared.clear(); saved[0].forEach((x) => inline.add(x)); saved[1].forEach((x) => declared.add(x));
         outputLines = previous; continue;
       }
@@ -248,14 +248,14 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         put(at, open, s.id);
         if (def.shape === 'container') {
           const b = def.args?.find((a) => a.kind === 'body'); walk(b ? s.bodies[b.name] ?? [] : [], at + 1);
-          const close = def.code.close && fill(def.code.close, argMap(def, s.fields, s.inputs)); if (close) put(at, close);
+          const close = def.code.close && fill(def.code.close, argMap(def, s.fields, s.inputs)); if (close) put(at, close, s.id);
         }
         outputLines = previous; continue;
       }
       let t = s.kind in l.templates ? l.templates[s.kind as keyof typeof l.templates] : undefined; let kind: string = s.kind;
       if (!t && s.kind === 'repeat' && l.templates.for) { // a language with only counting loops still gets repeat
         const it = pickIter(); t = l.templates.for; kind = 'repeatAsFor';
-        put(d, fill(t.open, { name: it, from: '0', to: ex(s.times) }), s.id); active.push(it); walk(s.body, d + 1); active.pop(); if (t.close) put(d, t.close); continue;
+        put(d, fill(t.open, { name: it, from: '0', to: ex(s.times) }), s.id); active.push(it); walk(s.body, d + 1); active.pop(); if (t.close) put(d, t.close, s.id); continue;
       }
       if (!t) { unsupported(d, s.kind, s.id); continue; }
       switch (s.kind) {
@@ -270,14 +270,14 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         case 'print': put(d, fill(t.open, { value: sink(s.value), fmt: T?.fmt?.[typeOf(s.value)] ?? '' }), s.id); break;
         case 'push': put(d, fill(t.open, { name: s.name, value: sink(s.value) }), s.id); break;
         case 'break': case 'continue': put(d, t.open, s.id); break;
-        case 'repeat': { const it = pickIter(); put(d, fill(t.open, { times: ex(s.times), iter: it }), s.id); active.push(it); walk(s.body, d + 1); active.pop(); if (t.close) put(d, t.close); break; }
+        case 'repeat': { const it = pickIter(); put(d, fill(t.open, { times: ex(s.times), iter: it }), s.id); active.push(it); walk(s.body, d + 1); active.pop(); if (t.close) put(d, t.close, s.id); break; }
         case 'for':
           if(s.iterable){
             if(l.id!=='python')warnings.push('Iterable loop requires Python');
             put(d,'for '+s.name+' in '+ex(s.to)+':',s.id);walk(s.body,d+1);break;
           }
-          put(d, fill(t.open, { name: s.name, from: ex(s.from), to: ex(s.to) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close); break;
-        case 'while': put(d, fill(t.open, { cond: ex(s.cond) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close); break;
+          put(d, fill(t.open, { name: s.name, from: ex(s.from), to: ex(s.to) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close, s.id); break;
+        case 'while': put(d, fill(t.open, { cond: ex(s.cond) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close, s.id); break;
         case 'if': {
           let cur = s; put(d, fill(t.open, { cond: ex(s.cond) }), s.id);
           for (;;) {
@@ -285,10 +285,10 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
             const oe = cur.orelse; if (!oe?.length) break;
             const only = oe.length === 1 ? oe[0] : undefined;
             if (only && only.kind === 'if' && t.elseif) { cur = only; put(d, fill(t.elseif, { cond: ex(only.cond) }), only.id); continue; }
-            if (t.else) { put(d, t.else); walk(oe, d + 1); } else { warn(`"else" is not supported by ${l.name}`); put(d, `${cmt} unsupported: else`); }
+            if (t.else) { put(d, t.else, s.id); walk(oe, d + 1); } else { warn(`"else" is not supported by ${l.name}`); put(d, `${cmt} unsupported: else`); }
             break;
           }
-          if (t.close) put(d, t.close); break;
+          if (t.close) put(d, t.close, s.id); break;
         }
       }
       void kind;

@@ -60,3 +60,34 @@ it('rejects colliding Blockly type names before saving',async()=>{
     expect(Blockly.Blocks.graft_install_probe).toBeUndefined();
   }finally{view.close();}
 });
+
+it('bounds untrusted pack files before staging or saving a batch',async()=>{
+  const view=rootForTest();
+  try{
+    await view.mount();
+    const save=vi.spyOn(packStore,'saveAll');
+    for(const text of ['x'.repeat(2*1024*1024+1),'['.repeat(40)+'0'+']'.repeat(40),
+      JSON.stringify({...lua,customBlocks:Array(513).fill({})}),
+      JSON.stringify({...lua,skip:['a'.repeat(513)]})]){
+      const result=await view.api().install([file('alpha'),{name:'bad.json',text}]);
+      expect(result.errors.length).toBeGreaterThan(0);
+      expect(result.installed).toEqual([]);
+    }
+    expect(save).not.toHaveBeenCalled();
+    expect(Blockly.Blocks.graft_install_probe).toBeUndefined();
+  }finally{view.close();}
+});
+
+it('isolates damaged and conflicting saved packs on startup',async()=>{
+  localStorage.setItem('graft-packs',JSON.stringify({
+    bad:'{',first:file('test-pack').text,collision:file('test_pack').text,valid:file('independent').text
+  }));
+  const view=rootForTest();
+  try{
+    await view.mount();
+    expect(view.api().problems).toHaveLength(2);
+    expect(view.api().isUser('test-pack')).toBe(true);
+    expect(view.api().isUser('test_pack')).toBe(false);
+    expect(view.api().isUser('independent')).toBe(true);
+  }finally{view.close();}
+});

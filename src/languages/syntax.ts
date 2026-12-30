@@ -1,5 +1,6 @@
 import { Language, Parser, type Tree, type Node } from 'web-tree-sitter';
 import {BUILTIN} from './builtin';
+import {blockRegistry} from './contracts';
 import type { LanguageConfigJSON, SyntaxSpec } from '../types';
 
 export interface Diagnostic { line: number; col: number; message: string }
@@ -27,6 +28,13 @@ for(const pack of BUILTIN)if(pack.syntax){
   }
 }
 
+const failures=new Map<string,string>();
+export function grammarLoadIssue(id:string){return failures.get(id);}
+export function clearGrammarIssue(id:string){failures.delete(id);}
+export function recordGrammarFailure(id:string,error:unknown){
+  failures.set(id,error instanceof Error?error.message:String(error));
+  console.error('Grammar unavailable: '+id,error);
+}
 export async function initSyntax(runtime: string | undefined, files: Record<string, string | Uint8Array>) {
   if(!parser){
     await Parser.init(runtime ? { locateFile: () => runtime } : undefined);
@@ -36,10 +44,21 @@ export async function initSyntax(runtime: string | undefined, files: Record<stri
   for (const [name, file] of Object.entries(files)) {
     try {
       const language=await Language.load(file);
+      const contracts=blockRegistry.all().filter(m=>m.grammar===name);
+      if(contracts.length){
+        const names=namedKinds(language);
+        for(const m of contracts){
+          const specs=[...m.required_blocks,...m.custom_block_specs,...m.feature_specs];
+          const kinds=new Set([...specs.flatMap(s=>s.node_kinds),...m.call_kinds]);
+          const missing=[...kinds].filter(kind=>!names.has(kind));
+          if(missing.length)throw Error(m.language_id+' missing grammar nodes: '+missing.join(', '));
+        }
+      }
       parser.setLanguage(language); // Verify ABI before publishing it to the registry.
       grammars.set(name,language);
+      clearGrammarIssue(name);
       initialized.push(name);
-    } catch (e) { console.error(`Grammar ${name} failed to load`, e); }
+    } catch (e) { recordGrammarFailure(name,e); }
   }
   return initialized;
 }
@@ -51,7 +70,9 @@ export function syntaxOf(l:LanguageConfigJSON):SyntaxSpec|undefined{
 
 export function grammarKinds(id:string){
   const language=grammars.get(id);
-  if(!language)return undefined;
+  return language?namedKinds(language):undefined;
+}
+function namedKinds(language:Language){
   const names=new Set<string>();
   for(let i=0;i<language.nodeTypeCount;i++){
     const name=language.nodeTypeForId(i);

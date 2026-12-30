@@ -179,7 +179,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const [mode, setMode] = useState<ImportMode>(draft?.mode ?? 'import');
   const [shown, setShown] = useState(0);
   const { outputs, warnings } = useMemo(() => buildProject(saved, active, lang, mode, projectName, graph), [saved, active, lang, mode, projectName, graph]);
-  const entry = entryOf(saved, active);
+  const entry = entryOf(saved, active, requiresStart(lang.id));
   const built = () => entry === active ? outputs : buildProject(saved, entry, lang, mode, projectName).outputs;
   const nativeFiles = useMemo(() => view === 'native' ? built() : outputs, [view, entry, outputs]);
   const extra = useMemo(() => view === 'native' ? nativeFiles.slice(1).map(o => ({
@@ -213,12 +213,25 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const cx = useMemo(() => analyzeComplexity(full), [full]);
   const q = useMemo(() => lint(full), [full, langs]);
   const ex = useMemo(() => explain(full), [full, langs]);
+  const [pickedLine,setPickedLine]=useState<number>();
+  const lineOwners=useMemo(()=>lines.map(line=>line.blockId??(
+    saved[active].hasMain&&requiresStart(lang.id)&&line.scaffold&&
+    /\b(?:main|Main)\s*\(/.test(line.text)?'graft:entry':undefined
+  )),[lines,saved,active,lang.id]);
   const lineByBlock = useMemo(() => {
     const index = new Map<string,number>();
-    lines.forEach((l,i) => { if (l.blockId && !index.has(l.blockId)) index.set(l.blockId,i); });
+    lineOwners.forEach((id,i)=>{if(id&&!index.has(id))index.set(id,i);});
     return index;
-  },[lines]);
-  const activeLine = cur ? lineByBlock.get(cur.blockId) ?? -1 : -1;
+  },[lineOwners]);
+  const activeLine=cur?lineByBlock.get(cur.blockId)??-1:
+    !focus?-1:pickedLine!==undefined&&lineOwners[pickedLine]===focus?pickedLine:lineByBlock.get(focus)??-1;
+  const pickStatement=(id?:string,line?:number)=>{
+    if(playing)return;
+    setIdx(-1);
+    setPickedLine(line);
+    setFocus(id);
+    if(line!==undefined&&id)requestFocus(n=>n+1);
+  };
 
   useEffect(() => { setIdx(-1); setPlaying(false); }, [program]);
   useEffect(() => { try { localStorage.setItem('graft-lang', lang.id); } catch { /* storage unavailable */ } }, [lang.id]);
@@ -799,7 +812,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     exec: <><ExecutionVisualizer steps={steps} idx={idx} speed={speed} onSpeed={setSpeed} onSeek={seek} />
       <TraceTools steps={steps} idx={idx} seek={seek} />
       <DebugExtras mem={cur?.memory} input={simInput} onInput={setSimInput} /> </>,
-    native: requiresStart(lang.id)&&!saved[entry].hasMain ? <button onClick={()=>{if(active!==entry)show(saved,entry);startDialog.current?.showModal();}}>Choose start point</button> : <><p className="hint">Build entry &middot; {saved[entry].name}</p><RunnerPanel sources={sources} extra={extra} stdin={simInput} onStdin={setSimInput} key={lang.id} langId={lang.id} entry={nativeFiles[0].name} lines={nativeFiles[0].lines} expected={entry !== active || execution.error ? undefined : (steps[steps.length - 1]?.output ?? []).join('\n')} onError={(id) => { reset(); if (entry !== active) show(saved, entry); setFocus(id); }} /></>,
+    native: requiresStart(lang.id)&&!saved[entry].hasMain ? <button onClick={()=>{if(active!==entry)show(saved,entry);startDialog.current?.showModal();}}>Choose start point</button> : <><p className="hint">Build entry &middot; {saved[entry].name}</p><RunnerPanel original={saved[entry].original?.path} sources={sources} extra={extra} stdin={simInput} onStdin={setSimInput} key={lang.id} langId={lang.id} entry={nativeFiles[0].name} lines={nativeFiles[0].lines} expected={entry !== active || execution.error ? undefined : (steps[steps.length - 1]?.output ?? []).join('\n')} onError={(id) => { reset(); if (entry !== active) show(saved, entry); setFocus(id); }} /></>,
     projects: <><div className="form entry-settings">
       <label>Build and run from
         <select value={saved.findIndex(f => f.entry)} onChange={e => {
@@ -949,14 +962,14 @@ export default function App({ draft }: { draft?: Draft } = {}) {
               </select>}{slot!=='current'&&<button className="ibtn" title="Another window saved first. This workspace has a separate local draft." onClick={browseWindows}>Window copy</button>}{storageError?<span role="alert">Autosave unavailable</span>:historySkipped&&
                 <span role="status">Draft saved without undo history. Local storage is full.</span>}
               <button className="ibtn" title="Open learning guide" onClick={() => select('learn')}><Icon d={ICONS.learn} size={16} /><span>Learn</span></button></div>
-              <div className="fill">{ready ? <BlocklyPane onClear={()=>tryFile({kind:'clear'})} fileIndex={active} commands={commands} focusRequest={focusRequest} packages={packages} addPackage={name=>{const error=addLibrary(name);setToast(error??'Added '+name+' to '+saved[active].name);}} library={graph} lang={lang} packs={langs} themeId={theme.id} dark={theme.dark} activeId={cur?.blockId ?? focus} load={load} onProgram={setProgram} /> : <p className="hint">Loading languagesÃ¢â‚¬Â¦</p>}</div></div>}
+              <div className="fill">{ready ? <BlocklyPane onPickBlock={id=>pickStatement(id)} onClear={()=>tryFile({kind:'clear'})} fileIndex={active} commands={commands} focusRequest={focusRequest} packages={packages} addPackage={name=>{const error=addLibrary(name);setToast(error??'Added '+name+' to '+saved[active].name);}} library={graph} lang={lang} packs={langs} themeId={theme.id} dark={theme.dark} activeId={cur?.blockId ?? focus} load={load} onProgram={setProgram} /> : <p className="hint">Loading languagesÃ¢â‚¬Â¦</p>}</div></div>}
             code={<div className="col">
               {(viewing !== null || output !== outputs[0]) && <div className="tabstrip"><button onClick={() => { setViewing(null); setShown(0); }}>&larr; Editor</button>
                 <b>{viewing !== null ? other[viewing]?.path : output.name}</b></div>}
               <div className="fill">{viewing !== null && other[viewing] ? <div className="col"><p className="hint">{other[viewing].path}: {other[viewing].reason} <button className="btn" onClick={() => setViewing(null)}>Close</button></p><SourceRegions key={projectEpoch+'/'+viewing+'/'+other[viewing].path}
                   recovered={editors.region(viewing)} onDraft={(region,text,caret)=>editors.editRegion(viewing,other[viewing],region,text,caret)} file={other[viewing]} convert={()=>convertSource(viewing)}
                   save={(text,typing)=>editProject({kind:'source',at:viewing,path:other[viewing].path,
-                    expected:other[viewing].text,value:text,typing})!==false} /></div> : output === outputs[0] ? <CodeView recovered={editors.get(active,lang.id)}
+                    expected:other[viewing].text,value:text,typing})!==false} /></div> : output === outputs[0] ? <CodeView onPickLine={i=>pickStatement(lineOwners[i],i)} recovered={editors.get(active,lang.id)}
                   onDraftChange={(text,caret)=>editors.edit(active,lang.id,text,caret)} appliedSource={saved[active].appliedSource} completions={completions} key={projectEpoch+'-'+active+'-'+lang.id} files={outputNames} onSaveSource={saveSource} onSelectFile={setShown} lines={lines} activeLine={activeLine} warnings={warnings} lang={lang} onApply={(prog,hasMain,source) => {
                     const imported=new Set(shared.flatMap(s=>s.kind==='function'?[s.name]:[]));
                     const local=prog.filter(s=>s.kind!=='function'||!imported.has(s.name));

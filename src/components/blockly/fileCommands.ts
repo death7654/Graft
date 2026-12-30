@@ -77,7 +77,7 @@ export function dispatchFile(commands:ProgramCommands,files:SourceFile[],active:
       break;
     }
   }
-  const entry=hasMain&&requiresStart(language)&&!next.some(s=>s.kind==='custom'&&s.block.endsWith('.native_unit'));
+  const entry=hasMain&&requiresStart(language);
   const program=commands.dispatch({type:'replace',program:next,entry,hasMain,source,pin,
     previousMain:current.hasMain,previousSource:current.appliedSource});
   return {program,hasMain,source,pin};

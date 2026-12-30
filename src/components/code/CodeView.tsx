@@ -12,11 +12,12 @@ import { tokenize } from '../../languages/highlight';
 const hl = (t: string, l: LanguageConfigJSON): ReactNode[] => tokenize(t, l).map((k, i) => (k.cls ? <span key={i} className={k.cls}>{k.text}</span> : k.text));
 
 interface Props { recovered?:import('../../services/editorDrafts').EditorDraft;
+  onPickLine?:(index:number)=>void;
   onDraftChange?:(text:string|null,caret:number)=>void; appliedSource?:SourceRecord; completions?:CompletionIndex; onSaveSource: (text: string) => void|boolean; files: string[]; onSelectFile: (i: number) => void; lines: CodeLine[]; activeLine: number; warnings: string[]; lang: LanguageConfigJSON; onApply: (p: Stmt[],hasMain:boolean|undefined,source:SourceRecord) => void }
 const PAD = 10;
 
 /** A transparent textarea sits over a highlighted copy of the code, so you can type straight away. */
-export function CodeView({ recovered,onDraftChange,appliedSource,completions,onSaveSource, files, onSelectFile, lines, activeLine, warnings, lang, onApply }: Props) {
+export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,completions,onSaveSource, files, onSelectFile, lines, activeLine, warnings, lang, onApply }: Props) {
   const [draft, updateDraft] = useState<string | null>(recovered?.text??null);
   const [restored,setRestored]=useState(!!recovered);
   const setDraft=(text:string|null,pos=0)=>{
@@ -30,6 +31,20 @@ export function CodeView({ recovered,onDraftChange,appliedSource,completions,onS
   const input = useRef<HTMLTextAreaElement>(null); const back = useRef<HTMLPreElement>(null); const meas = useRef<HTMLSpanElement>(null);
   const text=useMemo(()=>lines.map(l=>l.text).join('\n'),[lines]);
   const value=draft??text;
+  const starts=useMemo(()=>{
+    let position=0;
+    return lines.map(line=>{const start=position;position+=line.text.length+1;return start;});
+  },[lines]);
+  const pickLine=(t:HTMLTextAreaElement)=>{
+    if(draft!==null||t.value!==text||!onPickLine)return;
+    let low=0,high=starts.length;
+    while(low<high){
+      const mid=(low+high)>>>1;
+      if(starts[mid]<=t.selectionStart)low=mid+1;
+      else high=mid;
+    }
+    onPickLine(low-1);
+  };
   const [height,setHeight]=useState(800);
   const draftRows=useMemo(()=>draft?.split('\n'),[draft]);
   const count=draftRows?.length??lines.length;
@@ -191,7 +206,7 @@ export function CodeView({ recovered,onDraftChange,appliedSource,completions,onS
           aria-autocomplete="list" aria-controls={open?"graft-ac":undefined} aria-activedescendant={open?"graft-option-"+cur:undefined}
           onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)}
           onChange={(e) => { setDraft(e.target.value,e.target.selectionStart); setSel(0);setCaret(e.target.selectionStart); setDismissed(false); setForce(false); }}
-          onSelect={e=>{const t=e.currentTarget;if(t.selectionEnd!==t.selectionStart)setDismissed(true);setCaret(t.selectionStart);}} onKeyDown={keys}
+          onClick={e=>pickLine(e.currentTarget)} onSelect={e=>{const t=e.currentTarget;pickLine(t);if(t.selectionEnd!==t.selectionStart)setDismissed(true);setCaret(t.selectionStart);}} onKeyDown={keys}
           onScroll={(e) => { const t = e.currentTarget; if (back.current) { back.current.scrollTop = t.scrollTop; back.current.scrollLeft = t.scrollLeft; } setScroll({ x: t.scrollLeft, y: t.scrollTop }); }}
           onBlur={() => setDismissed(true)} onFocus={() => setDismissed(false)} />
         {open && <div className="ac" id="graft-ac" role="listbox" aria-label="Suggestions" style={{

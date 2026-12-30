@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {nativeInputs} from '../../languages/sourceTree';
 import type { CodeLine } from '../../types';
 import { canRunNative, installedRuntimeTools, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
 
@@ -30,7 +31,7 @@ const sameOutput = (a: string, b: string) => {
 /** Splits on spaces; quotes keep a part together. */
 const split = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 
-export function RunnerPanel({ sources, langId, entry, lines, expected, onError, stdin, onStdin, extra }: { sources: { path: string; text: string }[]; extra: { name: string; content: string }[]; stdin: string; onStdin: (s: string) => void; langId: string; entry: string; lines: CodeLine[]; expected?: string; onError: (blockId: string) => void }) {
+export function RunnerPanel({ original, sources, langId, entry, lines, expected, onError, stdin, onStdin, extra }: { original?:string; sources: { path: string; text: string }[]; extra: { name: string; content: string }[]; stdin: string; onStdin: (s: string) => void; langId: string; entry: string; lines: CodeLine[]; expected?: string; onError: (blockId: string) => void }) {
   const [sourcePath, setSourcePath] = useState('');
   const source = sources.find(f => f.path === sourcePath);
   const code = source?.text ?? lines.map((l) => l.text).join('\n');
@@ -78,8 +79,8 @@ export function RunnerPanel({ sources, langId, entry, lines, expected, onError, 
     let off: (() => void) | undefined;
     try {
       off = await onRunOutput((chunk) => setLive((s) => (s + chunk).slice(-65536)));
-      const attachments = source ? sources.filter(f => f !== source).map(f => ({ name: f.path, content: f.text })) : extra;
-      const done: RunResult = await runNative({ code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: split(cfg.flags), libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
+      const {attachments,flags}=nativeInputs(langId,sources,original,source,extra);
+      const done: RunResult = await runNative({ code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: [...split(cfg.flags),...(cfg.compiled&&!cfg.project?flags:[])], libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
       setResult(done);
       // main.c:12: (compilers, node, lua) or main.py", line 12
       const rows = done.stderr.split('\n').filter((r) => /main\.\w+("?, line |:)\d+/.test(r));

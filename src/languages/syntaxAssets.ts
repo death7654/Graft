@@ -1,5 +1,5 @@
 import runtime from 'web-tree-sitter/tree-sitter.wasm?url';
-import {initSyntax,registerChecker,type GrammarProvider} from './syntax';
+import {initSyntax,registerChecker,clearGrammarIssue,recordGrammarFailure as failed,type GrammarProvider} from './syntax';
 
 const modules=import.meta.glob('./modules/*/grammar.ts',{eager:true,import:'default'}) as Record<string,GrammarProvider>;
 const local=import.meta.glob('./modules/*/*.wasm',{eager:true,import:'default',query:'?url'}) as Record<string,string>;
@@ -24,6 +24,14 @@ for(const [path,url] of Object.entries(installed)){
   if(path.endsWith('/'+id+'.wasm')&&catalog.has(id))binaries.set(id,url);
 }
 const loaded=new Set<string>();
+async function activateChecker(id:string,provider:Extract<GrammarProvider,{load:unknown}>){
+  try{
+    const check=await provider.load();
+    if(typeof check!=='function')throw Error('Invalid grammar checker');
+    registerChecker(id,provider.kind,check);
+    loaded.add(id);
+  }catch(error){failed(id,error);}
+}
 let queue=Promise.resolve();
 
 // The WASM runtime has a shared parser. Serialize initialization across overlapping imports.
@@ -32,25 +40,22 @@ export function loadSyntax(read?:(url:string)=>Promise<Uint8Array>,needed?:Set<s
     const files:Record<string,string|Uint8Array>={};
     const pending=Array.from(catalog).filter(([id])=>!loaded.has(id)&&(!needed||needed.has(id)));
     await Promise.all(pending.map(async([id,provider])=>{
+      clearGrammarIssue(id);
       try {
         const wasm=binaries.get(id)??('wasm' in provider?provider.wasm:undefined);
         if(wasm)files[id]=read?await read(wasm):wasm;
-        else if('load' in provider){
-          registerChecker(id,provider.kind,await provider.load());
-          loaded.add(id);
-        }
-      }catch(error){console.error('Grammar unavailable: '+id,error);}
+        else if('load' in provider)await activateChecker(id,provider);
+      }catch(error){failed(id,error);}
     }));
     if(Object.keys(files).length){
       try{
         const initialized=await initSyntax(read?undefined:runtime,files);
         for(const id of initialized)loaded.add(id);
-      }catch(e){console.error('Parser initialization failed',e);}
+      }catch(e){for(const id of Object.keys(files))failed(id,e);}
     }
     for(const [id,provider] of pending){
       if(!loaded.has(id)&&binaries.has(id)&&'load' in provider){
-        registerChecker(id,provider.kind,await provider.load());
-        loaded.add(id);
+        await activateChecker(id,provider);
       }
     }
   });

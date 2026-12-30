@@ -35,6 +35,25 @@ it('mounts the studio with the Blockly canvas, switches languages and opens Big 
     await vi.waitFor(()=>expect(handoff).toHaveBeenCalledWith('workspace_ready'));
     expect(handoff).toHaveReturnedWith(true);
     const workspace=Blockly.getMainWorkspace() as Blockly.WorkspaceSvg;
+    const code=host.querySelector<HTMLTextAreaElement>('.ed-input')!;
+    const print=workspace.getBlocksByType('print',false)[0];
+    const highlight=vi.spyOn(workspace,'highlightBlock');
+    const line=code.value.split('\n').find(row=>row.includes('print('))!;
+    expect(line).toBeTruthy();
+    await act(async()=>{
+      const offset=code.value.indexOf(line);
+      code.setSelectionRange(offset,offset+line.length);
+      code.click();
+    });
+    await vi.waitFor(()=>expect(highlight).toHaveBeenCalledWith(print.id));
+    expect(host.querySelector('.ln.active code')?.textContent).toBe(line);
+    const first=workspace.getTopBlocks(true)[0];
+    await act(async()=>{
+      Blockly.common.setSelected(first);
+      await new Promise(resolve=>setTimeout(resolve,50));
+    });
+    expect(host.querySelector('.ln.active code')?.textContent).toBe(code.value.split('\n')[0]);
+    highlight.mockRestore();
     const flyout=workspace.getFlyout()!;
     const originalScale=workspace.scale;
     try{

@@ -28,9 +28,12 @@ const line = (text: string): CodeLine => ({ text, scaffold: true });
 const libLines = (libs: string | undefined, l: LanguageConfigJSON) => (libs ?? '').split(',').map((x) => x.trim()).filter(Boolean)
   .map(lib => line(importLine(lib, l)));
 
-export function entryOf(files: SourceFile[], active: number) {
+export function entryOf(files: SourceFile[], active: number, detectMain=false) {
   const pinned = files.findIndex(f => f.entry);
-  return pinned < 0 ? active : pinned;
+  if(pinned>=0)return pinned;
+  if(!detectMain||files[active]?.hasMain)return active;
+  const first=files.findIndex(file=>file.hasMain);
+  return first>=0&&!files.some((file,i)=>i!==first&&file.hasMain)?first:active;
 }
 
 /** Index definitions once. Only the entry executes top-level statements. */
@@ -63,6 +66,14 @@ export function resolveModules(files: SourceFile[], active: number) {
   const source = (f: SourceFile) => f === entry ? f.program : [...classes.get(f)!, ...defs.get(f)!];
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i];
+    // A preserved local include already supplies its definitions. Emitting
+    // another generated translation unit can duplicate symbols at link time.
+    const includes=new Set<string>();
+    for(const s of file.program){
+      if(s.kind!=='custom'||!['cpp.code','c.code'].includes(s.block))continue;
+      const path=/^#\s*include\s*"([^"]+)"/.exec(s.fields.code??'')?.[1];
+      if(path)includes.add(path.replace(/^\.\//,''));
+    }
     const local = new Set(defs.get(file)!.map(fn => fn.name));
     for (const type of classes.get(file)!) local.add('type:' + type.fields.name);
     const selected = new Map<SourceFile, string[]>();
@@ -70,6 +81,11 @@ export function resolveModules(files: SourceFile[], active: number) {
       if (!argumentsByName.has(name)) argumentsByName.set(name, args);
       const target = providers.get(name);
       if (!target || local.has(name)) continue;
+      const origin=target.original?.path;
+      if(origin&&includes.size&&/\.(?:hh?|hpp|hxx)$/i.test(origin)){
+        const parts=origin.split('/');
+        if(parts.some((_,i)=>includes.has(parts.slice(i).join('/'))))continue;
+      }
       if (ambiguous.has(name)) warnings.add('Multiple definitions of ' + name + ', using ' + target.name);
       if (target === entry) {
         importWarnings.add(file.name + ' calls entry function ' + name + '. Use Copy definitions.');

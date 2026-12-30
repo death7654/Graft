@@ -4,7 +4,7 @@ import type { Node } from 'web-tree-sitter';
 import type { LanguageConfigJSON, Stmt } from '../types';
 import { walkStmts } from '../types/ast';
 import { normalise, lowerLines } from './parser';
-import { checkModule, diagnostics, syntaxOf, treeOf, type SyntaxSession } from './syntax';
+import { checkModule, diagnostics, grammarLoadIssue, syntaxOf, treeOf, type SyntaxSession } from './syntax';
 
 const BODIES = ['block', 'statement_block', 'compound_statement', 'class_body', 'field_declaration_list', 'declaration_list', 'switch_body'];
 const DECL = /\b(?:let(?:\s+mut)?|const|var|local|int|long|short|char|float|double|bool|auto|unsigned|std::\w+(?:<[^>]*>)?)[\s*&]+([A-Za-z_]\w*)/g;
@@ -36,6 +36,8 @@ export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,So
     const bad=tree&&spec?diagnostics(text,spec,tree.rootNode)[0]:checked?.diagnostics[0];
     const message=bad?'Syntax error at column '+bad.col+': '+bad.message:undefined;
     const report=presence(text,l.id,options,tree?.rootNode,checked?.matches,message);
+    const issue=grammarLoadIssue(spec?.grammar??l.id);
+    if(issue&&!tree)report.diagnostics.unshift('Grammar unavailable: '+issue);
     let parsed:Lowered;
     try{parsed=bad?{error:{line:bad.line,msg:message!}}:lower(text,l,ranges,tree,checked);}
     catch(err){parsed={error:{line:1,msg:String(err)}};}
@@ -48,7 +50,7 @@ export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,So
     if(parsed.error&&!bad)report.diagnostics.push(parsed.error.msg);
     if(!parsed.prog?.length&&!parsed.error&&!report.diagnostics.length)
       report.diagnostics.push('No editable statements in this source');
-    if(options.strict_manifest&&report.missing_required.length)
+    if(options.strict_manifest&&(report.missing_required.length||(issue&&!tree)))
       return {prog:undefined,error:{line:1,msg:report.diagnostics.join(' / ')},report};
     return {...parsed,report};
   }catch(error){
@@ -192,6 +194,10 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
     const col = node.startPosition.column; const semi = node.nextSibling?.type === ';' ? ';' : '';
     const whole = cut(node.startIndex, node.endIndex, col) + semi;
     if(!whole.trim())return [];
+    // The template reader skips includes. Keep local headers at file scope
+    // so that regenerating an imported entry still pulls in their definitions.
+    if((l.id==='cpp'||l.id==='c')&&node.type==='preproc_include'&&/^#\s*include\s*"/.test(whole))
+      return [code(whole)];
     // Only fold the complete generated initializer. An unrelated loop stays control flow.
     if((l.id==='c'&&/^int\s+\w+\[\d+\s*\+\s*256\];/.test(whole))||
        (l.id==='lua'&&/^local\s+\w+\s*=\s*\{\s*\}$/.test(whole))){

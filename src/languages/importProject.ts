@@ -8,7 +8,7 @@ import type {BlockPresenceReport} from './contracts';
 export interface Imported { reports:BlockPresenceReport[];references:Reference[]; language: string; files: SourceFile[]; active: number; other: ForeignFile[] }
 
 const SKIP = /(^|\/)(node_modules|target|dist|build|venv|__pycache__|\.[^/]+)(\/|$)/;
-const TEXT = /\.(py|c|h|cpp|hpp|cc|js|mjs|ts|tsx|jsx|lua|rs|java|go|rb|sh|json|toml|yaml|yml|md|txt|html|css|csv|tsv|xml|sql|ini|cfg|properties|proto|graphql|cmake|cxx|hxx|kt|swift|dart|cs|php|scala|jl|hs|lhs|asm|s|m|mm|ex|exs|erl|clj|zig|nim|ml|fs|f90|cob|pl|ps1|sol|groovy|gradle|svelte|vue)$|(^|\/)(Makefile|Dockerfile|LICENSE|README|Gemfile)$/i;
+const TEXT = /\.(py|c|h|hh|ipp|inl|tpp|inc|cpp|hpp|cc|js|mjs|ts|tsx|jsx|lua|rs|java|go|rb|sh|json|toml|yaml|yml|md|txt|html|css|csv|tsv|xml|sql|ini|cfg|properties|proto|graphql|cmake|cxx|hxx|kt|swift|dart|cs|php|scala|jl|hs|lhs|asm|s|m|mm|ex|exs|erl|clj|zig|nim|ml|fs|f90|cob|pl|ps1|sol|groovy|gradle|svelte|vue)$|(^|\/)(Makefile|Dockerfile|LICENSE|README|Gemfile)$/i;
 const STANDARD = /<(stdio\.h|string\.h|stdlib\.h|iostream|string|vector)>/;
 const ext = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
 export function languageIndex(langs: LanguageConfigJSON[]) {
@@ -31,7 +31,7 @@ function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: Langua
     const l = index.get(ext(f.path));
     if (l) counts.set(l, (counts.get(l) ?? 0) + 1);
   }
-  const lang = prefer ?? [...langs].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0))[0];
+  let lang = prefer ?? [...langs].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0))[0];
   if (!lang || !picked.length) return null;
   const modules = new Set(picked.map(f => stem(f.path)));
   const names = new Set<string>();
@@ -64,7 +64,10 @@ function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: Langua
     const hasMain=r.report.tier==='FallbackLexical'?undefined:!!r.report.present_counts.Entrypoint;
     files.push({ name, original: f, program: r.prog, hasMain, libs: libs.join(', ') });
   }
-  const detected=files.findIndex(f=>f.hasMain);
+  // Headers and helper files can outnumber the translation unit containing main.
+  const entries=files.filter(f=>f.hasMain);
+  if(!prefer&&entries.length===1)lang=index.get(ext(entries[0].original!.path))??lang;
+  const detected=files.findIndex(f=>f.hasMain&&index.get(ext(f.original!.path))?.id===lang.id);
   if(detected>=0&&!prefer)files[detected].entry=true;
   return { reports,references:resolveReferences(reports),language: lang.id, files, active: detected>=0?detected:Math.max(files.findIndex(f => f.name === 'main'), 0), other };
 }

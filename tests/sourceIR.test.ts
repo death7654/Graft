@@ -300,6 +300,26 @@ it('undoes clear and sample edits together with the applied source record',()=>{
   }finally{w.dispose();}
 });
 
+it.each([
+  ['java','class Demo { public static void main(String[] argv) { System.out.println("hi"); } }'],
+  ['csharp','class Demo { public static void Main(string[] argv) { System.Console.WriteLine("hi"); } }'],
+])('shows the detected %s entry even when the class stays native', (id,source)=>{
+  const lang=BUILTIN.find(l=>l.id===id)!;
+  const doc=sourceIR(source,lang);
+  const program=doc.parsed.prog!;
+  expect(doc.parsed.report.present_counts.Entrypoint).toBe(1);
+  expect(program.some(s=>s.kind==='custom'&&s.block===id+'.native_unit')).toBe(true);
+  const w=new Blockly.Workspace();
+  const commands=new ProgramCommands();
+  commands.bind(w,{encode:layout,decode:toProgram});
+  try{
+    const commit=dispatchFile(commands,[{name:'Demo',program:[]}],0,id,{kind:'apply',program,hasMain:true,source:doc.serialize()});
+    expect(w.getBlocksByType('program_entry',false)).toHaveLength(1);
+    expect(toProgram(w)).toEqual(commit.program);
+    expect(commit.program).toMatchObject([{block:id+'.native_unit',sourceScope:'file',fields:{code:source}}]);
+  }finally{w.dispose();}
+});
+
 it('keeps function roots disconnected and rolls back a created main and project pin',()=>{
   const w=new Blockly.Workspace();
   const commands=new ProgramCommands();

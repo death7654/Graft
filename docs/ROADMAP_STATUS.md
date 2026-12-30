@@ -473,3 +473,17 @@ The review found a last-frame recovery risk. New, project open, source import an
 - With `GRAFT_REQUIRE_NATIVE=1` and `GRAFT_LUA` pointing to a temporary host for the local Lua 5.4 DLL, `npm test` passed 629 of 629 tests in 51 files in 26.34 seconds. No failures or skips. RubyGems could not create C:\ProgramData\gemrc and R warned about locale settings. No system configuration was changed.
 - This closes the two remaining checkpoint 44 items. The Windows core gate combines this run with the 28 Rust tests, release executable and three desktop recovery scenarios from checkpoint 44. No application code changed between those runs and this checkpoint.
 - The gate covers supported editing and recovery workflows. Ambiguous edits can still require a generated copy. The desktop Lua executable, arbitrary language semantics, and a native rebuild of the edited self-hosting fixture remain outside this evidence.
+
+## Phase 2 checkpoint 1 (grammar binding isolation)
+
+- Before publishing a Tree-sitter binary, syntax.ts verifies required, custom, feature and call node names against its named nodes. A failed replacement preserves an existing working binding. Unbound extension IDs remain supported without a manifest check.
+- Checker startup failures are isolated per provider. The dynamic reader reports grammar loading failures on degraded paths and rejects those results in strict mode. Successful grammar installation clears the issue.
+- With GRAFT_REQUIRE_GRAMMARS=1, `npm test -- tests/grammarIsolation.test.ts tests/grammarModules.test.ts tests/grammar.test.ts tests/structural.test.ts` passed 84 tests across four files. `npm run typecheck` passed. Coverage includes all eleven manifests, a deliberately swapped binary, retry and failed replacement.
+- Name coverage cannot establish semantic equivalence. Provider isolation here handles initialization errors only. Execution resource limits and third-party extension boundaries still need review.
+
+## Phase 2 checkpoint 2 (entry detection and native headers)
+
+- A sole detected entry can select the import language and keep Native Run targeted while another file is active. An explicit pin wins. Managed native source blocks no longer suppress the main marker on load or Apply.
+- Generated C/C++ runs stage original project headers at relative paths and add include search paths for the source directory, project root and include directory. Preserved local includes avoid regenerating directly included definitions. Generated files take precedence on a header path collision.
+- `npm test -- tests/nativeHeaders.test.ts tests/toolbox.test.ts tests/sourceIR.test.ts` passed 72 tests, including actual C++ compilation and execution in both modes and Java/C# entry marker checks. `npm run typecheck` passed. No desktop rebuild. Header contents use imported source. Custom build-system include paths and conditional entry selection remain outside this test.
+- Planning estimate is six checkpoints total. Remaining work covers extension boundaries and resource limits, semantic validation, compatibility and migration, then integrated acceptance. This estimate may change with findings.
