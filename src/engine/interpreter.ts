@@ -14,7 +14,7 @@ export interface CustomSim { nativeOnly?: boolean; label: string; sim?: CustomBl
 export type CustomLookup = (block: string) => CustomSim | undefined;
 
 /** Deterministic interpreter: records one ExecutionStep (with a memory snapshot) per executed block. */
-export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false, files:ReadonlyMap<string,string>=new Map()): ExecutionStep[] {
+export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false, files:ReadonlyMap<string,string>=new Map(),rootLabel="main()"): ExecutionStep[] {
   let nextInput = 0,randomState=1;
   let concatenated=0;
   const add=(a:Scalar,b:Scalar):Scalar=>{
@@ -34,7 +34,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   const sets=new Map<string,Set<Scalar>>();
   const locals = new Map<Stmt,Set<string>>();
   const vars = new Map<string, Val>(); const functions = new Map<string, Extract<Stmt, { kind: 'function' }>>(); const heap = new Map<string, Scalar[]>();
-  const out: string[] = []; const steps: ExecutionStep[] = []; const stack = ['main()']; const scopes = ['global']; let addr = 0x1000;
+  const out: string[] = []; const steps: ExecutionStep[] = []; const stack = [rootLabel]; const scopes = ['global']; let addr = 0x1000; let repeatedSlots=0;
   const list = (e: Expr) => { if (e.k !== 'var') return null; const v = vars.get(e.n); return typeof v === 'object' ? heap.get(v.ref) ?? null : null; };
   const math = new Map<string, (...args: number[]) => number>([
     ['sqrt', Math.sqrt], ['abs', Math.abs], ['floor', Math.floor], ['ceil', Math.ceil],
@@ -179,6 +179,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   const exec = (ss: Stmt[]) => {
     if (--budget < 0) throw Error('Simulator operation budget exceeded. Reduce the input size.');
     for (const s of ss) {
+      if(s.sourceScope==='definition')continue;
       switch (s.kind) {
         case 'function': emit(s, `def ${s.name}(${s.params.join(', ')})`); break;
         case 'invoke': { ev({ k: 'call', name: s.name, args: s.args }); emit(s, `${s.name}()`); break; }
@@ -203,6 +204,26 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           break;
         }
         case 'for': {
+          if(s.iterable){
+            const call=s.to.k==='call'&&s.to.name==='enumerate'?s.to:undefined;
+            const values=list(call?call.args[0]??{k:'num',v:0}:s.to);
+            const [first,second]=s.name.split(/\s*,\s*/);
+            if(!values||(!call&&second)||(call&&call.args.length>2))throw Error('Use Native Run for this iterable');
+            const offset=call?.args[1]?num(ev(call.args[1])):0;
+            if(!Number.isSafeInteger(offset))throw Error('Expected an integer start');
+            emit(s,'Iterate '+s.name);
+            for(let i=0;i<values.length;i++){
+              if(!call)vars.set(first,values[i]);
+              else if(second){vars.set(first,i+offset);vars.set(second,values[i]);}
+              else {
+                const ref='0x'+(addr+=16).toString(16);
+                heap.set(ref,[i+offset,values[i]]);vars.set(first,{ref});
+              }
+              emit(s,'for '+s.name+' #'+i,[first,...second?[second]:[]]);
+              if(body(s.body,'for '+s.name))break;
+            }
+            break;
+          }
           const a = Math.trunc(num(ev(s.from))), b = Math.trunc(num(ev(s.to))); let ran = false;
           for (let i = a; i < b; i++) { ran = true; vars.set(s.name, i); emit(s, `for ${s.name} = ${i}  (${a} to ${b - 1})`, [s.name]); if (body(s.body, `for ${s.name}=${i}`)) break; }
           if (!ran) emit(s, `for ${s.name}: nothing to loop over`);
@@ -448,6 +469,16 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           }
           if (m?.sim?.startsWith('list_')) {
             const name = s.fields.name ?? s.fields.items;
+            if(m.sim==='list_repeat'){
+              const count=Number(s.fields.count),value=Number(s.fields.value);
+              if(!Number.isSafeInteger(count)||count<0||count>10000||!Number.isSafeInteger(value))
+                throw Error('Array repetition requires an integer value and a length between 0 and 10000');
+              repeatedSlots+=count;
+              if(repeatedSlots>20000)throw Error('Repeated arrays exceed the simulator memory budget');
+              const ref='0x'+(addr+=16).toString(16);
+              heap.set(ref,Array(count).fill(value));vars.set(name,{ref});
+              emit(s,'Repeat '+value+' in '+name+' '+count+' times',[name]);break;
+            }
             if (m.sim === 'list_new') { const ref = `0x${(addr += 16).toString(16)}`; heap.set(ref, (s.fields.items ?? '').split(',').filter((x) => x.trim()).map(Number)); vars.set(name, { ref }); emit(s, `new array ${name}`, [name]); break; }
             const items = list({ k: 'var', n: name }); if (!items) throw new Error(`'${name}' is not an array`);
             if (m.sim === 'list_each') {

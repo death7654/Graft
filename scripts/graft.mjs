@@ -5,7 +5,7 @@ import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const usage='graft syntax source [pack.json] | outline source | lsp | dap | bench | index folder database | find database symbol | languages | validate pack.json | analyze source-or-folder | diff source [revision] [report.html] | convert source target [output] | api module-or-header [output.json]';
+const usage='graft blocks source [--strict-manifest] | syntax source [pack.json] | outline source | lsp | dap | bench | index folder database | find database symbol | languages | validate pack.json | analyze source-or-folder | diff source [revision] [report.html] | convert source target [output] | api module-or-header [output.json]';
 const [command,input,target,output]=process.argv.slice(2);
 
 async function main(server) {
@@ -78,7 +78,7 @@ async function main(server) {
   if(command==='index') {
     const {updateIndex}=await import('./index.mjs');
     return save(null,json(await updateIndex(input,target,{languages:BUILTIN,parse:parseCode,
-      complexity:analyzeComplexity,occurrences,version:JSON.stringify([4,BUILTIN.map(l=>capabilities(l).checker)])})));
+      complexity:analyzeComplexity,occurrences,version:JSON.stringify([5,BUILTIN.map(l=>[capabilities(l).checker,capabilities(l).manifest])])})));
   }
   if(command==='analyze' && (await stat(input)).isDirectory()) {
     return save(null,json(await analyzeFolder(input,{languages:BUILTIN,parse:parseCode,complexity:analyzeComplexity,resolve:resolveCalls,index:symbolIndex})));
@@ -96,7 +96,12 @@ async function main(server) {
   if (ext==='sb3') program=await readScratch(new Blob([bytes]));
   else {
     if (!lang) throw Error('Unknown extension '+ext);
-    const parsed=parseCode(bytes.toString(),lang,ranges);
+    const strict_manifest=target==='--strict-manifest';
+    const parsed=parseCode(bytes.toString(),lang,ranges,undefined,{path:input,strict_manifest});
+    if(command==='blocks'){
+      if(strict_manifest&&(parsed.report.missing_required.length||parsed.error))process.exitCode=1;
+      return save(null,json(parsed.report));
+    }
     if (!parsed.prog) throw Error('Line '+parsed.error.line+' - '+parsed.error.msg);
     program=parsed.prog;
   }

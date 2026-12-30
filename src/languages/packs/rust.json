@@ -87,6 +87,7 @@
       "name": "Arrays",
       "colour": 260,
       "blocks": [
+        "typed_vec",
         "arr_new",
         "arr_room",
         "arr_set",
@@ -218,6 +219,21 @@
     "imports": false
   },
   "customBlocks": [
+    {
+      "id": "typed_vec",
+      "category": "arrays",
+      "shape": "statement",
+      "declares": true,
+      "message": "let mut {name} : {vectorType} = Vec::new()",
+      "tooltip": "Nest a Vec inside another Vec to store rows. Each row owns its elements.",
+      "args": [
+        { "name": "name", "kind": "name", "default": "rows" },
+        { "name": "vectorType", "kind": "field", "default": "Vec<Vec<i32>>", "pattern": "Vec<(?:Vec<)*[A-Za-z_][A-Za-z_0-9:]*>+" }
+      ],
+      "code": { "open": "let mut {name}: {vectorType} = Vec::new();" },
+      "sim": "list_new",
+      "defines": [{ "arg": "name", "type": "list" }]
+    },
     {
       "id": "arr_new",
       "category": "arrays",

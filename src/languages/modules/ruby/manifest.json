@@ -1,0 +1,147 @@
+{
+  "schema_version": 2,
+  "language_id": "ruby",
+  "grammar": "ruby",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "program"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "method",
+        "singleton_method",
+        "lambda"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "class"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "mixin_module"
+      },
+      "node_kinds": [
+        "module"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "singleton_scope"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "singleton_class"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "exception_handler"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "rescue"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "cleanup"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "ensure"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "pattern_match"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "case_match"
+      ]
+    }
+  ],
+  "entry_name": "",
+  "call_kinds": [
+    "call"
+  ],
+  "stdlib": [
+    "puts",
+    "print",
+    "require"
+  ],
+  "feature_specs": [
+    {
+      "id": "class",
+      "node_kinds": [
+        "class"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "inheritance",
+      "node_kinds": [
+        "superclass"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "singleton_method",
+      "node_kinds": [
+        "singleton_method"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "call"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "mixin",
+      "node_kinds": [
+        "call"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "block_parameter",
+      "node_kinds": [
+        "block_parameter"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "block_yield",
+      "node_kinds": [
+        "yield"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "alias",
+      "node_kinds": [
+        "alias"
+      ],
+      "min_count": 0
+    }
+  ]
+}

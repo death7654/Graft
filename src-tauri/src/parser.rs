@@ -23,7 +23,7 @@ pub struct Diagnostic {
     message: String,
 }
 
-fn grammar(name: &str) -> Option<Language> {
+pub(crate) fn grammar(name: &str) -> Option<Language> {
     Some(match name {
         "python" => tree_sitter_python::LANGUAGE.into(),
         "javascript" => tree_sitter_javascript::LANGUAGE.into(),

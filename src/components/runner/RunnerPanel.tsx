@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { CodeLine } from '../../types';
-import { canRunNative, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
+import { canRunNative, installedRuntimeTools, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
 
 interface Config { command: string; flags: string; libs: string; compiled: boolean; timeout: number; project?: boolean }
 const c = (command: string, flags = '', libs = '', compiled = false): Config => ({ command, flags, libs, compiled, timeout: 5 });
@@ -14,7 +14,7 @@ const PRESETS: Record<string, Config[]> = {
   python: [c('python3', '-u'), c('python', '-u'), c('pypy3', '-u')],
   javascript: [c('node'), c('deno', 'run'), c('bun')],
   rust: [{ ...c('cargo', 'run --quiet'), timeout: 60, project: true }],
-  lua: [c('lua'), c('luajit'), c('lua5.4')],
+  lua: [c('lua'), c('luajit'), c('lua5.4'), c('lua54')],
 };
 
 /** Same output, treating 5 and 5.0 (or C's rounded %g) as the same number. */
@@ -43,6 +43,25 @@ export function RunnerPanel({ sources, langId, entry, lines, expected, onError, 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
   const [error, setError] = useState('');
+  const [searching,setSearching]=useState(false);
+  const [tools,setTools]=useState<Config[]>();
+  const [discoveryError,setDiscoveryError]=useState('');
+  const findTools=async()=>{
+    setSearching(true);
+    setDiscoveryError('');
+    try{
+      const found=await installedRuntimeTools(langId);
+      const matches:Config[]=[];
+      for(const [name,path] of found){
+        const preset=presets.find(p=>p.command===name);
+        if(!preset)continue;
+        const libs=name==='clang'&&/clang\.exe$/i.test(path)?'':preset.libs;
+        matches.push({...preset,command:path,libs});
+      }
+      setTools(matches);
+    }catch(e){setTools(undefined);setDiscoveryError(String(e));}
+    finally{setSearching(false);}
+  };
 
   const update = (patch: Partial<Config>) => {
     const next = { ...cfg, ...patch }; setCfg(next);
@@ -90,6 +109,26 @@ export function RunnerPanel({ sources, langId, entry, lines, expected, onError, 
           <option value="">Custom</option>
           {presets.filter((p) => p.command).map((p) => <option key={p.command} value={p.command}>{p.command}</option>)}
         </select></label>
+      {presets.some(p=>p.command)&&<>
+        <button type="button" className="btn" disabled={busy||searching} onClick={()=>void findTools()}>
+          {searching?'Searching...':'Find installed tools'}
+        </button>
+        {discoveryError&&<p role="alert" className="err small">{discoveryError}</p>}
+        {tools?.length===0&&<p role="status" className="hint">No matching tools found. Enter a full path below.</p>}
+        {!!tools?.length&&<>
+          <label>Installed tools
+            <select disabled={busy||searching} value={tools.some(t=>t.command===cfg.command)?cfg.command:''}
+              onChange={e=>{
+                const tool=tools.find(t=>t.command===e.target.value);
+                if(tool){update(tool);approve(undefined);setResult(null);setError('');}
+              }}>
+              <option value="" disabled>Choose an executable</option>
+              {tools.map(tool=><option key={tool.command} value={tool.command}>{tool.command}</option>)}
+            </select>
+          </label>
+          <p className="hint">Choosing a tool loads its preset. Review the path and flags before running. Versions have not been checked.</p>
+        </>}
+      </>}
       <label>Compiler or interpreter (name or full path)<input value={cfg.command} onChange={(e) => update({ command: e.target.value })} /></label>
       <label className="check"><input type="checkbox" checked={cfg.compiled} onChange={(e) => update({ compiled: e.target.checked })} /> Compiles to a binary (uses -o)</label>
       <label>Flags<input value={cfg.flags} onChange={(e) => update({ flags: e.target.value })} /></label>

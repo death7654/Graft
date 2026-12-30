@@ -1,5 +1,6 @@
 import { it, expect } from 'vitest';
 import { projectZip } from '../src/services/archive';
+import {nativeTool} from './nativeTools';
 import { spawnSync } from 'node:child_process';
 
 it('refuses unsafe or colliding paths', () => {
@@ -7,7 +8,7 @@ it('refuses unsafe or colliding paths', () => {
   expect(() => projectZip([['Main.c', ''], ['main.c', '']])).toThrow();
 });
 
-const python = ['python', 'python3'].find(x => spawnSync(x, ['--version']).status === 0);
+const python=nativeTool('python');
 it.skipIf(!python)('round trips nested UTF-8 files through a standard ZIP reader', async () => {
   const blob = projectZip([['project.json', '{}'], ['src/\u03b1.R', '42 -> x'], ['empty', '']]);
   const result = spawnSync(python!, ['-c', 'import sys,zipfile,io; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; assert z.read("src/\\u03b1.R")==b"42 -> x"; assert len(z.namelist())==3'], { input: Buffer.from(await blob.arrayBuffer()) });

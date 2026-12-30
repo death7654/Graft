@@ -1,3 +1,4 @@
+import {repeatedArray} from './repeatedArray';
 import type { LanguageConfigJSON } from '../types';
 import { validatePack } from './pack';
 
@@ -15,9 +16,16 @@ function extend(raw: unknown) {
   const lessons = guides['./modules/' + pack.id + '/lessons.ts'] ?? {};
   const customBlocks = [...(pack.customBlocks ?? []), ...(additions ?? [])].map(block =>
     Object.prototype.hasOwnProperty.call(lessons, block.id) ? {...block, lesson: lessons[block.id]} : block);
-  if (!additions) return {...pack, customBlocks};
-  return { ...pack, customBlocks,
-    categories: [...pack.categories, { id: 'idioms', name: pack.name, colour: 235, blocks: additions.map(b => b.id) }] };
+  const repeat=repeatedArray(pack.id);
+  const categories=pack.categories.map(c=>({...c,blocks:[...c.blocks]}));
+  if(repeat){
+    customBlocks.push(repeat);
+    const arrays=categories.find(c=>c.id==='arrays');
+    if(arrays)arrays.blocks.push(repeat.id);
+    else categories.push({id:'arrays',name:'Arrays',colour:260,blocks:[repeat.id]});
+  }
+  if(additions)categories.push({id:'idioms',name:pack.name,colour:235,blocks:additions.map(b=>b.id)});
+  return {...pack,customBlocks,categories};
 }
 
 const validated = [...Object.values(files), ...Object.values(modules)]
@@ -25,9 +33,13 @@ const validated = [...Object.values(files), ...Object.values(modules)]
   .filter((p): p is LanguageConfigJSON => !!p)
   .sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99) || a.name.localeCompare(b.name));
 
+import {blockRegistry} from './contracts';
+export {blockRegistry};
 const registry = new Map<string, LanguageConfigJSON>();
 for (const pack of validated) {
   if (registry.has(pack.id)) throw new Error('Duplicate built-in language id ' + pack.id);
+  const contract=blockRegistry.get(pack.id);
+  if(contract&&contract.grammar!==pack.syntax?.grammar)throw Error('Mismatched grammar for '+pack.id);
   registry.set(pack.id, pack);
 }
 export const BUILTIN = [...registry.values()];

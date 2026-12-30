@@ -1,0 +1,188 @@
+{
+  "schema_version": 2,
+  "language_id": "python",
+  "grammar": "python",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "module"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "function_definition",
+        "lambda"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "class_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "Entrypoint",
+      "node_kinds": [
+        "if_statement"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "decorator"
+      },
+      "node_kinds": [
+        "decorator"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "resource_scope"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "with_statement"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "pattern_match"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "match_statement"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "type_alias"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "type_alias_statement"
+      ]
+    }
+  ],
+  "entry_name": "__name__",
+  "call_kinds": [
+    "call"
+  ],
+  "stdlib": [
+    "enumerate",
+    "range",
+    "print",
+    "len",
+    "zip",
+    "map",
+    "sum",
+    "open",
+    "list",
+    "str",
+    "int",
+    "set",
+    "dict",
+    "input",
+    "sorted",
+    "tuple",
+    "min",
+    "max",
+    "abs",
+    "float",
+    "bool",
+    "any",
+    "all",
+    "reversed",
+    "type",
+    "isinstance",
+    "super",
+    "next",
+    "iter",
+    "filter",
+    "round"
+  ],
+  "feature_specs": [
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "import_from_statement",
+        "import_statement"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "inheritance",
+      "node_kinds": [
+        "class_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "asynchronous",
+      "node_kinds": [
+        "function_definition",
+        "with_statement"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "generator",
+      "node_kinds": [
+        "yield"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "generic_parameters",
+      "node_kinds": [
+        "type_parameter"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "pipeline",
+      "node_kinds": [
+        "decorator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "data_class",
+      "node_kinds": [
+        "decorator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "protocol",
+      "node_kinds": [
+        "class_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "async_boundary",
+      "node_kinds": [
+        "await"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "async_generator",
+      "node_kinds": [
+        "function_definition"
+      ],
+      "min_count": 0
+    }
+  ]
+}

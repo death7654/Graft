@@ -27,8 +27,11 @@ export function ownDef(l:LanguageConfigJSON,block:string) {
 const fieldVal = (def: CustomBlockDef, fields: Record<string, string>, n: string) => fields[n] ?? String(def.args?.find((a) => a.name === n)?.default ?? '');
 
 /** Regenerates code from the language-neutral program; the block program is never touched on hot-swap. */
-export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; argumentsByName?: Map<string, Expr[]>; module?: boolean } = {}): { lines: CodeLine[]; warnings: string[] } {
+export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; argumentsByName?: Map<string, Expr[]>; module?: boolean;hasMain?:boolean } = {}): { lines: CodeLine[]; warnings: string[] } {
   const native=prog.filter(s=>s.kind==='custom'&&s.block===l.id+'.native_unit');
+  const mixedConstants=native.length>0&&native.length<prog.length&&l.id==='typescript'&&
+    l.syntax?.templateReader&&prog.every(s=>s.kind==='set'&&s.sourceScope==='file'||
+      s.kind==='custom'&&s.block==='typescript.native_unit');
   if(native.length&&native.length===prog.length&&l.syntax?.templateReader){
     const lines:CodeLine[]=[];
     for(const s of native)if(s.kind==='custom'){
@@ -123,7 +126,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   /** Expression written where its value is stored or shown: booleans become 0/1 in languages that would show True/true. */
   const sink = (e: Expr): string => { const t = ex(e); return l.boolToInt && isBool(e) ? fill(l.boolToInt, { a: t }) : t; };
   /** Operand of an arithmetic/comparison operator: strict languages refuse to mix a bool with a number. */
-  const arg = (e: Expr, op: string, p: number, right: boolean) => (strict && l.boolToInt && op !== 'and' && op !== 'or' && isBool(e) ? fill(l.boolToInt, { a: ex(e) }) : ex(e, p, right));
+  const arg = (e: Expr, op: string, p: number, right: boolean) => ((strict || l.id === 'ruby' || l.id === 'lua') && l.boolToInt && op !== 'and' && op !== 'or' && isBool(e) ? fill(l.boolToInt, { a: ex(e) }) : ex(e, p, right));
   const operand = (e: Expr): string => (e.k === 'var' ? e.n : ex(e, 99));
   const ex = (e: Expr, P = 0, right = false): string => {
     switch (e.k) {
@@ -171,6 +174,16 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     return m;
   };
 
+  if(mixedConstants){
+    for(const s of prog){
+      if(s.kind==='set')lines.push({text:'const '+s.name+' = '+sink(s.value)+';',blockId:s.id});
+      else if(s.kind==='custom'){
+        for(const text of (s.fields.code??'').split('\u23ce'))lines.push({text,blockId:s.id});
+      }
+    }
+    return {lines,warnings};
+  }
+
   /* ---- declarations ---- */
   const inline = new Set<string>(); const declared = new Set<string>();
   const lines_ = (t: string | string[]) => (Array.isArray(t) ? t : [t]).flatMap((x) => x.split('\n'));
@@ -189,7 +202,9 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   };
 
   /* ---- statements ---- */
-  const bodyIndent = opts.module ? 0 : l.bodyIndent ?? 0; const active: string[] = [];
+  const needsEntry=['rust','cpp','c','java','csharp'].includes(l.id);
+  const library=needsEntry&&(opts.hasMain===false||(opts.hasMain===undefined&&prog.every(s=>s.kind==='function'||s.sourceScope)));
+  const bodyIndent = opts.module||library ? 0 : l.bodyIndent ?? 0; const active: string[] = [];
   const iterNames = l.iter?.length ? l.iter : DEFAULT_ITER;
   const pickIter = () => iterNames.find((n) => !vars.has(n) && !active.includes(n)) ?? `${iterNames[0]}${active.length}`;
   const functionLines: CodeLine[] = []; let outputLines = lines;
@@ -205,9 +220,13 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         const type = fx!.types?.[ret === 'str' || ret === 'float' ? ret : ret ? 'int' : 'void'] ?? '';
         const params = s.params.map((p, i) => fill(fx!.param ?? '{name}', { name: p, type: fx!.types?.[paramTypes.get(s.name)?.[i] === 'str' ? 'str' : paramTypes.get(s.name)?.[i] === 'float' ? 'float' : 'int'] ?? '' })).join(', ') || fx!.noParams || '';
         const previous = outputLines; const outer = vars; const saved = [new Set(inline), new Set(declared)];
-        if (fx!.top) outputLines = functionLines;
-        const at = fx!.top ? 0 : d;
-        put(at, (opts.module ? l.modules?.functionPrefix ?? '' : '') + fill(fx!.def.open, { name: s.name, params, type }), s.id);
+        const top=fx!.top||l.id==='rust';
+        if (top) outputLines = functionLines;
+        const at = top ? 0 : d;
+        if(l.id==='rust'&&s.rust){
+          const {visibility,parameters,result}=s.rust;
+          put(at,(visibility?visibility+' ':'')+'fn '+s.name+'('+parameters+')'+(result?' -> '+result:'')+' {',s.id);
+        }else put(at, (opts.module ? l.modules?.functionPrefix ?? '' : '') + fill(fx!.def.open, { name: s.name, params, type }), s.id);
         vars = scopes.get(s.name) ?? vars;
         if (fx!.global) writes.get(s.name)?.forEach((name) => put(at + 1, fill(fx!.global!, { name })));
         declare().forEach((h) => put(at + 1, h));
@@ -252,7 +271,12 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         case 'push': put(d, fill(t.open, { name: s.name, value: sink(s.value) }), s.id); break;
         case 'break': case 'continue': put(d, t.open, s.id); break;
         case 'repeat': { const it = pickIter(); put(d, fill(t.open, { times: ex(s.times), iter: it }), s.id); active.push(it); walk(s.body, d + 1); active.pop(); if (t.close) put(d, t.close); break; }
-        case 'for': put(d, fill(t.open, { name: s.name, from: ex(s.from), to: ex(s.to) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close); break;
+        case 'for':
+          if(s.iterable){
+            if(l.id!=='python')warnings.push('Iterable loop requires Python');
+            put(d,'for '+s.name+' in '+ex(s.to)+':',s.id);walk(s.body,d+1);break;
+          }
+          put(d, fill(t.open, { name: s.name, from: ex(s.from), to: ex(s.to) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close); break;
         case 'while': put(d, fill(t.open, { cond: ex(s.cond) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close); break;
         case 'if': {
           let cur = s; put(d, fill(t.open, { cond: ex(s.cond) }), s.id);
@@ -294,9 +318,23 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     }
     declare();
   }
-  walk(prog, bodyIndent);
-  if (opts.module) { // a module has the includes and the functions, but no entry point
-    const top = [...extra, ...pre].filter((x) => /^(#include|import |using )/.test(x)).map((text) => ({ text, scaffold: true }));
+  if(needsEntry){
+    // Keep file declarations with their definitions, outside the entry wrapper.
+    for(const statement of prog){
+      outputLines=statement.sourceScope?functionLines:body;
+      walk([statement],statement.sourceScope?0:bodyIndent);
+    }
+    outputLines=body;
+  }else walk(prog, bodyIndent);
+  if(library&&!opts.module&&pre.includes('{functions}')){
+    const head=pre.slice(0,pre.indexOf('{functions}')).flatMap(x=>x==='{imports}'?extra:[x]);
+    head.forEach(scaffold);
+    for(const row of [...functionLines,...body])lines.push({...row,text:l.indent+row.text});
+    scaffold('}');
+    return {lines,warnings};
+  }
+  if (opts.module||library) { // a module has the includes and the functions, but no entry point
+    const top = [...extra, ...pre.filter((x) => /^(#include|import |using )/.test(x))].map((text) => ({ text, scaffold: true }));
     return { lines: [...top, ...functionLines, ...body.filter((x) => x.text.trim())], warnings };
   }
   if (extra.length && !pre.some((x) => x.trim() === '{imports}')) extra.forEach(scaffold);
@@ -307,7 +345,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
       return;
     }
     if (x.trim() === '{imports}') { extra.forEach(scaffold); return; }
-    if (functionLines.length && /^int\s+main\s*\(/.test(x.trim())) { lines.push(...functionLines, { text: '' }); functionLines.length = 0; }
+    if (functionLines.length && /^(?:int|fn)\s+main\s*\(/.test(x.trim())) { lines.push(...functionLines, { text: '' }); functionLines.length = 0; }
     scaffold(x);
   });
   lines.push(...functionLines, ...body);

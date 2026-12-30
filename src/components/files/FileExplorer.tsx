@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { OutputFile, SourceFile } from '../../languages/project';
 
 interface Props {
+  packages?:string[]; refreshPackages?:()=>void; cached?:boolean;
   project: string; files: SourceFile[]; active: number; outputs: OutputFile[]; shown: number;
   onOpen: (i: number) => void; onAdd: (name: string) => string | null; onDelete: () => void;
   onFunction: (file: number, name: string) => void; onOutput: (i: number) => void;
@@ -30,7 +31,7 @@ const Folder = ({ label, children }: { label: string; children: ReactNode }) => 
   <details open><summary>{label}</summary><div className="tree-children">{children}</div></details>
 );
 
-export function FileExplorer({ project, files, active, outputs, shown, onOpen, onAdd, onDelete, onFunction, onOutput, other, onOther, onOpenFolder, onAddModule, onAddFiles, onAddLibrary, onRemoveLibrary }: Props) {
+export function FileExplorer({ packages=[],refreshPackages,cached,project, files, active, outputs, shown, onOpen, onAdd, onDelete, onFunction, onOutput, other, onOther, onOpenFolder, onAddModule, onAddFiles, onAddLibrary, onRemoveLibrary }: Props) {
   const [filter, setFilter] = useState('');
   const [offset, setOffset] = useState(0);
   const match = (name: string) => name.toLowerCase().includes(filter.trim().toLowerCase());
@@ -67,7 +68,12 @@ export function FileExplorer({ project, files, active, outputs, shown, onOpen, o
       </div>
       <button className="btn" onClick={onOpenFolder}>Open folder…</button>
       {kind === 'library' && draft !== null && <p className="hint">Use a package name or pin a version, e.g. numpy@2.1.0 as np. Install dependencies in your runtime before running.</p>}
-      {draft !== null && <input autoFocus aria-label={`New ${kind} name`} placeholder={`${kind[0].toUpperCase()}${kind.slice(1)} name, then Enter`} value={draft}
+      {kind==='library'&&draft!==null&&<>
+        <div className="tree-row"><span>{packages.length} {cached?'cached crates':'local packages'}</span>
+          <button className="btn" onClick={refreshPackages}>Refresh</button></div>
+        <datalist id="graft-packages">{packages.filter(p=>p.toLowerCase().includes(draft.toLowerCase())).slice(0,100).map(p=><option key={p} value={p}/>)}</datalist>
+      </>}
+      {draft !== null && <input list={kind==='library'?'graft-packages':undefined} autoFocus aria-label={`New ${kind} name`} placeholder={`${kind[0].toUpperCase()}${kind.slice(1)} name, then Enter`} value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') create(); if (e.key === 'Escape') setDraft(null); }} />}
       {error && <p className="err small">{error}</p>}

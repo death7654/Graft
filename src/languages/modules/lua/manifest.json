@@ -1,0 +1,108 @@
+{
+  "schema_version": 2,
+  "language_id": "lua",
+  "grammar": "lua",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "chunk"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "function_declaration",
+        "function_definition"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "binding_attribute"
+      },
+      "node_kinds": [
+        "attribute"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "module_table"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "table_constructor"
+      ]
+    }
+  ],
+  "entry_name": "",
+  "call_kinds": [
+    "function_call"
+  ],
+  "stdlib": [
+    "print",
+    "pairs",
+    "ipairs",
+    "require",
+    "type"
+  ],
+  "feature_specs": [
+    {
+      "id": "method",
+      "node_kinds": [
+        "method_index_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "varargs",
+      "node_kinds": [
+        "vararg_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_export",
+      "node_kinds": [
+        "return_statement"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "function_call"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "metamethod",
+      "node_kinds": [
+        "function_declaration",
+        "field"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "table_record",
+      "node_kinds": [
+        "table_constructor"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "resource_binding",
+      "node_kinds": [
+        "attribute"
+      ],
+      "min_count": 0
+    }
+  ]
+}

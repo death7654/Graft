@@ -1,0 +1,167 @@
+{
+  "schema_version": 2,
+  "language_id": "c",
+  "grammar": "c",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "translation_unit"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "function_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "struct_specifier",
+        "enum_specifier",
+        "type_definition",
+        "union_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "Entrypoint",
+      "node_kinds": [
+        "function_definition"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "macro"
+      },
+      "node_kinds": [
+        "preproc_function_def",
+        "preproc_def"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "inclusion"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "preproc_include"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "conditional_compilation"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "preproc_if",
+        "preproc_ifdef"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "bit_field"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "bitfield_clause"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "type_dispatch"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "generic_expression"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "alignment"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "alignas_qualifier"
+      ]
+    }
+  ],
+  "entry_name": "main",
+  "call_kinds": [
+    "call_expression"
+  ],
+  "stdlib": [
+    "printf",
+    "puts",
+    "malloc",
+    "free"
+  ],
+  "feature_specs": [
+    {
+      "id": "struct",
+      "node_kinds": [
+        "struct_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "union",
+      "node_kinds": [
+        "union_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "enumeration",
+      "node_kinds": [
+        "enum_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "type_alias",
+      "node_kinds": [
+        "type_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "function_pointer",
+      "node_kinds": [
+        "function_declarator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "pointer",
+      "node_kinds": [
+        "pointer_declarator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "variadic",
+      "node_kinds": [
+        "variadic_parameter"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "designated_initializer",
+      "node_kinds": [
+        "initializer_pair"
+      ],
+      "min_count": 0
+    }
+  ]
+}

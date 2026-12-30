@@ -1,0 +1,302 @@
+{
+  "schema_version": 2,
+  "language_id": "cpp",
+  "grammar": "cpp",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "translation_unit"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "function_definition",
+        "lambda_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "class_specifier",
+        "struct_specifier",
+        "enum_specifier",
+        "type_definition",
+        "union_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "Entrypoint",
+      "node_kinds": [
+        "function_definition"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "namespace"
+      },
+      "node_kinds": [
+        "namespace_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "macro"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "preproc_def",
+        "preproc_function_def"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "template"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "template_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "concept"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "concept_definition"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "type_alias"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "alias_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "smart_pointer"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "template_type"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "linkage"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "linkage_specification"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "static_assertion"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "static_assert_declaration"
+      ]
+    }
+  ],
+  "entry_name": "main",
+  "call_kinds": [
+    "call_expression"
+  ],
+  "stdlib": [
+    "printf",
+    "puts"
+  ],
+  "feature_specs": [
+    {
+      "id": "class",
+      "node_kinds": [
+        "class_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "struct",
+      "node_kinds": [
+        "struct_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "union",
+      "node_kinds": [
+        "union_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "enumeration",
+      "node_kinds": [
+        "enum_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "inheritance",
+      "node_kinds": [
+        "base_class_clause"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "virtual_dispatch",
+      "node_kinds": [
+        "field_declaration",
+        "function_definition",
+        "declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "override",
+      "node_kinds": [
+        "virtual_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "constructor",
+      "node_kinds": [
+        "function_definition",
+        "declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "destructor",
+      "node_kinds": [
+        "function_definition",
+        "declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "raii",
+      "node_kinds": [
+        "class_specifier",
+        "struct_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "pointer",
+      "node_kinds": [
+        "pointer_declarator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "reference",
+      "node_kinds": [
+        "reference_declarator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "rvalue_reference",
+      "node_kinds": [
+        "reference_declarator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "allocation",
+      "node_kinds": [
+        "new_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "deallocation",
+      "node_kinds": [
+        "delete_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "kernel",
+      "node_kinds": [
+        "attribute"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "constraint",
+      "node_kinds": [
+        "requires_clause",
+        "requires_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "member_initializer",
+      "node_kinds": [
+        "field_initializer_list"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "preproc_include"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "resource_guard",
+      "node_kinds": [
+        "template_type"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "lambda_capture",
+      "node_kinds": [
+        "lambda_capture_specifier"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "operator_overload",
+      "node_kinds": [
+        "operator_name"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "explicit_specialization",
+      "node_kinds": [
+        "template_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "smart_factory",
+      "node_kinds": [
+        "call_expression"
+      ],
+      "min_count": 0
+    }
+  ]
+}

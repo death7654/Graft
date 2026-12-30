@@ -1,5 +1,9 @@
+mod packages;
+mod pack_transaction;
+mod contracts;
 mod parser;
 mod runner;
+mod runtime_tools;
 mod workspace;
 #[cfg(windows)]
 mod job;
@@ -73,12 +77,24 @@ fn language_packs_dir(app: AppHandle) -> Result<String, String> {
     Ok(packs_dir(&app)?.to_string_lossy().into_owned())
 }
 
+#[tauri::command]
+fn pending_pack_install(app: AppHandle) -> Result<Option<String>, String> {
+    let stage = packs_dir(&app)?.join(".installing");
+    Ok(stage.exists().then(|| stage.to_string_lossy().into_owned()))
+}
+
 /// Returns `(file name, file text)` for every `*.json` in the packs folder, sorted by name.
 /// Unreadable files are skipped; the front end validates what it receives.
 #[tauri::command]
-fn list_language_packs(app: AppHandle) -> Result<Vec<(String, String)>, String> {
+async fn list_language_packs(app: AppHandle) -> Result<Vec<(String, String)>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_language_packs(&packs_dir(&app)?))
+        .await.map_err(|e| e.to_string())?
+}
+
+fn read_language_packs(dir: &Path) -> Result<Vec<(String, String)>, String> {
+    let _guard = pack_transaction::lock(dir)?;
     let mut out = Vec::new();
-    for entry in fs::read_dir(packs_dir(&app)?).map_err(|e| e.to_string())? {
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let path = match entry {
             Ok(e) => e.path(),
             Err(_) => continue,
@@ -97,19 +113,27 @@ fn list_language_packs(app: AppHandle) -> Result<Vec<(String, String)>, String> 
     Ok(out)
 }
 
-/// Writes through a temporary file so a crash never leaves half a pack behind.
 #[tauri::command]
-fn save_language_pack(app: AppHandle, id: String, content: String) -> Result<(), String> {
-    let dir = packs_dir(&app)?;
-    let stem = safe_stem(&id)?;
-    let tmp = dir.join(format!("{stem}.json.tmp"));
-    fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, dir.join(format!("{stem}.json"))).map_err(|e| e.to_string())
+async fn save_language_pack(app: AppHandle, id: String, content: String) -> Result<(), String> {
+    save_language_packs(app, vec![(id, content)]).await
 }
 
 #[tauri::command]
-fn remove_language_pack(app: AppHandle, id: String) -> Result<(), String> {
-    let path = packs_dir(&app)?.join(format!("{}.json", safe_stem(&id)?));
+async fn save_language_packs(app: AppHandle, packs: Vec<(String, String)>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        pack_transaction::save(&packs_dir(&app)?, &packs)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn remove_language_pack(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || remove_pack_file(&packs_dir(&app)?, &id))
+        .await.map_err(|e| e.to_string())?
+}
+
+fn remove_pack_file(dir: &Path, id: &str) -> Result<(), String> {
+    let _guard = pack_transaction::lock(dir)?;
+    let path = dir.join(format!("{}.json", safe_stem(id)?));
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -119,7 +143,12 @@ fn remove_language_pack(app: AppHandle, id: String) -> Result<(), String> {
 
 /// Saves exported code or projects into the Downloads folder and returns the full path.
 #[tauri::command]
-fn save_text(app: AppHandle, filename: String, content: String) -> Result<String, String> {
+fn save_text(
+    app: AppHandle,
+    filename: String,
+    content: String,
+    encoding: Option<workspace::Encoding>,
+) -> Result<String, String> {
     let name = safe_file_name(&filename)?;
     let dir = app
         .path()
@@ -128,7 +157,7 @@ fn save_text(app: AppHandle, filename: String, content: String) -> Result<String
         .map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = unique_path(&dir, &name);
-    fs::write(&path, content).map_err(|e| e.to_string())?;
+    fs::write(&path, workspace::encode(&content, encoding)).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -155,33 +184,54 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-async fn save_project(app: AppHandle, root: String, name: String, files: Vec<(String, String)>) -> Result<String, String> {
+async fn save_project(
+    app: AppHandle,
+    root: String,
+    name: String,
+    files: Vec<(String, String)>,
+    encodings: Option<std::collections::HashMap<String, workspace::Encoding>>,
+    expected_revision: Option<String>,
+) -> Result<workspace::Saved, String> {
     let root = root_dir(&app, &root)?;
     tauri::async_runtime::spawn_blocking(move || {
-        workspace::save(&root, &name, &files).map(|path| path.to_string_lossy().into_owned())
+        workspace::save_checked(
+            &root,
+            &name,
+            &files,
+            &encodings.unwrap_or_default(),
+            expected_revision.as_deref(),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn list_projects(app: AppHandle, root: String) -> Result<Vec<String>, String> {
-    Ok(workspace::list(&root_dir(&app, &root)?))
+async fn list_projects(app: AppHandle, root: String) -> Result<Vec<String>, String> {
+    let root = root_dir(&app, &root)?;
+    tauri::async_runtime::spawn_blocking(move || workspace::list(&root))
+        .await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn previous_project(app: AppHandle, root:String, name:String) -> Result<String,String> {
-    workspace::previous(&root_dir(&app,&root)?, &name)
+async fn previous_project(app: AppHandle, root: String, name: String) -> Result<String, String> {
+    let root = root_dir(&app, &root)?;
+    tauri::async_runtime::spawn_blocking(move || workspace::previous(&root, &name))
+        .await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn load_project(app: AppHandle, root: String, name: String) -> Result<String, String> {
-    workspace::load(&root_dir(&app, &root)?, &name)
+async fn load_project(app: AppHandle, root: String, name: String) -> Result<workspace::Opened, String> {
+    let root = root_dir(&app, &root)?;
+    tauri::async_runtime::spawn_blocking(move || workspace::open(&root, &name))
+        .await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn remove_project(app: AppHandle, root: String, name: String) -> Result<bool, String> {
-    workspace::remove(&root_dir(&app, &root)?, &name)
+async fn remove_project(app: AppHandle, root: String, name: String) -> Result<bool, String> {
+    let root = root_dir(&app, &root)?;
+    tauri::async_runtime::spawn_blocking(move || workspace::remove(&root, &name))
+        .await.map_err(|e| e.to_string())?
 }
 
 /// Runs on a worker thread, in a fresh folder that is removed afterwards.
@@ -203,8 +253,9 @@ async fn run_native(app: AppHandle, request: runner::RunRequest) -> Result<runne
 }
 
 #[tauri::command]
-fn check_syntax(code: String, syntax: parser::Spec) -> Result<Vec<parser::Diagnostic>, String> {
-    parser::check(&code, &syntax)
+async fn check_syntax(code: String, syntax: parser::Spec) -> Result<Vec<parser::Diagnostic>, String> {
+    tauri::async_runtime::spawn_blocking(move || parser::check(&code, &syntax))
+        .await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -223,10 +274,24 @@ fn reveal_workspace(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+struct SplashClock(std::time::Instant);
+fn splash_hold(value: Option<&str>, elapsed: std::time::Duration) -> std::time::Duration {
+    let millis = value.and_then(|v| v.parse::<u64>().ok()).unwrap_or(3200).min(10000);
+    std::time::Duration::from_millis(millis).saturating_sub(elapsed)
+}
+
 #[tauri::command]
 async fn workspace_ready(app: AppHandle) -> Result<(), String> {
     if app.get_webview_window("splash").is_some() {
-        reveal_workspace(&app)?;
+        let config = std::env::var("GRAFT_MIN_LOADING_DURATION_MS").ok();
+        if let Some(clock) = app.try_state::<SplashClock>() {
+            let hold = splash_hold(config.as_deref(), clock.0.elapsed());
+            tauri::async_runtime::spawn_blocking(move || std::thread::sleep(hold))
+                .await.map_err(|e| e.to_string())?;
+        }
+        if app.get_webview_window("splash").is_some() {
+            reveal_workspace(&app)?;
+        }
     }
     Ok(())
 }
@@ -246,6 +311,7 @@ fn launch_workspace(app: &AppHandle) -> Result<(), String> {
     let Ok(window) = splash else {
         return reveal_workspace(app);
     };
+    app.manage(SplashClock(std::time::Instant::now()));
     let handle = app.clone();
     window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
@@ -271,6 +337,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            workspace::configure_recovery(app.path().app_local_data_dir()?);
             #[cfg(desktop)]
             launch_workspace(app.handle())?;
             #[cfg(mobile)]
@@ -279,9 +346,15 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace_ready,
+            packages::installed_packages,
+            runtime_tools::installed_runtime_tools,
+            contracts::language_block_modules,
+            contracts::validate_block_report,
             language_packs_dir,
             list_language_packs,
+            pending_pack_install,
             save_language_pack,
+            save_language_packs,
             remove_language_pack,
             save_text,
             save_project,
@@ -300,6 +373,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splash_waits_only_for_remaining_time() {
+        use std::time::Duration as D;
+        assert_eq!(splash_hold(None, D::from_millis(300)), D::from_millis(2900));
+        assert_eq!(splash_hold(Some("0"), D::ZERO), D::ZERO);
+        assert_eq!(splash_hold(Some("3500"), D::from_secs(4)), D::ZERO);
+        assert_eq!(splash_hold(Some("3500"), D::from_secs(1)), D::from_millis(2500));
+    }
 
     #[test]
     fn pack_ids_cannot_escape_the_folder() {

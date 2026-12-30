@@ -1,5 +1,5 @@
 export default {
-  "enumerate": {
+  "arr_new": {
     "title": "Count while looping",
     "source": "xs = [4, 9]\nfor i, x in enumerate(xs):\n    print(i + x)",
     "hint": "Pair each value with its position, starting at zero.",

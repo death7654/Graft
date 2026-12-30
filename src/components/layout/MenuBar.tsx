@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import {createPortal} from 'react-dom';
+import {DropDownDiv,Tooltip,WidgetDiv} from 'blockly';
+import './menu-layer.css';
 import { ICONS, Icon, type IconName } from './Icons';
 
 export interface MenuItem { label: string; onClick: () => void; kbd?: string; checked?: boolean; icon?: IconName }
@@ -8,12 +11,36 @@ export interface Menu { label: string; items: MenuItem[] }
 export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [pos, setPos] = useState({ left: 0, top: 0 });
-  useEffect(() => {
-    if (open === null) return;
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null); };
-    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
-  }, [open]);
-  const show = (i: number, el: HTMLElement) => { const r = el.getBoundingClientRect(); setPos({ left: Math.max(4, Math.min(r.left, window.innerWidth - 260)), top: r.bottom + 2 }); setOpen(i); };
+  const panel=useRef<HTMLDivElement>(null);
+  const trigger=useRef<HTMLElement|null>(null);
+  useLayoutEffect(()=>{
+    if(open===null)return;
+    WidgetDiv.hide();
+    DropDownDiv.hideWithoutAnimation();
+    Tooltip.hide();
+    document.body.classList.add('graft-menu-open');
+    const overlays=document.querySelectorAll<HTMLElement>('.blocklyWidgetDiv,.blocklyDropDownDiv,.blocklyTooltipDiv,.blocklyFlyout,.blocklyContextMenu');
+    const muted=Array.from(overlays).filter(el=>!el.hasAttribute('inert'));
+    for(const el of muted)el.setAttribute('inert','');
+    const items=Array.from(panel.current!.querySelectorAll<HTMLElement>('[role=menuitem]'));
+    items[0]?.focus();
+    const key=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(null);trigger.current?.focus();}
+      if(e.key==='Tab')setOpen(null);
+      if(items.length&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
+        e.preventDefault();
+        const index=items.indexOf(document.activeElement as HTMLElement);
+        items[e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowUp'?-1:1)+items.length)%items.length].focus();
+      }
+    };
+    window.addEventListener('keydown',key,true);
+    return ()=>{
+      window.removeEventListener('keydown',key,true);
+      document.body.classList.remove('graft-menu-open');
+      for(const el of muted)el.removeAttribute('inert');
+    };
+  },[open,compact]);
+  const show = (i: number, el: HTMLElement) => { trigger.current=el; const r = el.getBoundingClientRect(); setPos({ left: Math.max(4, Math.min(r.left, window.innerWidth - 260)), top: r.bottom + 2 }); setOpen(i); };
   const run = (it: MenuItem) => { setOpen(null); it.onClick(); };
   const item = (it: MenuItem) => (
     <button key={it.label} role="menuitem" onClick={() => run(it)}>
@@ -23,14 +50,14 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
 
   if (compact) return (
     <nav className="menubar">
-      <button className="hamburger" aria-label="Menu" aria-expanded={open !== null} onClick={() => setOpen(open === null ? 0 : null)}><Icon d={ICONS.menu} size={20} /></button>
+      <button className="hamburger" aria-label="Menu" aria-expanded={open !== null} onClick={e => {trigger.current=e.currentTarget;setOpen(open === null ? 0 : null);}}><Icon d={ICONS.menu} size={20} /></button>
       <strong className="brand">Graft</strong>
-      {open !== null && <>
+      {open !== null && createPortal(<div className="graft-menu-layer">
         <div className="backdrop" onClick={() => setOpen(null)} />
-        <div className="msheet" role="menu">
+        <div className="msheet" ref={panel} role="menu">
           <div className="msheet-head"><b>Menu</b><button aria-label="Close menu" onClick={() => setOpen(null)}><Icon d={ICONS.close} size={18} /></button></div>
           {menus.map((m) => <div key={m.label} className="msheet-group"><div className="lbl">{m.label}</div>{m.items.map(item)}</div>)}
-        </div></>}
+        </div></div>,document.body)}
     </nav>);
 
   return (
@@ -45,8 +72,8 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
           <button className={open === i ? 'on' : ''} aria-haspopup="menu" aria-expanded={open === i}
             onClick={(e) => (open === i ? setOpen(null) : show(i, e.currentTarget))} onMouseEnter={(e) => open !== null && show(i, e.currentTarget)}>{m.label}</button>
         </div>))}
-      {open !== null && <>
+      {open !== null && createPortal(<div className="graft-menu-layer">
         <div className="backdrop clear" onClick={() => setOpen(null)} />
-        <div className="dropdown" role="menu" style={{ left: pos.left, top: pos.top }}>{menus[open].items.map(item)}</div></>}
+        <div className="dropdown" ref={panel} role="menu" style={{ left: pos.left, top: pos.top }}>{menus[open].items.map(item)}</div></div>,document.body)}
     </nav>);
 }

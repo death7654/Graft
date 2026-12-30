@@ -23,12 +23,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.4 ruby r-base-core
       - run: npm ci
       - run: npm run grammars
       - run: npm run build
       - run: npm test
         env:
           GRAFT_REQUIRE_GRAMMARS: '1'
+          GRAFT_REQUIRE_NATIVE: ${{ runner.os == 'Linux' && '1' || '0' }}
       - run: node scripts/graft.mjs bench
       - run: npm run graft -- languages
       - run: npm run graft -- validate examples/language-packs/lua.json

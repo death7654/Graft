@@ -1,7 +1,9 @@
+import {codeOnly,isComment,nextCode} from './comments';
+import {parseVector} from './modules/rust/typeBlocks';
 import type { Node } from 'web-tree-sitter';
 import type { LanguageConfigJSON, Stmt } from '../types';
 import { walkStmts } from '../types/ast';
-import { normalise, parseLines } from './parser';
+import { normalise, lowerLines } from './parser';
 import { checkModule, diagnostics, syntaxOf, treeOf, type SyntaxSession } from './syntax';
 
 const BODIES = ['block', 'statement_block', 'compound_statement', 'class_body', 'field_declaration_list', 'declaration_list', 'switch_body'];
@@ -19,12 +21,47 @@ const slots = (s: Stmt): Stmt[][] => {
 const enc = (t: string) => t.replace(/\r?\n/g, '⏎');
 
 export type SourceRange = { start:number; end:number; line:number; column:number };
-export function parseCode(text: string, l: LanguageConfigJSON, ranges?: Map<string, SourceRange>, session?:SyntaxSession): { prog?: Stmt[]; error?: { line: number; msg: string } } {
-  const src = text.replace(/\r/g, '');
-  const spec = syntaxOf(l);
-  const tree = treeOf(src, spec, session);
+import {presence,nodeName,type ParseOptions} from './presence';
+import type {CheckedSource} from './syntax';
+import type {Tree} from 'web-tree-sitter';
+
+type Lowered={prog?:Stmt[];error?:{line:number;msg:string}};
+export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,SourceRange>,session?:SyntaxSession,options:ParseOptions={},capture?:(root:Node)=>void,compilerCapture?:import('./syntax').CompilerCapture) {
+  const spec=syntaxOf(l);
+  let tree:Tree|null=null;
+  try{
+    tree=treeOf(text,spec,session);
+    if(tree&&capture)capture(tree.rootNode);
+    const checked=tree?undefined:checkModule(text,spec,options.path,compilerCapture);
+    const bad=tree&&spec?diagnostics(text,spec,tree.rootNode)[0]:checked?.diagnostics[0];
+    const message=bad?'Syntax error at column '+bad.col+': '+bad.message:undefined;
+    const report=presence(text,l.id,options,tree?.rootNode,checked?.matches,message);
+    let parsed:Lowered;
+    try{parsed=bad?{error:{line:bad.line,msg:message!}}:lower(text,l,ranges,tree,checked);}
+    catch(err){parsed={error:{line:1,msg:String(err)}};}
+    // Native chunks keep their source order, including exports and decorators.
+    if(parsed.prog?.some(s=>s.kind==='custom'&&s.block===l.id+'.native_unit')){
+      const starts=new Set(report.udf_block_threads.map(t=>t.blocks[0].span.start.line));
+      for(const s of parsed.prog)if(s.kind==='custom'&&s.block===l.id+'.native_unit')
+        s.sourceScope=starts.has(Number(s.id.slice(1)))?'definition':'file';
+    }
+    if(parsed.error&&!bad)report.diagnostics.push(parsed.error.msg);
+    if(!parsed.prog?.length&&!parsed.error&&!report.diagnostics.length)
+      report.diagnostics.push('No editable statements in this source');
+    if(options.strict_manifest&&report.missing_required.length)
+      return {prog:undefined,error:{line:1,msg:report.diagnostics.join(' / ')},report};
+    return {...parsed,report};
+  }catch(error){
+    const msg=String(error);
+    return {prog:undefined,error:{line:1,msg},report:presence(text,l.id,options,undefined,undefined,msg)};
+  }finally{tree?.delete();}
+}
+
+function lower(text:string,l:LanguageConfigJSON,ranges:Map<string,SourceRange>|undefined,tree:Tree|null,checked?:CheckedSource):Lowered {
+  const src=tree?codeOnly(text,tree.rootNode):checked?.source??text;
+  const spec=syntaxOf(l);
   const lineReader=(source=src,boundaries?:()=>number[])=>{
-    const parsed=parseLines(source,l);
+    const parsed=lowerLines(source.replace(/\r/g,''),l);
     // Preserve a valid compilation unit when a line template cannot lower it.
     // Keep the whole file in its original dialect so wrappers never get duplicated.
     if(parsed.error&&boundaries&&spec?.templateReader&&l.customBlocks?.some(d=>d.id==='native_unit')&&!src.includes('\u23ce')){
@@ -34,13 +71,25 @@ export function parseCode(text: string, l: LanguageConfigJSON, ranges?: Map<stri
       for(const row of rows)offsets.push(offsets[offsets.length-1]+row.length+1);
       const starts=[1];
       for(const n of lines.slice(1))if(n>starts[starts.length-1]&&n<=rows.length&&starts.length<2000)starts.push(n);
+      const boundariesSet=new Set(lines);
       const prog=starts.map((line,i):Stmt=>{
         const start=offsets[line-1],end=i+1<starts.length?offsets[starts[i+1]-1]-1:text.length;
         const id='N'+line;
+        // Compiler-delimited, single-declaration constants can use the normal
+        // assignment block even when adjacent declarations need native syntax.
+        if(l.id==='typescript'&&checked&&boundariesSet.has(line)){
+          const constant=/^([ \t]*)const[ \t]+([A-Za-z_]\w*)[ \t]*=[ \t]*(-?(?:0|[1-9]\d*))[ \t]*;\s*$/.exec(source.slice(start,end));
+          if(constant&&Number.isSafeInteger(Number(constant[3]))){
+            const indent=constant[1].length;
+            const stop=start+rows[line-1].replace(/\r$/,'').length;
+            ranges?.set(id,{start:start+indent,end:stop,line,column:indent+1});
+            return {id,kind:'set',name:constant[2],value:{k:'num',v:Number(constant[3])},sourceScope:'file'};
+          }
+        }
         ranges?.set(id,{start,end,line,column:1});
-        return {id,kind:'custom',block:l.id+'.native_unit',fields:{code:enc(text.slice(start,end).replace(/\r/g,''))},inputs:{},bodies:{}};
+        return {id,kind:'custom',block:l.id+'.native_unit',fields:{code:enc(source.slice(start,end).replace(/\r/g,''))},inputs:{},bodies:{}};
       });
-      return {prog};
+      return {prog:prog.filter(s=>s.kind!=='custom'||s.fields.code.replace(/\u23ce/g,'').trim())};
     }
     if (ranges && parsed.prog) {
       const rows=text.split('\n');
@@ -58,25 +107,11 @@ export function parseCode(text: string, l: LanguageConfigJSON, ranges?: Map<stri
     return parsed;
   };
   if (!tree || !spec) {
-    const checked=checkModule(src,spec);
-    const bad=checked?.diagnostics[0];
-    if(bad)return {error:{line:bad.line,msg:'Syntax error at column '+bad.col+': '+bad.message}};
-    return lineReader(checked?.source??src,checked?.statementLines?()=>checked.statementLines!:undefined);
+    return lineReader(src,checked?.statementLines?()=>checked.statementLines!:undefined);
   }
-  try {
-    const bad = diagnostics(src, spec, tree.rootNode)[0];
-    if (bad) return { error: { line: bad.line, msg: 'Syntax error at column ' + bad.col + ': ' + bad.message } };
+  {
     if (spec.templateReader){
-      // Preserve the pack's scaffold handling and stable line IDs. Only strip comments
-      // identified by the parser, never comment-like text inside a string.
-      const chunks:string[]=[];
-      let from=0;
-      for(const node of tree.rootNode.descendantsOfType(['comment','line_comment','block_comment'])){
-        if(!node||node.startIndex<from)continue;
-        chunks.push(src.slice(from,node.startIndex),node.text.replace(/[^\n]/g,' '));
-        from=node.endIndex;
-      }
-      return lineReader(chunks.join('')+src.slice(from),()=>tree.rootNode.namedChildren.flatMap(n=>n?[n.startPosition.row+1]:[]));
+      return lineReader(src,()=>tree.rootNode.namedChildren.flatMap(n=>n&&!isComment(n)?[n.startPosition.row+1]:[]));
     }
     if (!l.customBlocks?.some(d => d.dynamic)) return lineReader();
     if (!ranges) return convertTree(src,l,tree.rootNode);
@@ -88,12 +123,15 @@ export function parseCode(text: string, l: LanguageConfigJSON, ranges?: Map<stri
         start: offsets[a.row]+a.column, end: offsets[b.row]+b.column, line:a.row+1, column:a.column+1,
       });
     });
-  } finally { tree.delete(); }
+  }
 }
 
 function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s: Stmt, n: Node) => void) {
   const spec=syntaxOf(l);
   const bodyNodes=new Set(spec?.bodyNodes??BODIES);
+  const compiled=['rust','c','cpp'].includes(l.id);
+  const isEntry=(n:Node)=>compiled&&n.parent?.id===root.id&&
+    (n.type==='function_definition'||n.type==='function_item')&&nodeName(n)==='main';
   const entries=spec?.entryHeads?.map(head=>head.replace(/\s/g,''));
   let n = 0; const id = () => `D${++n}`;
   const declared = new Set<string>(); const dropped = new Map<Stmt, string>();
@@ -108,7 +146,7 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
     let lines = head;
     const fx = l.functions; const isReturn = /^return\b/.test(head);
     if (isReturn && fx) lines = `${fx.def.open.replace('{type}', fx.types?.int ?? '').replace('{name}', 'f').replace('{params}', fx.noParams ?? '')}\n${l.indent}${head}${fx.def.close ? `\n${fx.def.close}` : ''}`;
-    const p = parseLines(lines, l, true, record).prog;
+    const p = lowerLines(lines, l, true, record).prog;
     if (!p) return undefined;
     const out = isReturn && p[0]?.kind === 'function' ? p[0].body : p;
     walkStmts(out, (s) => { s.id = id(); });
@@ -124,7 +162,7 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
     for (const [i, re] of listLines.entries()) {
       const m = one.match(re); const name = m?.[1];
       if (!name || (i > 0 && !lists.has(name))) continue;
-      const size = Number(m[2] ?? 0); const next = node.nextNamedSibling;
+      const size = Number(m[2] ?? 0); const next = nextCode(node);
       if (i === 0 && listLines[1]?.exec(next?.text.trim() ?? '')?.[1] !== name) return [code(one)]; // hand-edited: keep as written
       // A size other than the usual one is kept on its own block.
       if (i === 0 && size !== room && next && listLines[1]?.exec(next.text.trim())?.[1] === name && l.customBlocks?.some((d) => d.id === 'arr_room')) {
@@ -144,6 +182,7 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
   const impLine = imp && new RegExp(`^${imp.code.open.split('{lib}').map((x) => x.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')).reduce((a, b, i) => `${a}${i === 1 ? '([\\w./:-]+)' : '\\1'}${b}`)}$`);
 
   const convert = (node: Node): Stmt[] => {
+    if(isComment(node))return [];
     const result = convertNode(node);
     if (record) for (const s of result) record(s,node);
     return result;
@@ -152,7 +191,22 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
     if (taken.has(node.startIndex)) return [];
     const col = node.startPosition.column; const semi = node.nextSibling?.type === ';' ? ';' : '';
     const whole = cut(node.startIndex, node.endIndex, col) + semi;
-    if (node.type.includes('comment')) return [code(whole)];
+    if(!whole.trim())return [];
+    // Only fold the complete generated initializer. An unrelated loop stays control flow.
+    if((l.id==='c'&&/^int\s+\w+\[\d+\s*\+\s*256\];/.test(whole))||
+       (l.id==='lua'&&/^local\s+\w+\s*=\s*\{\s*\}$/.test(whole))){
+      const next=nextCode(node);
+      const last=l.id==='c'&&next?nextCode(next):next;
+      if(next&&last){
+        const combined=src.slice(node.startIndex,last.endIndex);
+        const init=read(combined);
+        if(init?.length===1&&init[0].kind==='custom'&&init[0].block===l.id+'.repeat_array'&&
+          (l.id!=='c'||combined.startsWith('int '+init[0].fields.name+'['+init[0].fields.count+' + 256]'))){
+          taken.add(next.startIndex);taken.add(last.startIndex);
+          return init;
+        }
+      }
+    }
     // Class members have class scope. Keep constructors, templates and
     // qualifiers intact instead of inferring them as variables in main().
     if (node.type === 'class_specifier' && l.customBlocks?.some(d => d.id === 'class_def')) {
@@ -163,8 +217,8 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
       if (!name || !body || !(base && supports('derived_class') || /^class\s+\w+\s*\{/.test(whole))) return [code(whole)];
       const members: Stmt[] = [];
       for (const field of body.namedChildren) {
-        if (!field) continue;
-        const raw = field.text + (field.nextSibling?.type === ':' ? ':' : '');
+        if (!field||isComment(field)) continue;
+        const raw = src.slice(field.startIndex,field.endIndex) + (field.nextSibling?.type === ':' ? ':' : '');
         const methodBody = field.childForFieldName('body');
         if (field.type === 'function_definition' && methodBody?.type === 'compound_statement') {
           const signature = src.slice(field.startIndex, methodBody.startIndex).trim();
@@ -187,12 +241,24 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
       if (scaffold.has(one)) return [];
       const lib = impLine?.exec(one)?.[1];
       if (imp && lib) return [{ id: id(), kind: 'custom', block: `${l.id}.${imp.id}`, fields: { lib }, inputs: {}, bodies: {} }];
+      if(l.id==='rust'&&node.type==='let_declaration'&&l.customBlocks?.some(d=>d.id==='typed_vec')){
+        const type=node.childForFieldName('type');
+        const value=node.childForFieldName('value');
+        const name=node.childForFieldName('pattern');
+        if(type?.type==='generic_type'&&name?.type==='identifier'&&/^let\s+mut\s+/.test(one)&&
+          /^Vec::new\(\)$/.test(value?.text.replace(/\s/g,'')??'')){
+          const vectorType=type.text.replace(/\s/g,'');
+          if(parseVector(vectorType)&&vectorType!=='Vec<i64>'){
+            return [{id:id(),kind:'custom',block:'rust.typed_vec',fields:{name:name.text,vectorType},inputs:{},bodies:{}}];
+          }
+        }
+      }
       const list = listLine(node, one);
       if (list) return list;
       // "int a[256] = {1, 2}; int a_len = ...;" is one array block written as two statements
-      const next = node.nextNamedSibling;
+      const next = nextCode(node);
       if (next && /^int \w+\[\d+\]\s*=/.test(one)) {
-        const pair = read(`${one} ${next.text}`);
+        const pair = read(`${one} ${src.slice(next.startIndex,next.endIndex)}`);
         if (pair?.length === 1 && pair[0].kind === 'custom') { taken.add(next.startIndex); return pair; }
       }
       const got = read(one, node.type === 'field_declaration') ?? (one.endsWith(';') ? undefined : read(`${one};`));
@@ -214,8 +280,21 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
       return braces ? `${h.replace(/\n\s*/g, ' ')}${h ? ' ' : ''}{` : h;
     });
     const tail = cut(at, node.endIndex, col) + semi;
-    if (entries?entries.some(prefix=>heads[0].replace(/\s/g,'').startsWith(prefix)):MAIN.test(heads[0])) return blocks.flatMap(kids);
+    if (compiled?isEntry(node):node.parent?.id===root.id&&(entries?entries.some(prefix=>heads[0].replace(/\s/g,'').startsWith(prefix)):MAIN.test(heads[0]))) return blocks.flatMap(kids);
     const bodies = blocks.map(kids);
+    // Methods, generics and where clauses retain their original container.
+    if(l.id==='rust'&&node.type==='function_item'&&node.parent?.id===root.id&&bodies.length===1){
+      const signature=heads[0].trim().match(/^(pub(?:\s*\([^)]*\))?)\s+fn\s+(\w+)\s*\(([\s\S]*)\)\s*(?:->\s*([^{}]+?))?\s*\{$/);
+      const parameters=node.childForFieldName('parameters');
+      if(signature&&parameters&&parameters.namedChildren.every(p=>p?.type==='parameter'&&p.childForFieldName('pattern')?.type==='identifier')){
+        const [,visibility,name,raw,result='']=signature;
+        const params=parameters.namedChildren.map(p=>p!.childForFieldName('pattern')!.text);
+        return [{id:id(),kind:'function',name,params,body:bodies[0],
+          rust:{visibility,parameters:raw.replace(/\s+/g,' '),result:result.trim()}}];
+      }
+    }
+    if(l.id==='rust'&&node.type==='function_item'&&/^fn\s+\w+\s*\(\s*\)\s*\{$/.test(heads[0])&&bodies.length===1)
+      return [{id:id(),kind:'function',name:nodeName(node)!,params:[],body:bodies[0]}];
     const got = read([...heads.map((h) => h.replace(/\s*\n\s*/g, ' ')), tail].join('\n'));
     const s = got?.length === 1 ? got[0] : undefined;
     const into = s ? slots(s) : [];
@@ -227,7 +306,21 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
     return bodies.map((body, i): Stmt => ({ id: id(), kind: 'custom', block: `${l.id}.wrap`, fields: { head: enc(heads[i]), tail: i === bodies.length - 1 ? enc(tail) : '' }, inputs: {}, bodies: { body } }));
   };
 
-  const prog = root.namedChildren.flatMap((c) => (c ? convert(c) : []));
+  const prog = root.namedChildren.flatMap(c=>{
+    if(!c)return [];
+    const statements=convert(c);
+    if(isEntry(c))return statements;
+    // Preserve source boundaries even when a signature requires native blocks.
+    const definition=['function_item','function_definition','function_declaration','generator_function_declaration','decorated_definition'].includes(c.type)||
+      (c.type==='template_declaration'&&c.lastNamedChild?.type==='function_definition')||
+      (c.type==='export_statement'&&c.namedChildren.some(n=>n?.type==='function_declaration'));
+    for(const s of statements){
+      if(s.kind==='function')continue;
+      if(definition&&s.kind==='custom')s.sourceScope='definition';
+      else if(compiled&&(s.kind==='custom'||s.kind==='set'))s.sourceScope='file';
+    }
+    return statements;
+  });
   const bound = new Set<string>();
   walkStmts(prog, (s) => { if ('name' in s) bound.add(s.name); });
   const prune = (ss: Stmt[]): Stmt[] => ss.filter((s) => !bound.has(dropped.get(s) ?? '')).map((s) => {

@@ -1,0 +1,142 @@
+{
+  "c": {
+    "source": "#define TWICE(x) ((x)*2)\nint f(int n){return n;}\nint main(){return f(1);}",
+    "main": [
+      "ModuleScope",
+      "macro",
+      "Entrypoint"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "cpp": {
+    "source": "namespace A { int f(){return 2;} }\nint main(){return A::f();}",
+    "main": [
+      "ModuleScope",
+      "namespace",
+      "Entrypoint"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "python": {
+    "source": "@trace\ndef f(x):\n return x\nfor _ in enumerate(xs):\n print(_)",
+    "main": [
+      "ModuleScope",
+      "decorator"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "javascript": {
+    "source": "class A { static { this.x=1; } }\nfunction f(){}\nf();",
+    "main": [
+      "ModuleScope",
+      "TypeDefinition",
+      "static_initializer"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "rust": {
+    "source": "#[inline]\nfn f(){}\nfn main(){println!(\"ok\"); f();}",
+    "main": [
+      "ModuleScope",
+      "attribute",
+      "Entrypoint"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "lua": {
+    "source": "local a <const> = 2\nlocal function f(x) return x end\nprint(f(2))",
+    "main": [
+      "ModuleScope",
+      "binding_attribute"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "java": {
+    "source": "class A { @Deprecated static int f(){return 1;} public static void main(String[] args){f();} }",
+    "main": [
+      "ModuleScope",
+      "TypeDefinition",
+      "Entrypoint"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction",
+        "annotation"
+      ]
+    ]
+  },
+  "csharp": {
+    "source": "class A { [Obsolete] static int F(){return 1;} static void Main(){F();} }",
+    "main": [
+      "ModuleScope",
+      "TypeDefinition",
+      "Entrypoint"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction",
+        "attribute"
+      ]
+    ]
+  },
+  "ruby": {
+    "source": "module M\n def f(x)\n  x\n end\nend\nputs(1)",
+    "main": [
+      "ModuleScope",
+      "mixin_module"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "r": {
+    "source": "f <- function(x) x + 1\nmodel <- y ~ x\nprint(f(1))",
+    "main": [
+      "ModuleScope",
+      "formula"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  },
+  "typescript": {
+    "source": "namespace A { export function f(x:number){return x;} }\nA.f(2);",
+    "main": [
+      "ModuleScope",
+      "namespace"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ]
+  }
+}

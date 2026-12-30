@@ -20,9 +20,10 @@ export function extendPack(pack:LanguageConfigJSON, extension:Extension) {
   return result.pack;
 }
 
+import {blockRegistry} from './contracts';
 export function capabilities(pack:LanguageConfigJSON) {
   const blocks=pack.customBlocks??[];
-  return {id:pack.id,version:pack.version,extensions:[pack.fileExtension,...pack.extensions??[]],
+  return {id:pack.id,version:pack.version,manifest:blockRegistry.get(pack.id),extensions:[pack.fileExtension,...pack.extensions??[]],
     checker:grammarKind(pack),grammar:hasGrammar(pack)?syntaxOf(pack)?.grammar:null,modules:!!pack.modules,
     blocks:blocks.length,nativeOnly:blocks.filter(b=>b.nativeOnly||b.dynamic).length};
 }
@@ -159,3 +160,7 @@ export function designBlock(pack:LanguageConfigJSON,id:string,label:string,shape
   if(!report.pack)throw Error(report.errors.join('\n'));
   return report.pack;
 }
+
+export type {SemanticExtension,SemanticFact,SemanticPayloads} from './semantic';
+export type {CompilerCapture} from './syntax';
+export {semanticLanguages} from './semantic';

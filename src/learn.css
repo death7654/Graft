@@ -1,5 +1,5 @@
 /* Study theme: clear blue for actions, highlighter yellow for the running line. Loaded last. */
-:root, [data-theme=light-plus] {
+:root:where(:not([data-theme])), [data-theme=light-plus] {
   --bg:#ffffff; --side:#f4f7fd; --line:#dde4f2; --fg:#1c2540; --mute:#5a6482;
   --acc:#2f5bd8; --btn:#2f5bd8; --hl:#fff0b3; --hover:#e8eefb; --chg:#e3ecff;
   --act:#f4f7fd; --actfg:#5a6482; --actfgon:#2f5bd8; --status:#f4f7fd; --statusfg:#5a6482;
@@ -47,3 +47,34 @@
 .navbar > div:nth-child(4) { --g: var(--mute); }
 .navbar h2, .app .navbar button svg { color: var(--g); }
 .app .navbar button[aria-pressed=true] { background: color-mix(in srgb, var(--g) 13%, var(--bg)); box-shadow: inset 3px 0 0 var(--g); }
+
+.app .navbar h2, .app .sidebar, .app .sidehead, .app .sidebody, .app .blocklyToolboxCategoryLabel { text-align:left }
+.app .sidebody .tree-row, .app .sidebody .leaf, .app .blocklyToolboxCategory { justify-content:flex-start; text-align:left }
+@media (min-width:1201px) {
+  .app .navbar button { justify-content:flex-start }
+  .app .navbar button > svg, .app .navbar .more b { flex:0 0 17px }
+}
+.reset-workspace { max-width:min(440px,92vw) }
+.reset-workspace p { line-height:1.55; overflow-wrap:anywhere }
+.reset-workspace > div { display:flex; flex-wrap:wrap; gap:10px; justify-content:flex-end }
+.reset-workspace .primary { background:#ac3747; color:white }
+
+.app .blocklyToolboxDiv .blocklyToolboxCategoryLabel {
+  font:600 15px/1.4 var(--sans);
+}
+.app .blocklyToolboxDiv .blocklyToolboxCategory {
+  min-height:36px;
+  align-items:center;
+}
+@media (max-width:720px) {
+  .app .blocklyToolboxDiv .blocklyToolboxCategoryLabel { font-size:14px }
+  .app .blocklyToolboxDiv .blocklyToolboxCategory { min-height:40px }
+}
+
+[data-theme=paper] { color-scheme:light; --g1:#995018; --g2:#805186; --g3:#805117; }
+[data-theme=midnight] { color-scheme:dark; --g1:#58a6ff; --g2:#bc8cff; --g3:#ffa657; }
+
+.start-point { max-width:min(26rem,90vw); padding:24px; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:14px; }
+.start-point::backdrop { background:#10162966; }
+.start-point button { display:block; width:100%; padding:10px; margin-top:8px; border-radius:8px; color:inherit; background:var(--side); }
+.start-point button:hover { outline:1px solid var(--g1); }

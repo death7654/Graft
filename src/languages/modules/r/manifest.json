@@ -1,0 +1,120 @@
+{
+  "schema_version": 2,
+  "language_id": "r",
+  "grammar": "r",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "program"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "function_definition"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "formula"
+      },
+      "node_kinds": [
+        "binary_operator",
+        "unary_operator"
+      ],
+      "min_count": 0,
+      "operator": "~"
+    }
+  ],
+  "entry_name": "",
+  "call_kinds": [
+    "call"
+  ],
+  "stdlib": [
+    "print",
+    "mean",
+    "c",
+    "sum",
+    "length",
+    "seq",
+    "prod",
+    "library",
+    "data.frame",
+    "log",
+    "lm",
+    "list"
+  ],
+  "feature_specs": [
+    {
+      "id": "pipeline",
+      "node_kinds": [
+        "binary_operator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "lexical_superassignment",
+      "node_kinds": [
+        "binary_operator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "right_assignment",
+      "node_kinds": [
+        "binary_operator"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "variadic",
+      "node_kinds": [
+        "dots"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "call"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "s4_class",
+      "node_kinds": [
+        "call"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "s3_method",
+      "node_kinds": [
+        "function_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "lambda",
+      "node_kinds": [
+        "function_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "namespace_access",
+      "node_kinds": [
+        "namespace_operator"
+      ],
+      "min_count": 0
+    }
+  ]
+}

@@ -152,8 +152,9 @@
     ]
   },
   "opTemplates": {
-    "/": "math.floor({a} / {b})"
+    "/": "(math.modf({a} / {b}))"
   },
+  "boolToInt": "(({a}) and 1 or 0)",
   "not": "not {a}",
   "indexBase": 1,
   "typing": {

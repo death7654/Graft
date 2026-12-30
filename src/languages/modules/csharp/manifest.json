@@ -1,0 +1,222 @@
+{
+  "schema_version": 2,
+  "language_id": "csharp",
+  "grammar": "csharp",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "compilation_unit"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "method_declaration",
+        "constructor_declaration",
+        "local_function_statement",
+        "lambda_expression",
+        "destructor_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "class_declaration",
+        "interface_declaration",
+        "struct_declaration",
+        "record_declaration",
+        "enum_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "Entrypoint",
+      "node_kinds": [
+        "method_declaration"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "attribute"
+      },
+      "node_kinds": [
+        "attribute_list"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "namespace"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "namespace_declaration",
+        "file_scoped_namespace_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "property"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "property_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "event"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "event_declaration",
+        "event_field_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "delegate"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "delegate_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "resource_scope"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "using_statement"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "query"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "query_expression"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "indexer"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "indexer_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "lock_scope"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "lock_statement"
+      ]
+    }
+  ],
+  "entry_name": "Main",
+  "call_kinds": [
+    "invocation_expression"
+  ],
+  "stdlib": [],
+  "feature_specs": [
+    {
+      "id": "interface",
+      "node_kinds": [
+        "interface_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "class",
+      "node_kinds": [
+        "class_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "struct",
+      "node_kinds": [
+        "struct_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "enumeration",
+      "node_kinds": [
+        "enum_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "record",
+      "node_kinds": [
+        "record_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "inheritance",
+      "node_kinds": [
+        "base_list"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "generics",
+      "node_kinds": [
+        "type_parameter_list"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "using_directive"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "constructor",
+      "node_kinds": [
+        "constructor_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "destructor",
+      "node_kinds": [
+        "destructor_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "asynchronous",
+      "node_kinds": [
+        "method_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "iterator_body",
+      "node_kinds": [
+        "yield_statement"
+      ],
+      "min_count": 0
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import {fuzzyMatch} from '../../analysis/experiment';
+import type {FunctionRename} from '../../services/projectHistory';
 import {Calls} from './Calls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SourceFile,resolveModules } from '../../languages/project';
@@ -6,7 +7,7 @@ import type { Menu } from '../layout/MenuBar';
 import { symbolIndex } from '../../analysis/symbols';
 
 export function Navigate({files,menus,graph,jump,close,replace,keywords}:{
-  replace:(files:SourceFile[])=>void; keywords:string[]; files:SourceFile[]; menus:Menu[]; graph:ReturnType<typeof resolveModules>;
+  replace:(edit:FunctionRename)=>void; keywords:string[]; files:SourceFile[]; menus:Menu[]; graph:ReturnType<typeof resolveModules>;
   jump:(file:number,id?:string)=>void; close:()=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);

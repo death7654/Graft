@@ -1,3 +1,5 @@
+import {languageWords} from '../../languages/highlight';
+import {rustTypeBlocks,vectorSocket} from '../../languages/modules/rust/typeBlocks';
 import * as Blockly from 'blockly';
 import type { CategoryDef, CustomBlockDef, LanguageConfigJSON } from '../../types';
 
@@ -31,11 +33,55 @@ const argJson = (a: NonNullable<CustomBlockDef['args']>[number]): Record<string,
 
 const blockJson = (r: Reg): Record<string, unknown> => {
   const d = r.def; const order = [...d.message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]); const args = d.args ?? [];
-  const message0 = d.message.replace(/%/g, '%%').replace(/\{(\w+)\}/g, (_, k: string) => `%${order.indexOf(k) + 1}`);
-  const args0 = order.map((k) => args.find((a) => a.name === k)).filter((a): a is NonNullable<typeof a> => !!a).map(argJson);
+  let message0 = d.message.replace(/%/g, '%%').replace(/\{(\w+)\}/g, (_, k: string) => `%${order.indexOf(k) + 1}`);
+  const args0 = order.map((k) => args.find((a) => a.name === k)).filter((a): a is NonNullable<typeof a> => !!a).map(a=>r.key==='rust.typed_vec'&&a.name==='vectorType'?vectorSocket:d.sim==='list_repeat'&&a.name==='count'?{...argJson(a),min:0,max:10000}:argJson(a));
+  const words=languageWords(r.pack.id);
+  if(d.dynamic&&words.length&&['code','wrap','native_unit'].includes(d.id)){
+    const label=d.id==='wrap'?'scope':d.id==='native_unit'?'source':'expression';
+    const options=[[label,'-'],...words.map(word=>[word,word])];
+    message0='%1 '+(d.id==='wrap'?'%2 %3 %4':'%2');
+    args0.unshift({type:'field_dropdown',name:'KEYWORD',options});
+    if(r.pack.id==='rust'){
+      message0='%1 %2 '+(d.id==='wrap'?'%3 %4 %5':'%3');
+      args0.unshift({type:'field_dropdown',name:'VISIBILITY',options:[
+        ['private','-'],['pub','pub'],['pub(crate)','pub(crate)'],['pub(super)','pub(super)'],['pub(self)','pub(self)']
+      ]});
+    }
+  }
   return { type: r.type, message0, args0, colour: toHex(r.colour), tooltip: d.tooltip ?? '', inputsInline: d.shape !== 'container',
     ...(d.shape === 'value' ? { output: null } : { previousStatement: null, nextStatement: null }) };
 };
+
+// Exercise the same Blockly JSON builder in a disposable workspace before
+// publishing a pack. Never replace the live type while probing it.
+export function stagePackBlocks(packs:LanguageConfigJSON[],existing:LanguageConfigJSON[]){
+  const replaced=new Set(packs.map(p=>p.id));
+  const types=new Set<string>();
+  for(const pack of existing)if(!replaced.has(pack.id))
+    for(const def of pack.customBlocks??[])types.add(typeFor(pack.id,def.id));
+  const probe='graft_install_probe';
+  if(Blockly.Blocks[probe])throw Error('Block registration is busy.');
+  const workspace=new Blockly.Workspace();
+  Blockly.Events.disable();
+  try{
+    for(const pack of packs){
+      const categories=new Map(pack.categories.map(c=>[c.id,c]));
+      for(const def of pack.customBlocks??[]){
+        const type=typeFor(pack.id,def.id);
+        if(types.has(type))throw Error('Duplicate Blockly type '+type);
+        types.add(type);
+        const category=categories.get(def.category);
+        const json=blockJson({key:pack.id+'.'+def.id,type:probe,pack,def,
+          colour:def.colour??(category?categoryColour(category):200)});
+        Blockly.Blocks[probe]={init(this:Blockly.Block){this.jsonInit(json);}};
+        workspace.newBlock(probe).dispose(false);
+      }
+    }
+  }finally{
+    delete Blockly.Blocks[probe];
+    try{workspace.dispose();}finally{Blockly.Events.enable();}
+  }
+}
 
 /** Registers (or re-registers) the custom blocks of every pack. Returns true when any definition changed. */
 export function registerPacks(packs: LanguageConfigJSON[]): boolean {
@@ -48,8 +94,24 @@ export function registerPacks(packs: LanguageConfigJSON[]): boolean {
     for (const def of pack.customBlocks ?? []) {
       const c = cat.get(def.category); const r: Reg = { key: `${pack.id}.${def.id}`, type: typeFor(pack.id, def.id), pack, def, colour: def.colour ?? (c ? categoryColour(c) : 200) };
       byType.set(r.type, r); byKey.set(r.key, r); defs.push(blockJson(r));
+      if(def.shape==='container'||(def.dynamic&&def.shape==='statement')){
+        const root={...r,type:'definition_'+r.type};
+        const json=blockJson(root);
+        delete json.previousStatement;delete json.nextStatement;
+        byType.set(root.type,root);defs.push(json);
+      }
     }
   }
+  if (packs.some(p=>p.id==='rust'))for(const def of rustTypeBlocks)if(!Blockly.Blocks[def.type])defs.push(def);
   if (defs.length) Blockly.defineBlocksWithJsonArray(defs);
+  const scalar=Blockly.Blocks.graft_rust_scalar;
+  if(scalar&&!scalar.graftValidator){
+    const init=scalar.init;
+    scalar.init=function(this:Blockly.Block){
+      init.call(this);
+      this.getField('TYPE')?.setValidator((value:string)=>/^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$/.test(value)?value:null);
+    };
+    scalar.graftValidator=true;
+  }
   return true;
 }

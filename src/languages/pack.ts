@@ -29,9 +29,9 @@ export function validatePack(raw: unknown): PackReport {
   const own = Array.isArray(p.customBlocks) ? (p.customBlocks as CustomBlockDef[]) : [];
   if (known && Array.isArray(p.categories) && (p.customBlocks === undefined || Array.isArray(p.customBlocks)) && !own.some((b) => b?.id === 'code' || b?.id === 'wrap')) {
     p = { ...p,
-      categories: [...p.categories, { id: 'code', name: 'Code', colour: 210, blocks: ['code', 'wrap'] }],
+      categories: [...p.categories, { id: 'code', name: 'Syntax', colour: 210, blocks: ['code', 'wrap'] }],
       customBlocks: [...own,
-        { id: 'code', category: 'code', shape: 'statement', dynamic: true, message: 'code {code}', args: [{ name: 'code', kind: 'code' }], code: { open: '{code}' } },
+        { id: 'code', category: 'code', shape: 'statement', dynamic: true, message: 'expression {code}', args: [{ name: 'code', kind: 'code' }], code: { open: '{code}' } },
         { id: 'wrap', category: 'code', shape: 'container', dynamic: true, message: '{head} {body} {tail}', args: [{ name: 'head', kind: 'code' }, { name: 'body', kind: 'body' }, { name: 'tail', kind: 'code' }], code: { open: '{head}', close: '{tail}' } }] };
   }
   if(isObj(p.syntax)&&p.syntax.templateReader===true&&Array.isArray(p.customBlocks)&&

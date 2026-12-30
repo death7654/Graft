@@ -1,0 +1,21 @@
+/* Body portals are siblings of Blockly's floating editors. Keep desktop triggers reachable. */
+:root {
+  --layer-blockly: 1000;
+  --layer-menu-shade: 1100;
+  --layer-menu-trigger: 1101;
+  --layer-menu: 1102;
+}
+.blocklyWidgetDiv, .blocklyDropDownDiv, .blocklyContextMenu, .blocklyTooltipDiv { z-index:var(--layer-blockly)!important }
+.graft-menu-open :is(.blocklyWidgetDiv,.blocklyDropDownDiv,.blocklyTooltipDiv,.blocklyContextMenu) {
+  visibility:hidden!important; pointer-events:none!important;
+}
+.graft-menu-open .app .shell { isolation:isolate }
+.graft-menu-open .app .masthead { position:relative; z-index:var(--layer-menu-trigger) }
+.graft-menu-layer .backdrop { z-index:var(--layer-menu-shade) }
+.graft-menu-layer [role=menu] {
+  z-index:var(--layer-menu); color:var(--fg); background:var(--bg);
+  border:1px solid var(--line); box-shadow:0 14px 48px #12172424; overflow:auto;
+}
+.graft-menu-layer .dropdown { padding:6px; max-height:70vh; border-radius:12px }
+.graft-menu-layer .dropdown button { padding:8px 12px; border-radius:8px }
+.graft-menu-layer button:focus-visible { outline:2px solid var(--acc); outline-offset:-2px }

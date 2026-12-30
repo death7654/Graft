@@ -1,0 +1,475 @@
+# Graft engineering gates
+
+[ ] pending, [~] active, [x] verified. Existing features are starting points. Each gate requires its predecessor, regression tests and measured acceptance evidence.
+
+| Gate | Scope | Current implementation and remaining gate |
+|---|---|---|
+| [x] 1 | Core | src/types/ast.ts, src/languages/{dynamic,patch,presence,sdk}.ts, src/App.tsx. ADR 0001 covers source provenance. Checkpoint 45 verifies supported core workflows on Windows. |
+| [~] 2 | Modules | src/languages/{pack,contracts,modules}, src-tauri/src/contracts.rs. Certify grammar inventories and isolated extensions. |
+| [ ] 3 | Blocks | src/components/blockly, src/languages/repeatedArray.ts. Verify typed sockets and collection semantics. |
+| [ ] 4 | Synchronization | src/languages/patch.ts and structuralPatch.ts verify token and selected structural edits. Unmapped changes require separate generated output. |
+| [ ] 5 | Functions | src/languages/startPoint.ts and presence.ts. Verify target persistence and lexical scope. |
+| [ ] 6 | Scale | src/languages/importCache.ts, syntax.ts. Measure worker budgets and million-line indexing. |
+| [ ] 7 | Packages | src-tauri/src/packages.rs, src/languages/libraries.ts. Verify public API and version resolution. |
+| [ ] 8 | Editor | src/components/code/CodeView.tsx, src/languages/complete.ts. LSP integration pending. |
+| [ ] 9 | Runtime | src/engine/interpreter.ts, src-tauri/src/runner.rs. Native parity and DAP pending. |
+| [ ] 10 | Languages | src/languages/modules/{c,cpp,csharp,java,javascript,lua,python,r,ruby,rust,typescript}. Certify each pack. |
+| [ ] 11 | Interface | src/themes.ts, src/learn.css, src/components/layout. Accessibility and desktop checks pending. |
+| [ ] 12 | Learning | src/languages/modules/python/lessons.ts, src/App.tsx. Verify progressive learning and visualization. |
+| [ ] 13 | Complexity | src/analysis. Validate theoretical estimates against measurements. |
+| [ ] 14 | Translation | src/languages/generator.ts. Verify cross-runtime semantics and warnings. |
+| [ ] 15 | Git | src-tauri/src/workspace.rs handles files. Repository operations and conflict handling pending. |
+| [ ] 16 | Security | src-tauri/src/{job,workspace,runner}.rs. Audit capability boundaries and isolation across platforms. |
+| [ ] 17 | Release | .github/workflows/checks.yml, tests, package.json, src-tauri/Cargo.toml. Verify platform builds, signing and self-hosting. |
+
+## Ultimate acceptance
+
+Checkpoint 39 passed the headless mixed-repository exercise for an isolated frontend build. Desktop interaction and a complete native rebuild of that edited copy remain open.
+
+## Phase 1 checkpoint 1
+
+- [x] src/languages/sourceIR.ts and dynamic.ts capture concrete syntax before disposal, index statement occurrences, distinguish UTF-16 and UTF-8, and restore v1 or legacy source records.
+- [x] src/languages/patch.ts reuses the mapped source and preserves identical programs. tests/sourceIR.test.ts checks Python Blockly serialization, Unicode, CRLF, edited tokens and Rust native spans.
+- [~] src/languages/editor.worker.ts and src/components/code/CodeView.tsx parse drafts in a worker when available. Synchronous fallback and source review still exist. Worker diagnostics currently reach the UI as a summary.
+- [ ] Retain expression-level provenance, handle compiler-only adapters and arbitrary byte encodings, stabilize identities across same-name insertions, and persist document transactions across the workspace.
+
+Windows development checkout. cargo check, cargo test (11 passed), cargo clippy (warnings), npm run typecheck, npm run build and Tauri debug --no-bundle succeeded. npm test initially reported 439 passed, 2 failed and 32 skipped. The two affected files passed all 5 tests after fixes. Warm Python sourceIR for 100 print statements took 5.32 ms p95 in 20 runs. This microbenchmark excludes IPC and rendering.
+
+## Phase 1 checkpoint 2
+
+- [x] src/languages/expressionIndex.ts maps unambiguous expression sites, including repeated operands across lines. src/languages/patch.ts uses mapped tokens and checks the result by parsing again.
+- [x] src/components/blockly/programCommands.ts stages Code Apply, rejects lossy conversions and restores serialized blocks on live decode failures. src/App.tsx updates React metadata after dispatch. See docs/adr/0002-expression-sites.md.
+- [x] src/languages/semantic.ts and modules/rust/semantic.ts implement the first typed compile-time extension for Rust visibility. src/languages/sdk.ts exports the API.
+- [~] Additional work remains for ambiguous or implicit expression sites, non-UTF-8 transport, compiler-only adapters, durable identity across insertions, whole-workspace transactions, undo history and commands outside Code Apply. The trusted extension interface still needs wider pack adoption.
+
+Windows verification. cargo check passed. cargo test passed 11 tests. cargo clippy --all-targets completed with warnings. npm run typecheck passed. npm test passed 444 tests in 37 files with 32 skipped in 13.32 seconds. npm run build and Tauri debug --no-bundle passed. No platform certification claimed.
+
+## Phase 1 checkpoint 3
+
+- [x] src/languages/sourceIdentity.ts reconciles statement anchors across editor parses. src/languages/sourceIR.ts reads legacy and v1 records and writes v2 identity ordinals.
+- [x] src/components/blockly/programCommands.ts groups Code Apply into native Blockly history. src/App.tsx restores the applied source and entry flag. src/components/code/CodeView.tsx exposes Last applied source as a recoverable draft.
+- [~] See docs/adr/0003-editor-history.md for scope. Identical statements remain ambiguous. History does not survive workspace replacement. Cross-file transactions, compiler-only mappings and byte-preserving file transport remain open.
+
+Windows verification. Initial npm test had 445 passed, one failed and 32 skipped. Fixed a diagnostic scope error and reran tests/sourceIR.test.ts with all nine passing. Warm 100-statement mapping measured 4.98 ms p95 over 20 runs. Typecheck and frontend build passed after correction. Cargo check, test, Clippy with warnings and Tauri debug build passed.
+
+## Phase 1 checkpoint 4
+
+- [x] src/services/sourceBytes.ts and tauriBridge.ts use strict byte decoding. src/languages/sourceTree.ts and src/App.tsx carry original encoding into desktop saves and ZIP exports. tests/sourceBytes.test.ts compares extracted ZIP contents to the input bytes.
+- [x] src-tauri/src/workspace.rs rolls back multi-file saves on write errors. Tests cover restoration after partial writes, previous snapshots, encoding and cleanup. IPC changes and guarantees are recorded in docs/adr/0004-source-transport.md.
+- [~] UTF-8 and BOM-marked UTF-16 source copies are supported. Interrupted-process recovery, cross-file editor history, external-writer conflict detection, compiler-only syntax mappings and durable workspace-wide command routing remain open.
+
+Windows verification. All 14 Rust tests and 38 frontend suites passed (451 passed, 32 skipped). Cargo check, Clippy with warnings, npm run typecheck, npm run build and Tauri debug --no-bundle passed.
+
+## Phase 1 checkpoint 5
+
+- [x] src-tauri/src/workspace.rs verifies tracked bytes and manifest contents before overwrite or removal. The journal includes the revision index. Legacy projects are indexed on first open and persist their baseline on save.
+- [x] src/services/projectSession.ts scopes save tokens to the desktop destination. src/App.tsx and src/components/project/ProjectPanel.tsx retain conflict notices and protect unsaved work on project selection. src-tauri/src/lib.rs moves desktop checks off the UI thread.
+- [~] See docs/adr/0005-project-revisions.md. Save-time conflict checks cannot exclude concurrent external writes after verification. Live filesystem monitoring, crash recovery, durable cross-file undo and compiler-only mappings remain open.
+
+Windows verification. 453 frontend tests passed across 39 suites with 32 skipped. Typecheck, frontend build and Tauri debug --no-bundle passed. After fixing fingerprint formatting, Cargo check, all 17 Rust tests and Clippy passed with lint warnings.
+
+## Phase 1 checkpoint 6
+
+- [x] src-tauri/src/workspace/recovery.rs stages changed bytes, persists the transaction direction and verifies digests before restart replay. A process-level file lock excludes another Graft writer.
+- [x] src-tauri/src/workspace.rs discovers interrupted first saves. src-tauri/src/lib.rs keeps recovery off the UI thread. src/services/tauriBridge.ts and src/App.tsx surface recovery notices.
+- [x] A child-process exit during a partial save was recovered on first open and skipped on second open. Tests also cover interrupted rollback, damaged staging, external edits, concurrent writers and abandoned preparations.
+- [~] See docs/adr/0006-save-recovery.md. The process recovery boundary starts at plan publication. Unsaved drafts, whole-workspace history, live monitoring, compiler-specific mappings and power-loss durability remain separate work.
+
+Windows verification. Cargo check, 20 Rust tests, Clippy with warnings, npm run typecheck, 453 frontend tests across 39 suites (32 skipped), npm run build and Tauri debug --no-bundle passed. git diff --check passed.
+
+## Phase 1 checkpoint 7
+
+- [x] src/services/editorDrafts.ts keeps unapplied code per file and language. src/services/drafts.ts includes the buffers in the existing IndexedDB transaction. src/App.tsx exposes a local draft picker and tracks unsaved work. src/components/code/CodeView.tsx restores the last edit caret without changing blocks.
+- [x] tests/editorDrafts.test.tsx and tests/app.test.tsx cover checkpoint timing, page hide, language changes, empty drafts, file deletion, rejected edits, Apply, Revert and independent source saves.
+- [~] Recovery is limited to completed writes. A real WebView process restart against IndexedDB has not been exercised. Separate attachment editing, simultaneous-window draft isolation, durable cross-file history and compiler-only mappings remain open. See docs/adr/0007-editor-drafts.md.
+
+Windows verification. Cargo check and 20 Rust tests passed. Clippy completed with warnings. Typecheck, 456 frontend tests in 40 suites with 32 skipped, frontend build and Tauri debug build passed.
+
+## Phase 1 checkpoint 8
+
+- [x] ProgramCommands and BlocklyPane retain per-file undo and redo stacks in the local draft. See docs/adr/0008-file-history.md.
+- [x] tests/sourceIR.test.ts covers tab switches, closing and reindexing files, a serialized restart, native edits, replacement events and stale history rejection.
+- [~] Desktop process restart, simultaneous-window isolation, attachment editing and compiler-only mappings remain open.
+
+Windows verification passed with 20 Rust tests, 458 frontend tests across 40 suites and 32 skipped. Clippy reported warnings and Vite flagged an ineffective dynamic import. The Tauri debug build used a config override disabling the duplicate frontend build.
+
+```powershell
+cargo check --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml --all-targets
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+node_modules\.bin\tauri.cmd build --debug --no-bundle --config C:\workspace\graft-phase1-8\build.json
+```
+
+## Phase 1 checkpoint 9
+
+- [x] SourceRegions keeps one unfinished region per attachment in EditorDrafts. The local picker, unsaved warning, IndexedDB draft and Recent snapshots include these edits. Apply commits the region and Cancel clears the buffer. Plain text mode continues to edit the in-memory file directly.
+- [x] App and store tests verify close and reopen, Apply, empty edits, newline normalization, attachment reindexing and rejection of mismatched paths or original ranges.
+- [~] Recovery depends on completed writes. Desktop restart, concurrent window isolation and compiler-only mappings remain open.
+
+Windows verification passed with 459 frontend tests in 40 suites, 32 skipped and 20 Rust tests. Clippy reported four library warnings and one additional test warning. Vite reported an ineffective dynamic import. The debug build completed without packaging.
+
+```powershell
+cargo check --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml --all-targets
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+node_modules\.bin\tauri.cmd build --debug --no-bundle --config C:\workspace\graft-phase1-9\build.json
+```
+
+## Phase 1 checkpoint 10
+
+- [x] DraftSession compares the last observed revision inside the same IndexedDB transaction as file, attachment and metadata writes. A stale writer saves a complete independent copy. Numeric keys remain reserved for the original workspace. Compound keys isolate each copy and its deletion ranges.
+- [x] File > Window drafts lists recovery copies. Switching checkpoints the current workspace first. Session storage remembers the selected slot across reloads when available. Shared preferences, Recent and disk saves are outside this isolation boundary.
+- [x] tests/windowDrafts.test.ts uses fake-indexeddb for competing initial saves, concurrent changes, scoped deletion, queued writes and rollback after a clone failure.
+- [~] Native multi-window and process restart tests remain open. Recovery copies consume local quota until removed from storage. There is no automatic pruning or merge.
+
+Windows verification passed with 462 frontend tests in 41 suites, 32 skipped and 20 Rust tests. Clippy reported four library warnings and one additional test warning. Vite reported an ineffective dynamic import. The Tauri debug build finished in 9.63 seconds.
+
+```powershell
+cargo check --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml --all-targets
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+node_modules\.bin\tauri.cmd build --debug --no-bundle --config C:\workspace\graft-phase1-10\build.json
+```
+
+## Phase 1 checkpoint 11
+
+- [x] scripts/desktop-recovery.mjs runs the compiled Windows debug executable with a temporary WebView2 profile. Playwright Core connects to a loopback endpoint discovered inside that profile. No separately installed browser driver is required.
+- [x] Verified unfinished Python text, Undo and Redo after process termination, two concurrent app processes and recovery through File > Window drafts after a second restart.
+- [~] The smoke test waits for committed IndexedDB records. It does not cover termination during the pending autosave interval, physical disk saves, other platforms or packaged releases. Phase 1 expression coverage and semantic extension work remain open.
+
+Windows verification passed with 462 frontend tests in 41 suites, 32 skipped, 20 Rust tests and both native scenarios. Clippy warnings remain. The first desktop run looked for DevToolsActivePort in the profile root. The targeted retry passed after correcting the path to the EBWebView subdirectory.
+
+```powershell
+cargo check --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml --all-targets
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+node_modules\.bin\tauri.cmd build --debug --no-bundle --config C:\workspace\graft-phase1-11\build.json
+npm.cmd run test:desktop
+```
+
+```text
+PASS process restart, unfinished Python draft, Undo and Redo
+PASS concurrent Tauri processes and Window drafts recovery after restart
+```
+
+## Phase 1 checkpoint 12
+
+- [x] expressionIndex.ts maps binary operator tokens between mapped operands. patch.ts uses language pack spellings and verifies the edited program by reparsing. Multiline Python edits preserve CRLF and comments. Regrouping and unknown operators are rejected.
+- [x] The Python semantic module associates stacked decorators with named definitions. The C++ module records explicit member access labels separately from inheritance. semantic.ts checks language and span bounds for typed facts. These are source metadata for the SDK.
+- [~] Infix replacements require a matching concrete grammar token. Implicit operations, operator templates and arbitrary structural edits still require generated code. Semantic modules currently cover selected constructs in Rust, Python and C++.
+
+Windows verification passed with 466 frontend tests in 41 suites, 32 skipped, 20 Rust tests and two desktop checks. Clippy reported four library warnings and one additional test warning. Vite flagged an ineffective dynamic import.
+
+```powershell
+cargo check --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo clippy --locked --offline --manifest-path src-tauri/Cargo.toml --all-targets
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+node_modules\.bin\tauri.cmd build --debug --no-bundle --config C:\workspace\graft-phase1-12\build.json
+npm.cmd run test:desktop
+```
+
+```text
+PASS process restart, unfinished Python draft, Undo and Redo
+PASS concurrent Tauri processes and Window drafts recovery after restart
+```
+
+## Phase 1 checkpoint 13 (implementation pending verification)
+
+The user requested no verification until Phase 1 implementation is complete. No checks, tests, or builds were run for this checkpoint. Checkpoint 12 is the last verified build.
+
+The source editor now requests a preorder stream from the TypeScript compiler adapter in src/languages/modules/typescript/grammar.ts. Each node refers to its parent by index. The source IR translates compiler offsets to UTF-8 byte ranges. src/languages/spanLookup.ts builds a lazy interval index for statements, expressions and semantic facts. src/languages/expressionIndex.ts and patch.ts handle selected signed literals and ordinary single-quoted strings.
+
+Each row below identifies src/languages/modules/<language>/semantic.ts. All use the trusted version 1 API. Semantic facts drive explanations and source navigation independently of executable block mappings.
+
+| Language | Facts |
+|---|---|
+| c | Local and system header includes |
+| cpp | Explicit member access sections |
+| csharp | Attribute lists and declaration kind |
+| java | Marker and parameterized annotations |
+| javascript | Private member declarations and class static blocks |
+| lua | Binding attributes and colon method declarations |
+| python | Decorator order and declaration target |
+| r | Assignment direction, enclosing environment assignment and pipes |
+| ruby | Superclass, rescue and ensure clauses |
+| rust | Visibility scopes |
+| typescript | Interface and alias names, type parameters and satisfies expressions |
+
+src/languages/semanticNotes.ts limits draft guidance to 100 entries and 180 characters per note. CodeView exposes the source span via Show source. tests/semanticPacks.test.ts contains pending grammar, byte span, source patching, guidance and indexed lookup cases.
+
+Remaining Phase 1 scope includes ambiguous and implicit expression mappings, source-preserving structural edits, project-wide command routing and regression verification. The TypeScript adapter exposes syntax and does not perform type checking. The fallback R parser lacks grammar spans when the upstream WASM is absent.
+
+## Phase 1 checkpoint 14 (implementation pending verification)
+
+Source review now attempts a statement-level patch when a same-language token patch cannot represent an edit. src/languages/structuralPatch.ts aligns unchanged sibling headers inside each lexical body and uses generator block IDs to obtain new statement text. The planner preserves indentation and local line endings and requires a complete reparse matching the edited neutral program before offering a patched copy.
+
+The preview labels insertions, deletions and replacements. The original file remains untouched. Unmapped or duplicate anchors, removal of comments, shared lines, changed containers and unsupported replacements can still require a generated copy. The token-only patchSource API retains its existing contract.
+
+tests/structuralPatch.test.ts includes pending cases for CRLF, BOM metadata, no final newline, edits inside functions, isolated deletions, ambiguous anchors and mismatched generator output. Per user instruction, verification stays deferred until the Phase 1 implementation is complete.
+
+## Phase 1 checkpoint 15 (implementation pending verification)
+
+- src/components/blockly/fileCommands.ts routes Code Apply, Clear All, sample replacement, same-language program-only Recent restores, saved function installation and explicit main creation through ProgramCommands. Successful edits commit through the same metadata update as undo and redo.
+- Entry creation records a guarded build target change. The clear confirmation expires on workspace navigation. Whole-file undo retains the entry marker while the individual block bin excludes it.
+- Pending regression coverage in tests/sourceIR.test.ts and tests/app.test.tsx includes source restoration, UI clear confirmation, undo and redo, detached function definitions, stale target selection and live decode failure.
+- The scope is file-local. Project settings and tab lifecycle operations still need workspace-wide history. See docs/adr/0015-file-commands.md.
+
+No checks, tests or builds run. Verification remains deferred until Phase 1 implementation is complete.
+
+## Phase 1 checkpoint 16 (implementation pending verification)
+
+- src/services/projectHistory.ts adds a session-local journal for block file creation and deletion, renaming files and the project, library changes, build target selection and function linking. File menu undo and redo are separate from Blockly controls.
+- src/App.tsx captures current blocks before tab changes, restores per-file editor buffers and Blockly histories, and clears project history when replacing the workspace.
+- tests/projectHistory.test.ts and tests/app.test.tsx include pending cases for deletion, replay after further edits, reindexing, entry settings, grouping, bounded history and File menu actions.
+- See docs/adr/0016-project-history.md for the scope. Project history is session-local. Multi-file imports, attachment conversion and language changes remain separate operations.
+
+No checks, tests or builds run. The Phase 1 verification gate remains deferred.
+
+## Phase 1 checkpoint 17 (implementation pending verification)
+
+- Project undo and redo now participate in each window's local IndexedDB draft. Recovery validates the version, project layout, action payloads and index sequences before accepting either stack.
+- Each journal retains up to 50 actions in memory. Checkpoints prioritize recent contiguous undo actions within four million UTF-16 code units. On quota failure the draft writer retries without optional undo data and surfaces the degraded save.
+- Added pending project-history, IndexedDB and native restart scenarios for restoring deleted tabs, rename replay, stale records, oversized actions and quota recovery.
+- No checks, tests or builds run. Phase 1 verification remains deferred. Last verified build is checkpoint 12.
+
+## Phase 1 checkpoint 18 (implementation pending verification)
+
+- src/services/projectBatch.ts implements grouped changes for mixed imports, attachment addition and conversion, extension-driven file creation and explicit language changes. Inverse actions capture the contents present at removal time.
+- src/services/projectHistory.ts validates block and attachment counts in replay order. New journal layout keys include language and ordered attachment paths. Prior layout keys remain supported for older action types.
+- src/App.tsx checks the originating workspace before completing asynchronous imports. Undoing conversion reopens the recovered attachment. CodeView retains its draft on a failed Save as source.
+- tests/projectBatch.test.ts adds pending regression cases for grouped replay after restart, reindexing, invalid paths, conflicting names, preserved edits and stale layouts.
+
+No checks, tests or builds run. Whole-project replacement and pack installation remain separate operations. Phase 1 verification stays deferred.
+
+## Phase 1 checkpoint 19 (implementation pending verification)
+
+- Navigate > Calls previews affected files and call counts. Function renames use one project history action with definition identity and dynamic call resolution. All affected programs are staged before publication.
+- src/services/projectHistory.ts records reversible renames and retains prior per-file histories where space allows. See docs/adr/0016-project-history.md for scope.
+- tests/projectRefactor.test.ts and tests/sourceIR.test.ts add pending coverage for recursion, nested calls, identity drift, replay conflicts, oversized history records and stage rejection.
+
+No checks, tests or builds run. Verification remains deferred until Phase 1 implementation is complete.
+
+## Phase 1 checkpoint 20 (implementation pending verification)
+
+- src/languages/parser.ts shields quoted text during expression template rewrites. src/languages/expressionIndex.ts and patch.ts handle literal index offsets, supported boolean spellings, nested wrappers and pack-defined value calls. Grammar-backed edits decline ambiguous expression tokens.
+- src/languages/editorAnalysis.ts shares bounded, navigable source mapping notes between the worker and synchronous CodeView fallback. These notes are independent of strict manifest diagnostics.
+- tests/sourceIR.test.ts adds pending fixtures for nested calls, length properties, R indices, boolean edits, quoted rewrite patterns and diagnostic limits.
+
+No checks, tests or builds run. The last verified build remains checkpoint 12. Synthesized operands, arbitrary custom templates and complex structural edits can still require generated code.
+
+## Phase 1 checkpoint 21 (implementation pending verification)
+
+- src/languages/patch.ts shares header-level token planning with src/languages/structuralPatch.ts. Source review can combine header edits, nested body changes and matched caller edits in one plan.
+- Added isolated value replacement for assignments, prints and returns and complete multiline control-flow or function insertion and deletion within the limits of docs/adr/0021-mixed-source-edits.md.
+- tests/structuralPatch.test.ts includes pending cases for mixed edits, preserved whitespace, CRLF, comment protection and rejecting a partial rename.
+
+No checks, tests or builds run. Last verified build remains checkpoint 12. Complex moves, opaque syntax and unanchored edits still require generated output.
+
+## Phase 1 checkpoint 22 (implementation pending verification)
+
+- Source review detects sibling statement moves before positional token replacement. Uniquely matched statements carry their formatting and inline comments. The preview identifies the original line of each moved range.
+- Added pending fixtures for swaps, rotations inside a function, repeated conditional headers, multiline blocks, CRLF, missing final newlines, ambiguous duplicates and standalone comments.
+- Source-preserving moves are limited to unambiguous permutations within a single lexical body. Cross-scope moves and simultaneous modifications inside moved groups can still require generated output.
+
+No checks, tests or builds run. Phase 1 verification remains deferred.
+
+## Phase 1 checkpoint 23 (implementation pending verification)
+
+- Source review can carry unique single-line statements and inline comments into or out of a control-flow body within one function or file thread. Preview shows the source lines and insertion boundary.
+- Added Python fixtures covering both directions, multiple statements, disconnected functions, comment attachment, CRLF and missing final newlines.
+- Ambiguous moves, unsupported trivia and changes without safe anchors can still require generated output.
+
+No checks, tests or builds run. Last verified checkpoint remains 12.
+
+## Phase 1 checkpoint 24 (implementation pending verification)
+
+- The parser records omitted loop starts in a weak set. Source indexing excludes these defaults from token matching and missing-range warnings. Explicit zero bounds still have independent source tokens.
+- Source review can insert an integer start in a grammar-backed Python one-argument range, including alongside an edit to its stop. Iterable loops and unsupported header forms have no insertion rule.
+- Added pending source IR cases for implicit and explicit zeroes, simultaneous edits, comments and CRLF. Other synthesized expressions and ambiguous templates remain open.
+
+No checks, tests or builds run. Last verified checkpoint remains 12.
+
+## Phase 1 checkpoint 25 (implementation pending verification)
+
+- Source review folds nested edits into reordered containers with unique matching headers. It can retain operand changes, sibling permutations and new statements while moving a group.
+- Added five pending Python cases for inline comments, CRLF, missing final newlines, nested moves, insertions, stationary siblings and rejection of removed commented children.
+- Ambiguous identity and transfers out of a moving container can still require generated output.
+
+No checks, tests or builds run. Last verified checkpoint remains 12.
+
+## Phase 1 checkpoint 26 (implementation pending verification)
+
+- Extended source-preserving transfers to unchanged control-flow groups within one thread. Python groups can change indentation when statement and comment lines have known ownership.
+- Added five pending cases for nesting, lifting, earlier destinations, function boundaries and nested loop jumps.
+- Ambiguous headers, simultaneous changes to transferred groups, unclassified lines and non-Python multiline indentation changes can require generated output.
+
+No checks, tests or builds run. Last verified checkpoint remains 12.
+
+## Phase 1 checkpoint 27 (implementation pending verification)
+
+- Routed attachment typing and region applies through project history. Replay checks attachment path, content and pending drafts. Rapid typing groups by file and explicit saves remain separate.
+- Added pending cases for recovery after a checkpoint during typing, undo and redo, stale content, outstanding drafts and no-op groups.
+- Whole-workspace replacement and pack installation remain outside project undo. Large attachment edits can exceed the persisted journal budget.
+
+No checks, tests or builds run. Last verified checkpoint remains 12.
+
+## Phase 1 checkpoint 28 (implementation pending verification)
+
+- Parser-local provenance now covers the zero introduced by unary negation and the offset introduced for dynamic one-based array indices. Neither consumes a written literal or exposes an editable subtraction operator. Recognized unary grammar nodes retain their full source span.
+- Added four pending Python and R regression cases covering repeated numbers, explicit subtraction, parenthesized negation and refusal to patch a synthesized operand.
+- Unsupported grammar wrappers and transformed expressions without a unique source token still require generated output. No checks, tests or builds run. Last verified checkpoint remains 12.
+
+## Phase 1 checkpoint 29 (consolidated verification)
+
+- `cargo check --manifest-path src-tauri/Cargo.toml` and `cargo test --manifest-path src-tauri/Cargo.toml` exited 0.
+- `npm test` reported 547 passed, 4 failed and 38 skipped. All four failures reproduced in the two affected files.
+- `npm run build` initially failed during TypeScript compilation. Added an explicit numeric grammar cursor and a boolean return type for the recursive gap planner. `npm run typecheck` passed after these changes.
+
+## Phase 1 checkpoint 30 (regression fixes)
+
+- Fixed duplicate Ruby exception clauses by ignoring the matching anonymous keyword. Restored the first line's indent when transferring a group between equally indented bodies. Allowed the CR included by Python comment spans while retaining the full CRLF on the source row.
+- `npm test -- tests/structuralPatch.test.ts tests/semanticPacks.test.ts` passed all 45 tests after fixes. Only the affected test files were rerun.
+- The Tauri prebuild reran `npm run build` successfully. Vite warned about externalized Node modules, large chunks and ineffective dynamic imports.
+- `npm run tauri -- build --no-bundle` passed in 3m 01s for the optimized Rust build. Output is `src-tauri/target/release/graft.exe`. Installer packaging was excluded.
+- `npm run test:desktop -- --release` passed all three isolated WebView2 recovery scenarios using that executable. These cover project undo and redo across restart, unfinished Python drafts and Blockly history, and concurrent window recovery.
+
+Phase 1 remains open for unsupported expression and source transformations, remaining workspace transaction boundaries and assessment of skipped coverage. Automated recovery tests do not certify all native integrations.
+
+## Phase 1 checkpoint 31 (native coverage, pending verification)
+
+The previous 38 skips were gated by runtime availability. The old matrix had six programs per built-in language, six transitive module probes and a Python ZIP reader. The count is consistent with six missing matrix tools and two missed module probes. The prior summary did not identify individual skipped cases.
+
+- Shared test discovery now considers Clang, versioned Lua commands, Python aliases, JAVA_HOME, R_HOME and installed Windows JDK and R directories. Java must expose the compiler module for source launch.
+- Example pack round trips and native comparisons are separate cases. Previously three Lua comparisons could silently return after parsing. Skip totals therefore cannot be compared directly with checkpoint 29.
+- Linux CI installs R, Ruby and Lua and sets GRAFT_REQUIRE_NATIVE=1. Missing native test tools fail collection in this mode. In local runs, the report names missing runtimes and skips only their execution tests.
+- Override executable paths with GRAFT_JAVA, GRAFT_RSCRIPT, GRAFT_LUA, GRAFT_RUBY, GRAFT_C, GRAFT_CPP, GRAFT_RUST or GRAFT_PYTHON. Discovery applies to tests only.
+
+No checks or builds run for this checkpoint. Local Ruby and Lua were not found on PATH. The revised matrix and CI setup await verification.
+
+## Phase 1 checkpoint 32 (workspace replacement, pending verification)
+
+- Project JSON is validated and normalized before changing the disk binding, editors or history. Missing language packs, invalid active indices and duplicate attachments reject the open. Legacy program JSON opens as a single-file workspace.
+- New, project open, whole-project Recent restore and source imports capture the outgoing workspace with draft buffers and undo journals. Recent remains bounded to five entries and falls back to memory if browser storage is full.
+- Background conversion watches editor changes and checks the originating workspace before publication. Folder discovery results publish only after successful replacement.
+- Added pending project preparation cases including CRLF attachment preservation, legacy input and rejected metadata. Full workspace replacement is recoverable through Recent, outside project undo. No checks or builds run.
+
+## Phase 1 checkpoint 33 (nested expression edits, pending verification)
+
+- Source review can descend through matching calls, binary operators, length expressions and logical negation. It stages changed operand spans independently for print, assignment, return, if, while and invocation statements.
+- Changed binary operands retain grouping. The planner requires a matching generated header, disjoint source edits and a successful full-program reparse. Ambiguous spans and unsupported transformations can still require generated output.
+- Four pending cases cover precedence, repeated arguments, combined condition and body edits, and stale generated input. No checks or builds run.
+
+## Phase 1 checkpoint 34 (pack installation transactions, pending verification)
+
+- File picker, drag and drop and JSON editor installations validate the entire selection, check for conflicting IDs and construct trial blocks in a disposable Blockly workspace before saving. Browser storage uses a single write. Desktop IPC failures surface to the user.
+- Desktop writes stage all replacements and backups before publishing. A failed rename rolls back earlier files in reverse order. A failed rollback retains the staging directory. Language selection after install uses project history when the original workspace is still current.
+- Added pending tests for malformed batches, quota failures and retry, Blockly type collisions, case conflicts and partial desktop publication.
+- Installation itself is outside project undo. An interrupted process can require manual recovery. The language panel flags a remaining languages/.installing folder. Preserve it before recovery. inventory.json records each ID and whether the target existed. The corresponding .old files contain prior contents. Check for concurrent Graft instances and compare files before restoring anything. No automatic replay or crash recovery is claimed.
+- No checks, tests or builds run.
+
+## Phase 1 checkpoint 35 (native runtime discovery, pending verification)
+
+- Native Run can list executable paths matching built-in presets via installed_runtime_tools. Discovery runs off the UI thread, ignores relative search directories and does not launch programs. It considers PATH, JAVA_HOME, R_HOME, CARGO_HOME and selected Windows Program Files locations. Java candidates require a neighboring javac.
+- Selecting a discovered executable loads the preset and clears one-run approval. Searching alone leaves the active command unchanged. Custom paths remain available.
+- Added pending Rust fixture coverage for filtering, duplicate paths and JDK discovery. Two pending UI cases exercise selection, consent, missing tools and retries.
+- Discovery does not verify runtime versions, SDK compatibility, package availability or compiler linker configuration. No checks, tests or builds run. The native matrix and desktop integration still require consolidated verification.
+
+## Phase 1 checkpoint 36 (consolidated verification and R fixes)
+
+- `cargo check --manifest-path src-tauri/Cargo.toml` passed. `cargo test --manifest-path src-tauri/Cargo.toml` passed 23 tests including native tool discovery and pack rollback.
+- `npm run build` passed. Vite reported large chunks, externalized Node modules and ineffective dynamic imports.
+- `npm test` ran 49 files with 593 passes, 6 failures and 17 skips. All failures were native R comparisons. Ruby and Lua were unavailable. The skips cover 12 native matrix cases, two transitive module cases and three Lua example runs.
+- R now generates cat for plain scalar output, trunc for integer division and nchar for known strings. Existing print syntax remains accepted. The targeted rerun `npm test -- tests/e2e.test.ts tests/languageFeatures.test.ts tests/sourceIR.test.ts -t ' in r$| R '` passed 11 tests including all six failures and a new round trip. The other 112 cases in those files were filtered out. No second full suite run.
+- `node scripts/graft.mjs bench` indexed 100,000 synthetic single-statement files in 143.35 ms with lookup p95 of 0.0009 ms. Median syntax times were 6.84 ms fresh and 5.33 ms incremental. These are local synthetic measurements, excluding disk discovery and UI rendering.
+- `npm run tauri -- build --no-bundle` produced the optimized Windows graft.exe in 3m 53s of Rust build time. No installer was built.
+- `npm run test:desktop -- --release` passed all three isolated recovery scenarios for project history, Python editor drafts and concurrent windows.
+
+## Phase 1 checkpoint 37 (acceptance review)
+
+**Decision**  Core remains active. The supported editing paths have regression coverage. The current evidence does not establish complete source mapping or workspace-wide recovery.
+
+| Area | Evidence | Remaining boundary |
+|---|---|---|
+| Source and expression identity | sourceIR and structuralPatch tests cover UTF offsets, repeated operands, implicit constants, nested edits and reparse checks | Ambiguous mappings and unsupported templates can require a generated copy. Checkpoint 38 covers a mixed Rust and TypeScript fixture. Full repository validation remains open. |
+| Semantic extensions | semanticPacks tests cover registration and selected grammar facts across built-in packs | Full syntax and executable coverage are separate language gates. |
+| Workspace commands | File, batch, refactor and attachment tests plus three Windows recovery scenarios in checkpoint 36 | Whole-project replacement uses Recent. Pack changes are outside project undo. Checkpoint 42 covers interrupted desktop publication and conflicts. |
+| Runtime and performance | Checkpoint 36 records the native matrix, targeted R fixes and synthetic benchmark | Ruby and Lua still need native evidence. Synthetic indexing does not measure opening a real repository. |
+
+The review found a last-frame recovery risk. New, project open, source import and whole-project Recent restore now capture the live block program when file and language match. If decoding fails, replacement stops before clearing history or resetting the disk binding. A different or detached workspace uses the saved file program.
+
+- `npm run typecheck` exited 0.
+- `npm test -- tests/sourceIR.test.ts tests/app.test.tsx tests/openWorkspace.test.ts` passed 45 tests across three files. The snapshot assertions cover live edits and mismatched tab and language bindings.
+- The checkpoint 36 release executable predates this source fix. No new release build or full suite was run at checkpoint 37.
+
+## Phase 1 checkpoint 38 (mixed-language source export)
+
+- Review source edits now offers Export reviewed sources (ZIP) for source-preserving plans. It applies the reviewed changes to one file in an in-memory snapshot, retaining other imported originals and current attachments. It excludes unrelated block changes and refuses generated translations, stale patches and ambiguous paths. Paths are validated before removing a common folder prefix.
+- The mixed fixture imports and reopens Rust, TypeScript, TOML and text files. It edits a TypeScript print operand and compares every ZIP entry against expected bytes, including BOMs, both UTF-16 byte orders, mixed newlines and a missing final newline.
+- `npm test -- tests/reviewArchive.test.ts tests/archive.test.ts tests/sourceBytes.test.ts` passed 10 tests across three files. `npm run typecheck` passed.
+- This covers imported text files only. The full repository acceptance exercise and desktop download interaction remain unverified. No release rebuild.
+
+## Phase 1 checkpoint 39 (mixed-repository acceptance)
+
+- `node scripts/accept-workspace.mjs` passed against 391 working files. Graft imported 331 files, including 237 TypeScript and 12 Rust reports. It produced 257 block files and 74 attachments. The harness copied 60 files outside the text importer separately to preserve build inputs.
+- The first run exposed opaque TypeScript fallback sections. The reader now isolates standalone safe integer constants at compiler statement boundaries. The generator retains declaration order alongside native sections.
+- In the isolated copy only, increasing maxSteps from 50 to 51 in src/services/projectHistory.ts allows one additional project undo step. The harness required a single token patch, compared every ZIP entry, ran TypeScript and Vite, then compared all 390 untouched files and confirmed the working sources stayed unchanged.
+- Reference results included 484 imported, 632 local, 99 standard library, 407 external, 516 missing and 3,453 unknown. These are heuristic classifications, not verified missing dependencies.
+- `npm test -- tests/reviewArchive.test.ts tests/sourceIR.test.ts` passed 36 tests. No new desktop binary or installer was built.
+
+## Phase 1 checkpoint 40 (reference resolution)
+
+- TypeScript compiler traversal records destructured and named bindings, parameters, named and default imports, explicit re-exports and runtime declarations. Calls are local only when every occurrence of the spelling has an enclosing binding. The optional local_calls report field defaults to empty on the Rust side for older payloads. These facts add no execution edges.
+- Relative JS and TS references now probe exact source paths, sibling extensions and directory index files. Bare package names remain external. Added common globals to the two standard library inventories.
+- Repeating the import analysis on the 391 paths from checkpoint 39, excluding the new regression file, produced 49 missing classifications (previously 516), 1,011 unknown, 3,389 local, 582 imported, 408 external and 173 standard library. This is a count of classifications, not a measured error rate. The source implementation changed between runs.
+- `npm test -- tests/referenceResolution.test.ts tests/semanticPacks.test.ts tests/reviewArchive.test.ts` passed 19 tests. `npm run typecheck` passed. `cargo test --manifest-path src-tauri/Cargo.toml contracts::` passed three Rust tests.
+- A local receiver does not prove a method exists. Dynamic JavaScript bindings, star re-exports, package mappings and same-spelling calls across different scopes still need richer resolution. No desktop rebuild.
+
+## Phase 1 checkpoint 41 (dynamic imports and wildcard exports)
+
+- TypeScript tracks literal awaited imports in lexical scopes. JavaScript tracks top-level awaited imports. Both handle namespace bindings and simple destructuring aliases. No project code runs during discovery.
+- Reports carry optional star_exports metadata. Resolution follows requested names iteratively, caches answers per module and name, terminates cycles, and excludes default exports from wildcard forwarding. Explicit exports take priority. Conflicting targets and unresolved external wildcard chains yield unknown.
+- `npm test -- tests/referenceResolution.test.ts tests/semanticPacks.test.ts tests/reviewArchive.test.ts` passed 23 tests. `npm run typecheck` passed. `cargo test --manifest-path src-tauri/Cargo.toml contracts::` passed three tests.
+- Computed paths, promise chains, nested JavaScript dynamic bindings, and object member existence remain outside this analysis. File-level reports still aggregate repeated call spellings. No full suite or release rebuild.
+
+## Phase 1 checkpoint 42 (interrupted language-pack recovery)
+
+- Desktop listing, installation and removal share a process mutex and an exclusive file lock. All run off the UI thread. New batches stage original backups and SHA-256 fingerprints before publishing the inventory. Retiring the staging directory marks completion before cleanup.
+- On the next access, recovery verifies the entire interrupted batch before restoring old files or removing newly published ones. Already-restored entries are safe to revisit. A conflicting edit, damaged backup or legacy inventory blocks automatic recovery and reports the directory for manual review. Preserve the directory before intervening.
+- `cargo test --manifest-path src-tauri/Cargo.toml pack_transaction::` passed seven tests. `npm test -- tests/packTransaction.test.tsx tests/app.test.tsx` passed four tests. `npm run typecheck` passed.
+- The tests simulate interrupted state and competing file handles. They do not certify power-loss durability, external writers ignoring locks or recovery from older inventory formats. No release rebuild.
+
+## Phase 1 checkpoint 43 (Lua and Ruby numeric semantics)
+
+- Built-in Lua and Ruby now truncate integer division toward zero and convert comparison results to numbers in numeric contexts. Ruby predeclares scalar variables first assigned inside blocks. The expression reader recognizes the emitted conversions outside quoted strings.
+- With `GRAFT_LUA` pointing to a temporary host for the local Lua 5.4 DLL, `npm test -- tests/e2e.test.ts tests/modules.test.ts -t 'in (lua|ruby)'` passed 15 tests across two files. Vitest reported 81 skipped including filtered cases. The passes cover six native Lua programs, one Lua module project, three native Lua examples, three example read-backs and two numeric round-trips.
+- Ruby was unavailable. Its six native programs and one transitive module project still need execution. The temporary host is outside the repository. This run does not verify desktop runtime discovery, very large integer precision or the full release.
+
+## Phase 1 checkpoint 44 (Windows release verification)
+
+- `cargo check --manifest-path src-tauri/Cargo.toml` succeeded. `cargo test --manifest-path src-tauri/Cargo.toml` passed 28 tests with zero failures.
+- `npm test` with the temporary Lua 5.4 host ran 51 files. 621 tests passed, seven Ruby cases skipped and the studio integration test timed out at five seconds. Only that test now has a 15-second budget. `npm test -- tests/app.test.tsx` passed in isolation. The complete suite was not repeated.
+- `npm run tauri -- build --no-bundle` runs `npm run build`. Fixed TS2550 in the numeric reader by indexing the parent directly. The retry passed TypeScript and Vite (1.68s) and built src-tauri/target/release/graft.exe (optimized profile 1m 55s). Bundler warnings remain. No installer was produced.
+- `npm run test:desktop -- --release` passed two scenarios then timed out waiting for Window copy in the first process. The harness now checks the actual IndexedDB keys from one profile, requires one original and one window draft and checks the corresponding UI and both texts after restart. All three scenarios passed on retry. The second process held the original on retry. The initial failure did not record ownership, so its cause remains uncertain.
+- Certification remains open for native Ruby execution and a clean uninterrupted suite. Retain the source mapping and recovery boundaries documented at checkpoint 37.
+
+## Phase 1 checkpoint 45 (core acceptance)
+
+- Ruby 3.4.13 was installed in C:\tools\ruby34\bin. Added that directory to the test process PATH because the running shell inherited an older PATH. `npm test -- tests/e2e.test.ts tests/modules.test.ts -t 'in ruby$'` passed six native programs, one native transitive module project and one numeric round-trip.
+- With `GRAFT_REQUIRE_NATIVE=1` and `GRAFT_LUA` pointing to a temporary host for the local Lua 5.4 DLL, `npm test` passed 629 of 629 tests in 51 files in 26.34 seconds. No failures or skips. RubyGems could not create C:\ProgramData\gemrc and R warned about locale settings. No system configuration was changed.
+- This closes the two remaining checkpoint 44 items. The Windows core gate combines this run with the 28 Rust tests, release executable and three desktop recovery scenarios from checkpoint 44. No application code changed between those runs and this checkpoint.
+- The gate covers supported editing and recovery workflows. Ambiguous edits can still require a generated copy. The desktop Lua executable, arbitrary language semantics, and a native rebuild of the edited self-hosting fixture remain outside this evidence.

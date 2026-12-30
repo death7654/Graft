@@ -20,6 +20,7 @@ export function importLine(spec: string, lang: LanguageConfigJSON) {
   if (!item || item.raw) return spec.trim();
   const { name, alias } = item;
   const binding = alias ?? name.split('/').pop()!.replace(/\W/g, '_');
+  if(lang.id==='rust')return 'use '+name.replace(/-/g,'_')+(alias?' as '+alias:'')+';';
   const template = lang.modules?.library ?? '{lib}';
   return template.replace(/\{binding\}/g, binding).replace(/\{alias\}/g, alias ? ' as ' + alias : '').replace(/\{lib\}/g, name);
 }

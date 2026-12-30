@@ -1,0 +1,346 @@
+{
+  "schema_version": 2,
+  "language_id": "rust",
+  "grammar": "rust",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "source_file"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "function_item",
+        "closure_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "struct_item",
+        "enum_item",
+        "trait_item",
+        "type_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "Entrypoint",
+      "node_kinds": [
+        "function_item"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "attribute"
+      },
+      "node_kinds": [
+        "attribute_item",
+        "inner_attribute_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "macro"
+      },
+      "node_kinds": [
+        "macro_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "implementation"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "impl_item"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "module"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "mod_item"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "vector"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "generic_type"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "unsafe_boundary"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "unsafe_block"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "foreign_interface"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "foreign_mod_item"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "union"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "union_item"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "network_layer"
+      },
+      "node_kinds": [
+        "field_declaration"
+      ],
+      "min_count": 0
+    }
+  ],
+  "entry_name": "main",
+  "call_kinds": [
+    "call_expression"
+  ],
+  "stdlib": [
+    "Some",
+    "Ok",
+    "Err",
+    "drop"
+  ],
+  "feature_specs": [
+    {
+      "id": "struct",
+      "node_kinds": [
+        "struct_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "enumeration",
+      "node_kinds": [
+        "enum_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "trait",
+      "node_kinds": [
+        "trait_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "trait_method",
+      "node_kinds": [
+        "function_signature_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "trait_impl",
+      "node_kinds": [
+        "impl_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "act_function",
+      "node_kinds": [
+        "enum_item",
+        "struct_item",
+        "type_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "neural_network",
+      "node_kinds": [
+        "struct_item",
+        "impl_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "neural_layer",
+      "node_kinds": [
+        "field_declaration",
+        "function_item",
+        "struct_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "nested_vector",
+      "node_kinds": [
+        "generic_type"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "vector_literal",
+      "node_kinds": [
+        "macro_invocation"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "slice",
+      "node_kinds": [
+        "array_type"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "index_view",
+      "node_kinds": [
+        "index_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "slice_view",
+      "node_kinds": [
+        "index_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "borrow",
+      "node_kinds": [
+        "reference_type",
+        "reference_expression",
+        "self_parameter"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "mutable_borrow",
+      "node_kinds": [
+        "reference_type",
+        "reference_expression",
+        "self_parameter"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "lifetime",
+      "node_kinds": [
+        "lifetime"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "move_risk",
+      "node_kinds": [
+        "index_expression",
+        "field_expression",
+        "unary_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "ownership_transfer",
+      "node_kinds": [
+        "let_declaration",
+        "assignment_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "memory_take",
+      "node_kinds": [
+        "call_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "memory_replace",
+      "node_kinds": [
+        "call_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "result",
+      "node_kinds": [
+        "generic_type"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "use_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "async_function",
+      "node_kinds": [
+        "function_item"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "move_closure",
+      "node_kinds": [
+        "closure_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "generics",
+      "node_kinds": [
+        "type_parameters"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "constraints",
+      "node_kinds": [
+        "where_clause"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "macro_use",
+      "node_kinds": [
+        "macro_invocation"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "vector_constructor",
+      "node_kinds": [
+        "call_expression"
+      ],
+      "min_count": 0
+    }
+  ]
+}

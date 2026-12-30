@@ -1,3 +1,10 @@
+import type {ProgramCommands} from './programCommands';
+import {languageWords} from '../../languages/highlight';
+import { THEMES } from '../../themes';
+import {legacyComment} from '../../languages/comments';
+import {frameWorkspace,revealBlock} from './viewport';
+import {libraryItems,type LibraryIndex} from './library';
+import {readVector,rustTypeItems,vectorInput} from '../../languages/modules/rust/typeBlocks';
 import { argumentText, parseFieldArgs } from '../../languages/arguments';
 import { sampleProgram } from '../../languages/samplePrograms';
 import { walkStmts } from '../../types/ast';
@@ -7,8 +14,18 @@ import type { CustomBlockDef, Expr, LanguageConfigJSON, Stmt } from '../../types
 import { ICONS, Icon, type IconName } from '../layout/Icons';
 import { categoryColour, regByKey, regByType, registerPacks, slug, typeFor } from './customBlocks';
 
+// Blockly normally lets an untyped value connect to any socket. Keep
+// compile-time types and runtime expressions in separate connection domains.
+export class TypeChecker extends Blockly.ConnectionChecker {
+  override doTypeChecks(a:Blockly.Connection,b:Blockly.Connection){
+    const typePort=(c:Blockly.Connection)=>!!c.getCheck()?.some(k=>k==='RustType'||k==='RustVec');
+    return typePort(a)===typePort(b)&&super.doTypeChecks(a,b);
+  }
+}
+
 const stmt = { previousStatement: null, nextStatement: null };
 Blockly.defineBlocksWithJsonArray([
+  {type:'program_entry',message0:'main()',nextStatement:null,style:'flow_blocks',tooltip:'Program entry point. Definitions live in separate stacks.'},
   { type: 'set_var', message0: 'set %1 to %2', args0: [{ type: 'field_input', name: 'NAME', text: 'x' }, { type: 'input_value', name: 'VALUE' }], style: 'var_blocks', tooltip: 'Store a value in a variable.', ...stmt },
   { type: 'push', message0: 'add %2 to list %1', args0: [{ type: 'field_input', name: 'NAME', text: 'nums' }, { type: 'input_value', name: 'VALUE' }], style: 'var_blocks', tooltip: 'Append a value to the end of a list.', ...stmt },
   { type: 'print', message0: 'print %1', args0: [{ type: 'input_value', name: 'VALUE' }], style: 'io_blocks', tooltip: 'Show a value in the console.', ...stmt },
@@ -19,6 +36,7 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'flow_ifelse', message0: 'if %1 then %2 else %3', args0: [{ type: 'input_value', name: 'COND' }, { type: 'input_statement', name: 'DO' }, { type: 'input_statement', name: 'ELSE' }], style: 'flow_blocks', tooltip: 'Run the first blocks if the condition is true, otherwise run the else blocks.', ...stmt },
   { type: 'flow_break', message0: 'break', args0: [], previousStatement: null, style: 'flow_blocks', tooltip: 'Leave the loop right away.' },
   { type: 'flow_continue', message0: 'continue', args0: [], previousStatement: null, style: 'flow_blocks', tooltip: 'Skip the rest of this round and start the next one.' },
+  { type:'flow_iterate', message0:'for %1 in %2 %3',args0:[{type:'field_input',name:'NAME',text:'item'},{type:'input_value',name:'TO'},{type:'input_statement',name:'DO'}],style:'flow_blocks',...stmt },
   { type: 'flow_for', message0: 'for %1 from %2 to %3 %4', args0: [{ type: 'field_input', name: 'NAME', text: 'i' }, { type: 'input_value', name: 'FROM' }, { type: 'input_value', name: 'TO' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Count a variable up from the first number to just below the second.', ...stmt },
   { type: 'str', message0: '“%1”', args0: [{ type: 'field_input', name: 'TEXT', text: 'hello' }], output: 'String', style: 'math_blocks', tooltip: 'A piece of text.' },
   { type: 'not', message0: 'not %1', args0: [{ type: 'input_value', name: 'A' }], output: null, style: 'math_blocks', tooltip: 'Flips true to false and false to true.' },
@@ -28,6 +46,13 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'var_get', message0: '%1', args0: [{ type: 'field_input', name: 'N', text: 'x' }], output: null, style: 'var_blocks', tooltip: 'The value of a variable.' },
   { type: 'binop', message0: '%1 %2 %3', inputsInline: true, output: null, style: 'math_blocks', tooltip: 'Do maths or compare two values.',
     args0: [{ type: 'input_value', name: 'A' }, { type: 'field_dropdown', name: 'OP', options: ['+', '-', '*', '/', '%', '<', '>', '<=', '>=', '==', '!=', 'and', 'or'].map((o) => [o, o]) }, { type: 'input_value', name: 'B' }] },
+  {type:'rust_function_def',message0:'%1 fn %2 ( %3 ) returns %4 %5',args0:[
+    {type:'field_input',name:'VIS',text:'pub'},
+    {type:'field_input',name:'NAME',text:'greet'},
+    {type:'field_input',name:'PARAMS',text:''},
+    {type:'field_input',name:'RESULT',text:''},
+    {type:'input_statement',name:'DO'}],style:'flow_blocks',
+    tooltip:'Rust visibility (blank for private), name, typed parameters and optional return type.'},
   { type: 'function_def', message0: 'define function %1 parameters %2 %3', args0: [{ type: 'field_input', name: 'NAME', text: 'greet' }, { type: 'field_input', name: 'PARAMS', text: '' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Define a reusable function. Separate parameter names with commas.' },
   { type: 'function_call', message0: 'call function %1 with arguments %2', args0: [{ type: 'field_input', name: 'NAME', text: 'greet' }, { type: 'field_input', name: 'ARGS', text: '' }], style: 'flow_blocks', tooltip: 'Call a function. Enter comma-separated arguments.', ...stmt },
   { type: 'function_call_value', message0: 'result of %1 with arguments %2', args0: [{ type: 'field_input', name: 'NAME', text: 'add' }, { type: 'field_input', name: 'ARGS', text: '' }], output: null, style: 'math_blocks', tooltip: 'Call a function that returns a value.' },
@@ -36,7 +61,15 @@ Blockly.defineBlocksWithJsonArray([
 
 const customParts = (b: Blockly.Block, def: CustomBlockDef) => {
   const fields: Record<string, string> = {}; const inputs: Record<string, Expr> = {};
-  for (const a of def.args ?? []) { if (a.kind === 'input') inputs[a.name] = ex(b.getInputTargetBlock(a.name)); else if (a.kind !== 'body') fields[a.name] = String(b.getFieldValue(a.name) ?? ''); }
+  for (const a of def.args ?? []) { if(b.type===typeFor('rust','typed_vec')&&a.name==='vectorType')fields.vectorType=readVector(b.getInputTargetBlock(a.name));
+    else if (a.kind === 'input') inputs[a.name] = ex(b.getInputTargetBlock(a.name)); else if (a.kind !== 'body') fields[a.name] = String(b.getFieldValue(a.name) ?? ''); }
+  if(b.getField('KEYWORD')){
+    const key=def.id==='wrap'?'head':'code';
+    const visibility=b.getFieldValue('VISIBILITY');
+    const keyword=b.getFieldValue('KEYWORD');
+    const prefix=[visibility,keyword].filter(v=>v&&v!=='-').join(' ');
+    if(prefix)fields[key]=prefix+(fields[key]?' '+fields[key]:'');
+  }
   return { fields, inputs };
 };
 const ex = (b: Blockly.Block | null): Expr => {
@@ -56,6 +89,7 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
   const out: Stmt[] = [];
   for (let c = first; c; c = c.getNextBlock()) {
     if (!c.isEnabled()) continue; // "Disable block" in the context menu skips it
+    const start=out.length;
     const id = c.id; const v = () => ex(c.getInputTargetBlock('VALUE')); const name = String(c.getFieldValue('NAME'));
     const body = () => stmts(c.getInputTargetBlock('DO'));
     switch (c.type) {
@@ -66,10 +100,18 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
       case 'flow_if': out.push({ id, kind: 'if', cond: ex(c.getInputTargetBlock('COND')), body: body() }); break;
       case 'flow_ifelse': out.push({ id, kind: 'if', cond: ex(c.getInputTargetBlock('COND')), body: body(), orelse: stmts(c.getInputTargetBlock('ELSE')) }); break;
       case 'flow_while': out.push({ id, kind: 'while', cond: ex(c.getInputTargetBlock('COND')), body: body() }); break;
+      case 'flow_iterate': out.push({id,kind:'for',iterable:true,name:String(c.getFieldValue('NAME')),from:{k:'num',v:0},to:ex(c.getInputTargetBlock('TO')),body:body()});break;
       case 'flow_for': out.push({ id, kind: 'for', name: String(c.getFieldValue('NAME')), from: ex(c.getInputTargetBlock('FROM')), to: ex(c.getInputTargetBlock('TO')), body: body() }); break;
       case 'change_var': out.push({ id, kind: 'change', name, value: v() }); break;
       case 'flow_break': out.push({ id, kind: 'break' }); break;
       case 'flow_continue': out.push({ id, kind: 'continue' }); break;
+      case 'rust_function_def': {
+        const parameters=String(c.getFieldValue('PARAMS')??'');
+        const params=Array.from(parameters.matchAll(/(?:^|,)\s*(?:ref\s+)?(?:mut\s+)?(\w+)\s*:(?!:)/g),m=>m[1]);
+        out.push({id,kind:'function',name:String(c.getFieldValue('NAME')),params,body:body(),
+          rust:{parameters,visibility:String(c.getFieldValue('VIS')).trim(),result:String(c.getFieldValue('RESULT')).trim()}});
+        break;
+      }
       case 'function_def': { const raw = String(c.getFieldValue('PARAMS') ?? ''); const params = raw.split(',').map((x) => x.trim()).filter(Boolean); out.push({ id, kind: 'function', name: String(c.getFieldValue('NAME') || 'function'), params, body: body() }); break; }
       case 'function_call': { const args = parseFieldArgs(String(c.getFieldValue('ARGS') ?? '')); out.push({ id, kind: 'invoke', name: String(c.getFieldValue('NAME') || 'function'), args }); break; }
       case 'function_return': out.push({ id, kind: 'return', value: c.getInputTargetBlock('VALUE') ? v() : undefined }); break;
@@ -79,25 +121,41 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
         out.push({ id, kind: 'custom', block: r.key, ...customParts(c, r.def), bodies });
       }
     }
+    if(out.length>start){
+      if(c.type.startsWith('definition_'))out[start].sourceScope='definition';
+      else if(c.data==='graft:file')out[start].sourceScope='file';
+    }
   }
   return out;
 };
-const toProgram = (w: Blockly.Workspace): Stmt[] => w.getTopBlocks(true).flatMap((b) => stmts(b))
-  .sort((a, b) => Number(b.kind === 'function') - Number(a.kind === 'function')); // definitions first
+export const toProgram = (w: Blockly.Workspace): Stmt[] => w.getTopBlocks(true).flatMap((b) => stmts(b))
+  .sort((a,b)=>Number(!!b.sourceScope||b.kind==='function')-Number(!!a.sourceScope||a.kind==='function'));
 
-/** The main stack on the left, each function as a separate stack beside it. */
-const layout = (prog: Stmt[]) => {
-  const fns: Extract<Stmt, { kind: 'function' }>[] = [];
-  walkStmts(prog, (s) => { if (s.kind === 'function') fns.push(s); });
-  const main = chainS(prog);
-  let y = 56;
-  const blocks = fns.map((f) => {
-    const body = chainS(f.body);
-    const block = { type: 'function_def', x: main ? 460 : 32, y, fields: { NAME: f.name, PARAMS: f.params.join(', ') }, inputs: body ? { DO: body } : {} };
-    y += 140 + f.body.length * 50;
-    return block;
+/** Only executable statements can join the entry stack. */
+export const layout = (prog: Stmt[],hasMain=false) => {
+  const main=chainS(prog.filter(s=>!s.sourceScope));
+  const left=hasMain?{type:'program_entry',deletable:false,...(main?{next:main}:{})}:main?.block;
+  const roots:Record<string,unknown>[]=[];
+  if(left)roots.push({...left,x:32,y:56});
+  let y=56;
+  walkStmts(prog,s=>{
+    if(s.kind!=='function'&&!s.sourceScope)return;
+    let block:Record<string,unknown>|undefined;
+    if(s.kind==='function'){
+      const body=chainS(s.body);
+      block={type:s.rust?'rust_function_def':'function_def',id:s.id,fields:s.rust?
+        {NAME:s.name,PARAMS:s.rust.parameters,VIS:s.rust.visibility,RESULT:s.rust.result}:{NAME:s.name,PARAMS:s.params.join(', ')},inputs:body?{DO:body}:{}};
+    }else{
+      block=chainS([s])?.block;
+      if(!block)return;
+      if(s.sourceScope==='definition'&&Blockly.Blocks['definition_'+block.type])block.type='definition_'+block.type;
+      else block.data='graft:file';
+    }
+    roots.push({...block,x:left?500:32,y});
+    const children=s.kind==='function'?s.body.length:s.kind==='custom'?Object.values(s.bodies).reduce((n,b)=>n+b.length,0):0;
+    y+=130+children*56;
   });
-  return { blocks: { languageVersion: 0, blocks: [...(main ? [{ ...main.block, x: 32, y: 56 }] : []), ...blocks] } };
+  return {blocks:{languageVersion:0,blocks:roots}};
 };
 
 /** Workspaces saved before definitions were separate have them inside stacks; pull them out. */
@@ -108,7 +166,9 @@ const detach = (saved: object): object => {
     for (const i of Object.values<any>(b.inputs ?? {})) if (i.block) { const c = clean(i.block); if (c) i.block = c; else delete i.block; }
     const next = b.next ? clean(b.next.block) : undefined;
     if (next) b.next = { block: next }; else delete b.next;
-    if (b.type !== 'function_def') return b;
+    const reg=regByType(b.type);
+    if(reg&&!b.inputs&&legacyComment(reg.key,b.fields?.code))return next;
+    if (b.type !== 'function_def'&&b.type!=='rust_function_def') return b;
     delete b.next; out.push({ ...b, x: 460, y: 56 + out.length * 200 }); return next;
   };
   const tops = (copy.blocks?.blocks ?? []).map((b: any) => { const { x, y } = b; const c = clean(b); return c && { ...c, x, y }; }).filter(Boolean);
@@ -136,7 +196,8 @@ const eS = (e: Expr): B => {
 const customS = (def: CustomBlockDef, fields: Record<string, string>, inputs: Record<string, Expr>, bodies: Record<string, Stmt[]> = {}) => {
   const f: Record<string, unknown> = {}; const i: Record<string, unknown> = {};
   for (const a of def.args ?? []) {
-    if (a.kind === 'input') { if (inputs[a.name]) i[a.name] = eS(inputs[a.name]); }
+    if(def===regByKey('rust.typed_vec')?.def&&a.name==='vectorType')i[a.name]=vectorInput(fields.vectorType);
+    else if (a.kind === 'input') { if (inputs[a.name]) i[a.name] = eS(inputs[a.name]); }
     else if (a.kind === 'body') { const c = chainS(bodies[a.name] ?? []); if (c) i[a.name] = c; }
     else if (a.name in fields) f[a.name] = a.kind === 'number' ? Number(fields[a.name]) : fields[a.name];
   }
@@ -150,7 +211,22 @@ const chainS = (ss: Stmt[]): B | undefined => ss.reduceRight<B | undefined>((nex
   if (s.kind === 'return') { const cb: Record<string, unknown> = { type: 'function_return', inputs: s.value ? { VALUE: eS(s.value) } : {} }; if (next) cb.next = next; return { block: cb }; }
   if (s.kind === 'custom') {
     const r = regByKey(s.block); if (!r) return next; // a block from a pack that is not loaded cannot be drawn
-    const cb: Record<string, unknown> = { type: r.type, ...customS(r.def, s.fields, s.inputs, s.bodies) }; if (next) cb.next = next; return { block: cb };
+    const state=customS(r.def,s.fields,s.inputs,s.bodies);
+    if(r.def.dynamic&&languageWords(r.pack.id).length){
+      const key=r.def.id==='wrap'?'head':'code';
+      let text=String(state.fields[key]??'');
+      if(r.pack.id==='rust'){
+        const vis=text.match(/^pub(?:\((?:crate|super|self)\))?(?= |$)/);
+        if(vis){state.fields.VISIBILITY=vis[0];text=text.slice(vis[0].length+1);}
+      }
+      const word=text.split(' ',1)[0];
+      if(languageWords(r.pack.id).includes(word)){
+        state.fields.KEYWORD=word;
+        text=text.slice(word.length+1);
+      }
+      state.fields[key]=text;
+    }
+    const cb: Record<string, unknown> = { type: r.type, ...state }; if (next) cb.next = next; return { block: cb };
   }
   const b: Record<string, unknown> = { type: TYPES[s.kind] };
   const body = (name: string, list: Stmt[]) => { const c = chainS(list); return c ? { [name]: c } : {}; };
@@ -159,7 +235,9 @@ const chainS = (ss: Stmt[]): B | undefined => ss.reduceRight<B | undefined>((nex
     case 'print': b.inputs = { VALUE: eS(s.value) }; break;
     case 'repeat': b.inputs = { TIMES: eS(s.times), ...body('DO', s.body) }; break;
     case 'while': b.inputs = { COND: eS(s.cond), ...body('DO', s.body) }; break;
-    case 'for': b.fields = { NAME: s.name }; b.inputs = { FROM: eS(s.from), TO: eS(s.to), ...body('DO', s.body) }; break;
+    case 'for':
+      if(s.iterable){b.type='flow_iterate';b.fields={NAME:s.name};b.inputs={TO:eS(s.to),...body('DO',s.body)};break;}
+      b.fields = { NAME: s.name }; b.inputs = { FROM: eS(s.from), TO: eS(s.to), ...body('DO', s.body) }; break;
     case 'break': case 'continue': break;
     case 'if': b.type = s.orelse?.length ? 'flow_ifelse' : 'flow_if'; b.inputs = { COND: eS(s.cond), ...body('DO', s.body), ...(s.orelse?.length ? body('ELSE', s.orelse) : {}) }; break;
   }
@@ -184,6 +262,7 @@ const PRESETS: Record<string, Record<string, unknown>> = {
 };
 const customItem = (l: LanguageConfigJSON, d: CustomBlockDef) => {
   const inputs: Record<string, unknown> = {};
+  if(l.id==='rust'&&d.id==='typed_vec')inputs.vectorType=vectorInput();
   for (const a of d.args ?? []) if (a.kind === 'input') inputs[a.name] = typeof a.default === 'string' ? sh('str', { TEXT: a.default }) : sh('num', { V: Number(a.default ?? 0) || 0 });
   return { kind: 'block', type: typeFor(l.id, d.id), ...(Object.keys(inputs).length ? { inputs } : {}) };
 };
@@ -193,7 +272,7 @@ const CAT_ICON: Record<string, IconName> = { flow: 'flow', vars: 'vars', math: '
 /** Names currently used in the workspace, so variables can be dragged out of the toolbox instead of retyped. */
 const usedNames = (w: Blockly.Workspace) => {
   const s = new Set<string>();
-  for (const b of w.getAllBlocks(false)) { if (['set_var', 'change_var', 'flow_for', 'push'].includes(b.type)) s.add(String(b.getFieldValue('NAME'))); if (b.type === 'var_get') s.add(String(b.getFieldValue('N'))); }
+  for (const b of w.getAllBlocks(false)) { if (['set_var', 'change_var', 'flow_for', 'flow_iterate', 'push'].includes(b.type)) s.add(String(b.getFieldValue('NAME'))); if (b.type === 'var_get') s.add(String(b.getFieldValue('N'))); }
   return [...s].filter(Boolean).sort();
 };
 const varBlocks = (w: Blockly.Workspace, l: LanguageConfigJSON, ids: string[]) => {
@@ -204,22 +283,26 @@ const varBlocks = (w: Blockly.Workspace, l: LanguageConfigJSON, ids: string[]) =
   }
   return out;
 };
-const toolbox = (l: LanguageConfigJSON) => ({ kind: 'categoryToolbox', contents: l.categories.map((c) => ({
+export const toolbox = (l: LanguageConfigJSON) => ({ kind: 'categoryToolbox', contents: [...l.categories.map((c) => ({
   kind: 'category', name: c.name, colour: categoryColour(c), cssConfig: { container: `blocklyToolboxCategory cat-${slug(c.id)}`, label: 'blocklyTreeLabel blocklyToolboxCategoryLabel' },
-  ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: [...c.blocks.map((b) => blockItem(l, b)), ...(c.id === 'flow' ? [{ kind: 'block', type: 'function_def' }, { kind: 'block', type: 'function_call' }, { kind: 'block', type: 'function_return' }, { kind: 'block', type: 'function_call_value' }] : [])] }) })) });
+  ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: [...c.blocks.map((b) => blockItem(l, b)), ...(c.id === 'flow' ? [...(l.id==='python'?[{kind:'block',type:'flow_iterate'}]:[]),{ kind: 'block', type: 'function_def' },...(l.id==='rust'?[{kind:'block',type:'rust_function_def'}]:[]), { kind: 'block', type: 'function_call' }, { kind: 'block', type: 'function_return' }, { kind: 'block', type: 'function_call_value' }] : [])] }) })),
+  ...(l.id==='rust'?[{kind:'category',name:'Types',colour:'#496984',contents:rustTypeItems}]:[]),
+  {kind:'category',name:'Libraries',colour:'#55796B',custom:'PROJECT_LIBRARY'},
+  ...(['java','csharp'].includes(l.id)?[]:[{kind:'category',name:l.id==='rust'?'Cached crates':'Packages',colour:'#55796B',custom:'LOCAL_PACKAGES'}])
+] });
 const registerLists = (w: Blockly.WorkspaceSvg, l: LanguageConfigJSON) => {
   for (const c of l.categories) if (c.blocks.includes('var_get')) w.registerToolboxCategoryCallback(`LIST_${c.id}`, (ws) => varBlocks(ws, l, c.blocks) as never);
 };
 
 const BS = (p: string, s: string, t: string) => ({ colourPrimary: p, colourSecondary: s, colourTertiary: t });
 // Scratch-inspired palette: bright fills with a darker rim so stacked blocks read clearly.
-const mkTheme = (dark: boolean) => Blockly.Theme.defineTheme(dark ? 'ide-dark' : 'ide-light', {
-  name: dark ? 'ide-dark' : 'ide-light', base: Blockly.Themes.Classic,
+const mkTheme = (dark: boolean, themeId = dark ? 'dark-plus' : 'light-plus', palette = THEMES.find(t=>t.id===themeId)!.swatch) => Blockly.Theme.defineTheme('graft-'+themeId, {
+  name: 'graft-'+themeId, base: Blockly.Themes.Classic,
   blockStyles: { flow_blocks: BS('#445D86', '#617CA5', '#334968'), var_blocks: BS('#A34E32', '#C07858', '#85381E'),
     math_blocks: BS('#196E63', '#358679', '#10574F'), io_blocks: BS('#795280', '#976F9D', '#603E68') },
   fontStyle: { family: 'Inter, system-ui, sans-serif', weight: '600', size: 11 },
-  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: dark ? '#171c2b' : '#ffffff', toolboxForegroundColour: dark ? '#eef1fa' : '#1c2540',
-    flyoutBackgroundColour: dark ? '#171c2b' : '#ffffff', flyoutForegroundColour: dark ? '#eef1fa' : '#1c2540', flyoutOpacity: 0.97, scrollbarColour: dark ? '#8fabff66' : '#2f5bd866' },
+  componentStyles: { workspaceBackgroundColour: 'transparent', toolboxBackgroundColour: palette[0], toolboxForegroundColour: dark ? '#eef1fa' : '#1c2540',
+    flyoutBackgroundColour: palette[0], flyoutForegroundColour: dark ? '#eef1fa' : '#1c2540', flyoutOpacity: 0.97, scrollbarColour: palette[1]+'66' },
 });
 
 /** Category icons are painted with CSS masks so they inherit the toolbox text colour in every theme. Packs may add categories, so this is rebuilt per language. */
@@ -241,15 +324,23 @@ const writeSaved = (s: object) => { try { localStorage.setItem(KEY, JSON.stringi
 const initialZoom = (compact:boolean) => compact ? Math.min(0.8, Math.max(0.55, (window.innerWidth - 100) / 410)) : 0.9;
 const isCompact = () => window.matchMedia('(max-width: 720px)').matches;
 
+// Fit and pinch zoom can shrink the canvas to 30%. Keep the palette readable
+// using Blockly's own layout scale so hit targets track the rendered blocks.
+class ToolboxFlyout extends Blockly.VerticalFlyout {
+  override getFlyoutScale(){
+    return isCompact()?1:1.15;
+  }
+}
+
 type Bin = { id: number; json: Blockly.serialization.blocks.State };
 let binId = 0;
 /** Renders the deleted blocks as real (read-only) blocks; tapping one restores it. */
-function BinPreview({ items, dark, onPick }: { items: Bin[]; dark: boolean; onPick: (it: Bin) => void }) {
+function BinPreview({ items, themeId, dark, onPick }: { items: Bin[]; themeId?:string; dark: boolean; onPick: (it: Bin) => void }) {
   const el = useRef<HTMLDivElement>(null); const pick = useRef(onPick); pick.current = onPick;
   const map = useRef(new Map<string, Bin>()); const wsr = useRef<Blockly.WorkspaceSvg | null>(null);
   const [h, setH] = useState(120);
   useEffect(() => {
-    const w = Blockly.inject(el.current!, { readOnly: true, renderer: 'zelos', theme: mkTheme(dark), sounds: false, zoom: { startScale: 0.8, controls: false, wheel: false, pinch: false },
+    const w = Blockly.inject(el.current!, { readOnly: true, renderer: 'zelos', theme: mkTheme(dark,themeId), sounds: false, zoom: { startScale: 0.8, controls: false, wheel: false, pinch: false },
       move: { scrollbars: { horizontal: true, vertical: true }, drag: true, wheel: true } });
     wsr.current = w; map.current.clear(); let y = 8;
     for (const it of items) {
@@ -257,7 +348,7 @@ function BinPreview({ items, dark, onPick }: { items: Bin[]; dark: boolean; onPi
     }
     setH(Math.max(70, Math.min(y * 0.8 + 12, 300)));
     return () => { w.dispose(); wsr.current = null; };
-  }, [items, dark]);
+  }, [items, dark, themeId]);
   useEffect(() => { if (wsr.current) Blockly.svgResize(wsr.current); }, [h]);
   // Blockly swallows pointer events on its own SVG before React sees them, so listen natively in the capture phase.
   useEffect(() => {
@@ -275,12 +366,20 @@ function BinPreview({ items, dark, onPick }: { items: Bin[]; dark: boolean; onPi
   return <div ref={el} className="bk-bin-view" style={{ height: h }} title="Tap a block to restore it" />;
 }
 
-interface Props { lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
+interface Props { onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
 
-export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Props) {
+export function BlocklyPane({ onClear,fileIndex=0,commands,focusRequest,packages,addPackage,library, lang, packs, themeId, dark, activeId, load, onProgram }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const ws = useRef<Blockly.WorkspaceSvg | null>(null);
+  const needsFrame=useRef(false);
   const cb = useRef(onProgram); cb.current = onProgram;
+  const local=useRef({packages,addPackage,offset:0});
+  local.current={packages,addPackage,offset:local.current.packages===packages?local.current.offset:0};
+  const showEntry=!!library?.entry.hasMain&&['c','cpp','rust','java','csharp'].includes(lang.id)&&
+    !library.entry.program.some(s=>s.kind==='custom'&&s.block.endsWith('.native_unit'));
+  const catalog=useRef(library);
+  const page=useRef(0);
+  if(catalog.current!==library){catalog.current=library;page.current=0;}
   const langRef = useRef(lang); langRef.current = lang;
   const packsRef = useRef(packs); packsRef.current = packs;
   const darkRef = useRef(dark); darkRef.current = dark;
@@ -295,10 +394,30 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
   useEffect(() => {
     registerPacks(packsRef.current); injectIconCss(langRef.current.categories);
     const prev = ws.current ? Blockly.serialization.workspaces.save(ws.current) : null;
-    const w = Blockly.inject(host.current!, { toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current), sounds: false,
+    const w = Blockly.inject(host.current!, { plugins:{connectionChecker:TypeChecker,flyoutsVerticalToolbox:ToolboxFlyout},toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current,themeId), sounds: false,
       grid: { spacing: 24, length: 2, colour: 'rgba(128,128,128,.18)', snap: true },
       zoom: { controls: false, wheel: !compact, pinch: true, startScale: initialZoom(compact), minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });
+    const pageSize=25;
+    w.registerToolboxCategoryCallback('LOCAL_PACKAGES',()=>{
+      const {packages=[],offset}=local.current;
+      const rows:Record<string,string>[]=[{kind:'label',text:packages.length?'Add to this file':'No packages found'}];
+      if(offset)rows.push({kind:'button',text:'Previous',callbackKey:'PKG_PREV'});
+      packages.slice(offset,offset+pageSize).forEach((text,i)=>rows.push({kind:'button',text,callbackKey:'PKG_'+i}));
+      if(offset+pageSize<packages.length)rows.push({kind:'button',text:'Next',callbackKey:'PKG_NEXT'});
+      rows.push({kind:'label',text:'Search in Explorer > Add library'});
+      return rows as never;
+    });
+    for(let i=0;i<pageSize;i++)w.registerButtonCallback('PKG_'+i,()=>{
+      const {packages,offset,addPackage}=local.current;
+      const name=packages?.[offset+i];
+      if(name)addPackage?.(name);
+    });
+    w.registerButtonCallback('PKG_NEXT',()=>{local.current.offset+=pageSize;w.refreshToolboxSelection();});
+    w.registerButtonCallback('PKG_PREV',()=>{local.current.offset=Math.max(0,local.current.offset-pageSize);w.refreshToolboxSelection();});
+    w.registerToolboxCategoryCallback('PROJECT_LIBRARY',()=>libraryItems(catalog.current,page.current) as never);
+    w.registerButtonCallback('LIBRARY_NEXT',()=>{page.current++;w.refreshToolboxSelection();});
+    w.registerButtonCallback('LIBRARY_PREV',()=>{page.current=Math.max(0,page.current-1);w.refreshToolboxSelection();});
     ws.current = w; registerLists(w, langRef.current);
     Blockly.Events.disable();
     const raw = prev ?? readSaved(); const saved = raw ? detach(raw) : null;
@@ -322,46 +441,107 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
       window.clearTimeout(timer); timer = window.setTimeout(() => writeSaved(Blockly.serialization.workspaces.save(w)), 400);
     });
     // Keeps Blockly sized through pane swaps, divider drags, tab switches and dock changes.
-    const ro = new ResizeObserver(() => Blockly.svgResize(w)); ro.observe(host.current!);
-    return () => { cancelAnimationFrame(raf); window.clearTimeout(timer); writeSaved(Blockly.serialization.workspaces.save(w)); ro.disconnect(); w.dispose(); if (ws.current === w) ws.current = null; };
+    const ro = new ResizeObserver(() => {
+      Blockly.svgResize(w);
+      if(needsFrame.current&&frameWorkspace(w))needsFrame.current=false;
+    });
+    ro.observe(host.current!);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(timer); writeSaved(Blockly.serialization.workspaces.save(w)); ro.disconnect(); commands?.suspend(); w.dispose(); if (ws.current === w) ws.current = null; };
   }, [compact]);
 
   useEffect(() => { const w = ws.current; if (!w) return; injectIconCss(lang.categories); registerLists(w, lang); w.updateToolbox(toolbox(lang) as never); }, [lang]);
+  useEffect(()=>{
+    const w=ws.current;
+    if(!commands||!w)return;
+    const detach=commands.bind(w,{encode:layout,decode:toProgram});
+    const unsubscribe=commands.subscribe(event=>{
+      if(event.type==='rejected')return;
+      setConfirmClear(false);
+      writeSaved(Blockly.serialization.workspaces.save(w));
+      setBin([]);
+      needsFrame.current=!frameWorkspace(w);
+    });
+    return ()=>{unsubscribe();detach();};
+  },[commands,compact]);
+  useEffect(()=>{commands?.changeLanguage(lang.id);},[commands,lang.id]);
+  useEffect(()=>{ws.current?.refreshToolboxSelection();},[packages]);
   // Packs were added, removed or edited: re-register their blocks, then rebuild the workspace from the neutral program so every block matches its new definition.
   useEffect(() => {
     const w = ws.current; if (!w) return;
     const prog = toProgram(w); if (!registerPacks(packs)) return;
+    commands?.resetHistory();
+    commands?.enterFile(fileIndex,lang.id,undefined,showEntry);
+    w.clearUndo();
     Blockly.Events.disable();
-    try { w.clear(); Blockly.serialization.workspaces.load(layout(prog), w); } finally { Blockly.Events.enable(); }
+    try { w.clear(); Blockly.serialization.workspaces.load(layout(prog,showEntry), w); } finally { Blockly.Events.enable(); }
     registerLists(w, langRef.current); w.updateToolbox(toolbox(langRef.current) as never);
     cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w));
   }, [packs]);
-  useEffect(() => { ws.current?.setTheme(mkTheme(dark)); }, [dark]);
+  useEffect(() => { ws.current?.setTheme(mkTheme(dark,themeId)); }, [dark, themeId]);
+  const loaded=useRef<number | undefined>(undefined);
   useEffect(() => {
-    const w = ws.current; if (!w) return;
-    w.highlightBlock(activeId ?? null);
-    const b = activeId ? w.getBlockById(activeId) : null; if (!b) return;
-    try { // scroll only when the block has left the visible area, so playback does not jitter
-      const v = w.getMetricsManager().getViewMetrics(true); const p = b.getRelativeToSurfaceXY(); const s = b.getHeightWidth();
-      if (p.x < v.left || p.y < v.top || p.x + s.width > v.left + v.width || p.y + s.height > v.top + v.height) w.centerOnBlock(b.id, true);
-    } catch { /* metrics unavailable while hidden */ }
-  }, [activeId]);
-  useEffect(() => {
-    if (load.n < 1 || !ws.current) return;
+    if (!ws.current) return;
+    if(loaded.current===load.n){
+      commands?.enterFile(fileIndex,lang.id,toProgram(ws.current),showEntry);
+      return;
+    }
+    loaded.current=load.n;
+    const resumed=commands?.enterFile(fileIndex,lang.id,load.prog,showEntry);
+    if(load.n<1)return;
         const w = ws.current; Blockly.Events.disable(); // replacing the whole program is not "throwing blocks away"
-    try { w.clear(); Blockly.serialization.workspaces.load(load.prog ? layout(load.prog) : sample(), w); } finally { Blockly.Events.enable(); }
+    try { if(!resumed){ w.clear(); Blockly.serialization.workspaces.load(load.prog ? layout(load.prog,showEntry) : sample(), w); } } finally { Blockly.Events.enable(); }
+    if(!resumed)w.clearUndo();
+    needsFrame.current=true;
     cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w)); setBin([]);
-  }, [load.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [load.n,compact]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(()=>{
+    const w=ws.current;
+    if(!w)return;
+    const frame=requestAnimationFrame(()=>{
+      if(ws.current!==w)return;
+      if(needsFrame.current){
+        Blockly.svgResize(w);
+        if(frameWorkspace(w))needsFrame.current=false;
+      }
+      w.highlightBlock(activeId??null);
+      const block=activeId?w.getBlockById(activeId):null;
+      if(block)revealBlock(w,block);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[load.n,activeId,focusRequest,compact]);
+
+  // Only rebuild on an entry mismatch, preserving edits made since the last load.
+  useEffect(()=>{
+    const w=ws.current;
+    if(!w||w.getTopBlocks(false).some(b=>b.type==='program_entry')===showEntry)return;
+    const prog=toProgram(w);
+    Blockly.Events.disable();
+    try{w.clear();Blockly.serialization.workspaces.load(layout(prog,showEntry),w);}
+    finally{Blockly.Events.enable();}
+    cb.current(toProgram(w));
+    frameWorkspace(w);
+  },[showEntry,compact]);
+  useEffect(()=>{setConfirmClear(false);},[fileIndex,load.n,lang.id]);
   useEffect(() => { if (!confirmClear) return; const t = window.setTimeout(() => setConfirmClear(false), 3000); return () => window.clearTimeout(t); }, [confirmClear]);
 
   const zoom = useCallback((d: number) => { const w = ws.current; if (w) w.zoomCenter(d); }, []);
   const fit = useCallback(() => { const w = ws.current; if (!w) return; w.setScale(initialZoom(compact)); w.scrollCenter(); }, [compact]);
   const del = () => { const b = selected.current ? ws.current?.getBlockById(selected.current) : null; if (b) { b.dispose(true); selected.current = null; } };
   const clear = () => { if (!confirmClear) { setConfirmClear(true); return; } const w = ws.current; if (w) {
-      const tops = w.getTopBlocks(true).map((b) => Blockly.serialization.blocks.save(b)).filter((j): j is Blockly.serialization.blocks.State => !!j);
-      Blockly.Events.disable(); try { w.clear(); } finally { Blockly.Events.enable(); }
-      setBin((b) => [...tops.map((json) => ({ id: ++binId, json })).reverse(), ...b].slice(0, 30)); cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w));
+      // The entry marker belongs to file metadata. Only its statements can
+      // be restored individually from the bin. Undo restores the entire file.
+      const tops = w.getTopBlocks(true).map(b=>b.type==='program_entry'?b.getNextBlock():b)
+        .map(b=>b&&Blockly.serialization.blocks.save(b)).filter((j): j is Blockly.serialization.blocks.State => !!j);
+      if(onClear){
+        if(!onClear()){setConfirmClear(false);return;}
+      }else{
+        Blockly.Events.disable(); try { w.clear(); } finally { Blockly.Events.enable(); }
+        w.clearUndo();
+        cb.current(toProgram(w));
+        writeSaved(Blockly.serialization.workspaces.save(w));
+      }
+      setBin([...tops.map((json) => ({ id: ++binId, json })).reverse(), ...bin].slice(0,30));
     }
     setConfirmClear(false); };
   const restore = (it: Bin) => {
@@ -411,7 +591,7 @@ export function BlocklyPane({ lang, packs, dark, activeId, load, onProgram }: Pr
           <div className="bk-bin-head"><b>Deleted blocks</b><span className="spacer" />
             {bin.length > 0 && <button onClick={() => { setBin([]); setBinOpen(false); }}>Empty</button>}
             <button aria-label="Close" onClick={() => setBinOpen(false)}><Icon d={ICONS.close} size={14} /></button></div>
-          {bin.length ? <><BinPreview items={bin} dark={dark} onPick={restore} /><div className="empty">Tap a block to put it back.</div></>
+          {bin.length ? <><BinPreview items={bin} themeId={themeId} dark={dark} onPick={restore} /><div className="empty">Tap a block to put it back.</div></>
             : <div className="empty">Nothing here. Blocks you delete show up so you can bring them back.</div>}
         </div></>}
     </div>

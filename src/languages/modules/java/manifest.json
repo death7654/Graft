@@ -1,0 +1,196 @@
+{
+  "schema_version": 2,
+  "language_id": "java",
+  "grammar": "java",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "program"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "method_declaration",
+        "constructor_declaration",
+        "lambda_expression",
+        "compact_constructor_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "class_declaration",
+        "interface_declaration",
+        "enum_declaration",
+        "record_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "Entrypoint",
+      "node_kinds": [
+        "method_declaration"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "annotation"
+      },
+      "node_kinds": [
+        "marker_annotation",
+        "annotation"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "package"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "package_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "resource_scope"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "try_with_resources_statement"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "synchronization"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "synchronized_statement"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "annotation_definition"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "annotation_type_declaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "initializer"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "static_initializer"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "java_module"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "module_declaration"
+      ]
+    }
+  ],
+  "entry_name": "main",
+  "call_kinds": [
+    "method_invocation"
+  ],
+  "stdlib": [],
+  "feature_specs": [
+    {
+      "id": "interface",
+      "node_kinds": [
+        "interface_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "class",
+      "node_kinds": [
+        "class_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "enumeration",
+      "node_kinds": [
+        "enum_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "record",
+      "node_kinds": [
+        "record_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "inheritance",
+      "node_kinds": [
+        "superclass",
+        "super_interfaces"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "generics",
+      "node_kinds": [
+        "type_parameters"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_import",
+      "node_kinds": [
+        "import_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "constructor",
+      "node_kinds": [
+        "constructor_declaration",
+        "compact_constructor_declaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "checked_exceptions",
+      "node_kinds": [
+        "throws"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "sealed_type",
+      "node_kinds": [
+        "permits"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "annotation_type",
+      "node_kinds": [
+        "annotation_type_declaration"
+      ],
+      "min_count": 0
+    }
+  ]
+}

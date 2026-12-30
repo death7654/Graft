@@ -2,8 +2,10 @@ import type { LanguageConfigJSON } from '../types';
 import { parseCode } from './parser';
 import type { SourceFile } from './project';
 
-export type ForeignFile = { path: string; text: string; reason: string };
-export interface Imported { language: string; files: SourceFile[]; active: number; other: ForeignFile[] }
+export type ForeignFile = { encoding?:import('../services/sourceBytes').Encoding; path: string; text: string; reason: string };
+import {resolveReferences,type Reference} from './references';
+import type {BlockPresenceReport} from './contracts';
+export interface Imported { reports:BlockPresenceReport[];references:Reference[]; language: string; files: SourceFile[]; active: number; other: ForeignFile[] }
 
 const SKIP = /(^|\/)(node_modules|target|dist|build|venv|__pycache__|\.[^/]+)(\/|$)/;
 const TEXT = /\.(py|c|h|cpp|hpp|cc|js|mjs|ts|tsx|jsx|lua|rs|java|go|rb|sh|json|toml|yaml|yml|md|txt|html|css|csv|tsv|xml|sql|ini|cfg|properties|proto|graphql|cmake|cxx|hxx|kt|swift|dart|cs|php|scala|jl|hs|lhs|asm|s|m|mm|ex|exs|erl|clj|zig|nim|ml|fs|f90|cob|pl|ps1|sol|groovy|gradle|svelte|vue)$|(^|\/)(Makefile|Dockerfile|LICENSE|README|Gemfile)$/i;
@@ -19,9 +21,9 @@ export function languageIndex(langs: LanguageConfigJSON[]) {
 export const readable = (path: string, size: number, index?: Map<string, LanguageConfigJSON>) =>
   size >= 0 && !SKIP.test(path) && (TEXT.test(path) || !!index?.has(ext(path)));
 
-export type Picked = { path: string; text: string };
+export type Picked = { encoding?:import('../services/sourceBytes').Encoding; path: string; text: string;mtime?:number };
 export type Reader = (file:Picked, lang:LanguageConfigJSON)=>ReturnType<typeof parseCode>;
-function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: LanguageConfigJSON, read:Reader=(f,l)=>parseCode(f.text,l)): Generator<void, Imported | null> {
+function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: LanguageConfigJSON, read:Reader=(f,l)=>parseCode(f.text,l,undefined,undefined,{path:f.path})): Generator<void, Imported | null> {
   const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
   const index = languageIndex(prefer ? [prefer, ...langs] : langs);
   const counts = new Map<LanguageConfigJSON, number>();
@@ -34,6 +36,7 @@ function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: Langua
   const modules = new Set(picked.map(f => stem(f.path)));
   const names = new Set<string>();
   const next = new Map<string, number>();
+  const reports:BlockPresenceReport[]=[];
   const files: SourceFile[] = [], other: ForeignFile[] = [];
   for (const f of picked) {
     yield;
@@ -47,6 +50,7 @@ function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: Langua
     let r;
     try { r = read(f,own); }
     catch (e) { other.push({ ...f, reason: String(e) }); continue; }
+    reports.push(r.report);
     if (!r.prog) { other.push({ ...f, reason: 'Line ' + r.error?.line + ': ' + r.error?.msg }); continue; }
     const libs = f.text.split(/\r?\n/).map(x => x.trim()).filter(x =>
       /^(import |from \S+ import |#include <|(const|local) .*require\()/.test(x) &&
@@ -57,9 +61,12 @@ function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: Langua
     while (names.has(name.toLowerCase())) name = base + '_' + n++;
     names.add(name.toLowerCase());
     next.set(key, n);
-    files.push({ name, original: f, program: r.prog, libs: libs.join(', ') });
+    const hasMain=r.report.tier==='FallbackLexical'?undefined:!!r.report.present_counts.Entrypoint;
+    files.push({ name, original: f, program: r.prog, hasMain, libs: libs.join(', ') });
   }
-  return { language: lang.id, files, active: Math.max(files.findIndex(f => f.name === 'main'), 0), other };
+  const detected=files.findIndex(f=>f.hasMain);
+  if(detected>=0&&!prefer)files[detected].entry=true;
+  return { reports,references:resolveReferences(reports),language: lang.id, files, active: detected>=0?detected:Math.max(files.findIndex(f => f.name === 'main'), 0), other };
 }
 
 export function importProject(picked: Picked[], langs: LanguageConfigJSON[], prefer?: LanguageConfigJSON) {

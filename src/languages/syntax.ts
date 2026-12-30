@@ -3,15 +3,18 @@ import {BUILTIN} from './builtin';
 import type { LanguageConfigJSON, SyntaxSpec } from '../types';
 
 export interface Diagnostic { line: number; col: number; message: string }
-export interface CheckedSource { diagnostics:Diagnostic[]; source?:string; statementLines?:number[] }
-export type Checker=(source:string)=>CheckedSource;
+export interface CheckedSource { matches?:import('./presence').Match[]; diagnostics:Diagnostic[]; source?:string; statementLines?:number[] }
+// A compiler can stream preorder nodes while it walks its own AST. The receiver
+// returns the index to use as the parent of subsequent children.
+export type CompilerCapture=(kind:string,parent:number,start:number,end:number)=>number;
+export type Checker=(source:string,path?:string,capture?:CompilerCapture)=>CheckedSource;
 export type GrammarProvider={wasm:string}|{kind:'structural'|'compiler'|'parser';load:()=>Promise<Checker>};
 const checkers=new Map<string,{kind:'structural'|'compiler'|'parser';check:Checker}>();
 export function registerChecker(id:string,kind:'structural'|'compiler'|'parser',check:Checker){
   checkers.set(id,{kind,check});
 }
-export function checkModule(source:string,spec?:SyntaxSpec){
-  return spec&&checkers.get(spec.grammar)?.check(source);
+export function checkModule(source:string,spec?:SyntaxSpec,path?:string,capture?:CompilerCapture){
+  return spec&&checkers.get(spec.grammar)?.check(source,path,capture);
 }
 const grammars = new Map<string, Language>();
 let parser: Parser | undefined;
@@ -46,6 +49,16 @@ export function syntaxOf(l:LanguageConfigJSON):SyntaxSpec|undefined{
   return l.syntax??(grammar?{grammar}:undefined);
 }
 
+export function grammarKinds(id:string){
+  const language=grammars.get(id);
+  if(!language)return undefined;
+  const names=new Set<string>();
+  for(let i=0;i<language.nodeTypeCount;i++){
+    const name=language.nodeTypeForId(i);
+    if(name&&language.nodeTypeIsNamed(i))names.add(name);
+  }
+  return names;
+}
 export function grammarKind(l:LanguageConfigJSON){
   const id=syntaxOf(l)?.grammar;
   return !id?'templates':grammars.has(id)?'tree-sitter':checkers.get(id)?.kind??'unavailable';

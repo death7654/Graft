@@ -2,7 +2,7 @@ import js from '../../packs/javascript.json';
 
 // Node's CommonJS TypeScript mode, using the erasable JavaScript subset.
 export default {
-  ...js, id: 'typescript', name: 'TypeScript', fileExtension: 'cts', extensions: ['ts'],
+  ...js, id: 'typescript', name: 'TypeScript', fileExtension: 'cts', extensions: ['ts','tsx','mts'],
   description: 'CommonJS TypeScript with typed bindings, type aliases and interface blocks.',
   categories: [
     ...js.categories,

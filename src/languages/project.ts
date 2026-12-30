@@ -3,7 +3,7 @@ import type { CodeLine, LanguageConfigJSON, Expr, Stmt } from '../types';
 import { exprsOf, walkExpr, walkStmts } from '../types/ast';
 import { generate } from './generator';
 
-export type SourceFile = { name: string; program: Stmt[]; entry?: boolean; original?: { path: string; text: string }; libs?: string };
+export type SourceFile = { appliedSource?:import('./sourceIR').SourceRecord; name: string; program: Stmt[]; entry?: boolean; hasMain?:boolean; original?: { encoding?:import('../services/sourceBytes').Encoding; path: string; text: string }; libs?: string };
 export type ImportMode = 'import' | 'copy';
 export type OutputFile = { name: string; lines: CodeLine[] };
 type ClassBlock = Extract<Stmt, { kind: 'custom' }>;
@@ -121,7 +121,7 @@ export function buildProject(files: SourceFile[], active: number, l: LanguageCon
   const path = (file: string) => p ? p.source.replace('{file}', file) : file;
   if (!m || mode === 'copy') {
     const types = queue.slice(1).flatMap(file => classes.get(file)!);
-    const g = generate([...types, ...shared, ...entry.program], l);
+    const g = generate([...types, ...shared, ...entry.program], l,{hasMain:entry.hasMain});
     g.warnings.forEach(w => warnings.add(w));
     emit(main, [...new Set(queue.flatMap(libs).map(x => x.text))].map(line).concat(g.lines));
   } else {
@@ -136,7 +136,7 @@ export function buildProject(files: SourceFile[], active: number, l: LanguageCon
         imports.push(line(m.import.replace(/\{module\}/g, names.get(target)!).replace(/\{names\}/g, used.join(', '))));
       }
       const headerTypes = module && m.header ? classes.get(file)! : [];
-      const g = generate(headerTypes.length ? defs.get(file)! : source(file), l, { externs, argumentsByName, module });
+      const g = generate(headerTypes.length ? defs.get(file)! : source(file), l, { externs, argumentsByName, module, hasMain:file.hasMain });
       g.warnings.forEach(w => warnings.add(w));
       const existing = new Set(g.lines.map(x => x.text));
       const unique = [...new Set(libs(file).map(x => x.text))].filter(text => !existing.has(text));

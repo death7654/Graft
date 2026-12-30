@@ -1,4 +1,5 @@
-import {useMemo,useState} from 'react';
+import type {RegionDraft} from '../../services/editorDrafts';
+import {useMemo,useState,useRef,useLayoutEffect} from 'react';
 import {replaceRegion,sourceRegions,type Region,type Header} from '../../languages/regions';
 import type {ForeignFile} from '../../languages/importProject';
 import './regions.css';
@@ -10,24 +11,39 @@ function loadRules(key:string):Header[]{
   }catch { /* Local storage is optional. */ }
   return [];
 }
-function RegionEditor({text,region,save,cancel}:{text:string;region:Region;save:(text:string)=>void;cancel:()=>void}){
-  const [draft,set]=useState(text.slice(region.start,region.end));
+type Recovery={recovered?:RegionDraft;onDraft?:(region:Region,text:string|null,caret?:number)=>void};
+function RegionEditor({text,region,save,cancel,recovered,onDraft}:Recovery&{text:string;region:Region;save:(text:string)=>void;cancel:()=>void}){
+  const [draft,set]=useState(()=>recovered?.text??text.slice(region.start,region.end));
+  const input=useRef<HTMLTextAreaElement>(null);
+  const caret=useRef(recovered?.caret);
+  useLayoutEffect(()=>{
+    if(caret.current!==undefined)input.current?.setSelectionRange(caret.current,caret.current);
+  },[]);
   return <section className="region-edit">
-    <textarea autoFocus spellCheck={false} aria-label="Edit source block" value={draft} onChange={e=>set(e.target.value)}/>
+    <textarea ref={input} autoFocus spellCheck={false} aria-label="Edit source block" value={draft} onChange={e=>{set(e.target.value);onDraft?.(region,e.target.value,e.target.selectionStart);}}/>
     <div><button className="primary" onClick={()=>save(replaceRegion(text,region,draft))}>Apply edit</button>
       <button className="btn" onClick={cancel}>Cancel</button></div>
   </section>;
 }
 
-export function SourceRegions({file,save,convert}:{file:ForeignFile;save:(text:string)=>void;convert:()=>void}){
+export function SourceRegions({file,save,convert,recovered,onDraft}:Recovery&{file:ForeignFile;save:(text:string,typing:boolean)=>boolean|void;convert:()=>void}){
   const {text,path}=file;
   const ext=path.split('/').pop()!.split('.').pop()!.toLowerCase();
   const key='graft-outline-v1:'+ext;
   const [rules,setRules]=useState(()=>loadRules(key));
   const [prefix,word]=useState(''),[kind,label]=useState('');
   const [query,search]=useState(''),[page,go]=useState(0);
-  const [raw,toggle]=useState(()=>file.reason?.startsWith('Independent source file')??false);
-  const [editing,edit]=useState<Region|null>(null);
+  const [raw,toggle]=useState(()=>!recovered&&!!file.reason?.startsWith('Independent source file'));
+  const [editing,edit]=useState<Region|null>(recovered?.region??null);
+  // Replay can change region offsets while an untouched editor is open.
+  // Dirty drafts are guarded by ProjectHistory before publishing the change.
+  const previousText=useRef(text);
+  useLayoutEffect(()=>{
+    if(previousText.current!==text){
+      previousText.current=text;
+      edit(null);
+    }
+  },[text]);
   const [error,report]=useState('');
   const regions=useMemo(()=>sourceRegions(text,rules),[text,rules]);
   const matches=useMemo(()=>{
@@ -46,8 +62,10 @@ export function SourceRegions({file,save,convert}:{file:ForeignFile;save:(text:s
       <small>Source only · Excluded from simulation</small>
     </div>
     {raw?<textarea className="text-source" aria-label="Edit project text file" spellCheck={false} value={text}
-      onChange={e=>save(replaceRegion(text,{...regions[0],start:0,end:text.length},e.target.value))}/>:
-    editing?<RegionEditor text={text} region={editing} save={value=>{edit(null);save(value);}} cancel={()=>edit(null)}/>:
+      onChange={e=>save(replaceRegion(text,{...regions[0],start:0,end:text.length},e.target.value),true)}/>:
+    editing?<RegionEditor text={text} region={editing} recovered={recovered} onDraft={onDraft}
+      save={value=>{if(save(value,false)===false)return;onDraft?.(editing,null);edit(null);}}
+      cancel={()=>{onDraft?.(editing,null);edit(null);}}/>:
     <div className="region-list">
       <details><summary>Customize blocks for .{ext}</summary>
         <p>Label sections by their first word. Rules stay on this device and only change the outline.</p>

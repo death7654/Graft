@@ -1,10 +1,11 @@
+import {readSourceFile,sourceBytes,type SourceText,type Encoding,type ProjectEntry} from './sourceBytes';
 /** All desktop-only calls live here; every function has a browser fallback. */
 const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke: call } = await import('@tauri-apps/api/core');
   return call<T>(cmd, args);
 }
-const download = (filename: string, content: string) => {
+const download = (filename: string, content: BlobPart) => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
   a.download = filename; a.click(); URL.revokeObjectURL(a.href);
@@ -13,6 +14,9 @@ const download = (filename: string, content: string) => {
 export interface RunRequest { code: string; entry: string; project: boolean; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
 export interface RunResult { stage: 'compile' | 'run'; code: number | null; stdout: string; stderr: string }
 export const canRunNative = inTauri;
+export const installedRuntimeTools=(language:string)=>inTauri()
+  ?invoke<[string,string][]>('installed_runtime_tools',{language})
+  :Promise.resolve<[string,string][]>([]);
 export const runNative = (request: RunRequest) => invoke<RunResult>('run_native', { request });
 
 export const stopNative = () => invoke<void>('stop_native');
@@ -22,33 +26,43 @@ export async function onRunOutput(f: (chunk: string) => void): Promise<() => voi
 }
 
 /** Desktop: writes into the user's Downloads folder and returns the path. Browser: starts a download and returns null. */
-export async function saveText(filename: string, content: string): Promise<string | null> {
-  if (inTauri()) { try { return await invoke<string>('save_text', { filename, content }); } catch { /* command not available: fall through to download */ } }
-  download(filename, content); return null;
+export async function saveText(filename: string, content: string, encoding?:Encoding): Promise<string | null> {
+  if (inTauri()) { try { return await invoke<string>('save_text', { filename, content, encoding }); } catch { /* command not available: fall through to download */ } }
+  download(filename, encoding?sourceBytes(content,encoding):content); return null;
 }
 
 /** Projects in the working folder. Desktop only. */
 const desktop = <T>(cmd: string, args: Record<string, unknown>) => (inTauri() ? invoke<T>(cmd, args) : Promise.reject(new Error('Project folders need the desktop app')));
+export type OpenedProject={recovery?:string|null;json:string;revision:string;conflict:string|null};
+export type SavedProject={path:string;revision:string};
 export const workspace = {
   pick: () => desktop<string | null>('pick_folder', {}),
-  save: (root: string, name: string, files: [string, string][]) => desktop<string>('save_project', { root, name, files }),
+  save: (root: string, name: string, files: ProjectEntry[],expectedRevision?:string) => desktop<SavedProject>('save_project', {
+    root,name,expectedRevision,files:files.map(([path,text])=>[path,text]),
+    encodings:Object.fromEntries(files.flatMap(([path,,encoding])=>encoding?[[path,encoding]]:[]))
+  }),
   list: (root: string) => desktop<string[]>('list_projects', { root }),
   previous: (root: string, name: string) => desktop<string>('previous_project', { root, name }),
-  load: (root: string, name: string) => desktop<string>('load_project', { root, name }),
+  load: (root: string, name: string) => desktop<OpenedProject>('load_project', { root, name }),
   remove: (root: string, name: string) => desktop<boolean>('remove_project', { root, name }),
 };
 
 /** Lets the user pick one or more files and returns their text. Resolves to [] when the dialog is cancelled. */
 /** Picks a whole folder; `keep` decides which files are read. */
-export function openFolder(keep: (path: string, size: number) => boolean): Promise<{ path: string; text: string }[]> {
+export const installedPackages=(language:string)=>inTauri()
+  ?invoke<string[]>('installed_packages',{language}):Promise.resolve<string[]>([]);
+
+export function openFolder(keep: (path: string, size: number) => boolean, onCatalog?:(names:Record<string,string[]>)=>void): Promise<(SourceText & {path:string})[]> {
   return new Promise((resolve, reject) => {
     const i = document.createElement('input'); i.type = 'file'; i.setAttribute('webkitdirectory', '');
     i.onchange = async () => {
       try {
-        const chosen = [...(i.files ?? [])].map(f => ({ f, path: f.webkitRelativePath || f.name })).filter(x => keep(x.path, x.f.size));
+        const files=[...(i.files??[])];
+        if(files.length&&onCatalog)onCatalog(folderPackages(files));
+        const chosen = files.map(f => ({ f, path: f.webkitRelativePath || f.name })).filter(x => keep(x.path, x.f.size));
         const metadata = chosen.find(x => /^[^/]+\/project\.json$/.test(x.path));
         if (metadata) {
-          const text = await metadata.f.text();
+          const {text} = await readSourceFile(metadata.f);
           try {
             const project = JSON.parse(text);
             if (project.format === 'graft-1' || (Array.isArray(project.files) && project.files.length && project.files.every((f: {program: unknown}) => Array.isArray(f?.program)))) {
@@ -56,9 +70,9 @@ export function openFolder(keep: (path: string, size: number) => boolean): Promi
             }
           } catch { /* unrelated project.json */ }
         }
-        const result: { path: string; text: string }[] = [];
+        const result: (SourceText & {path:string})[] = [];
         for (let at = 0; at < chosen.length; at += 16) {
-          result.push(...await Promise.all(chosen.slice(at, at + 16).map(async x => ({ path: x.path, text: await x.f.text() }))));
+          result.push(...await Promise.all(chosen.slice(at, at + 16).map(async x => ({ path: x.path, ...await readSourceFile(x.f) }))));
         }
         resolve(result);
       } catch (error) { reject(error); }
@@ -73,7 +87,7 @@ export function decodeSource(bytes:ArrayBuffer) {
   if(text.includes('\0'))throw Error('Binary files cannot be opened as source.');
   return text;
 }
-export function chooseSource():Promise<{name:string;text:string}|undefined>{
+export function chooseSource():Promise<(SourceText & {name:string})|undefined>{
   return new Promise((resolve,reject)=>{
     const input=document.createElement('input');
     input.type='file';
@@ -82,18 +96,18 @@ export function chooseSource():Promise<{name:string;text:string}|undefined>{
       const file=input.files?.[0];
       if(!file)return resolve(undefined);
       try {
-        if(file.size>8*1024*1024)throw Error('Choose a UTF-8 source file up to 8 MiB.');
-        resolve({name:file.name,text:decodeSource(await file.arrayBuffer())});
+        if(file.size>8*1024*1024)throw Error('Choose a source file up to 8 MiB.');
+        resolve({name:file.name,...await readSourceFile(file)});
       }catch(e){reject(e);}
     };
     input.click();
   });
 }
 
-export function openTextFiles(accept = '.json', multiple = true): Promise<{ name: string; text: string }[]> {
-  return new Promise((resolve) => {
+export function openTextFiles(accept = '.json', multiple = true): Promise<(SourceText & {name:string})[]> {
+  return new Promise((resolve,reject) => {
     const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple;
-    i.onchange = async () => resolve(await Promise.all([...(i.files ?? [])].map(async (f) => ({ name: f.name, text: await f.text() }))));
+    i.onchange=()=>Promise.all([...(i.files??[])].map(async f=>({name:f.name,...await readSourceFile(f)}))).then(resolve,reject);
     i.oncancel = () => resolve([]);
     i.click();
   });
@@ -104,21 +118,30 @@ export function openTextFiles(accept = '.json', multiple = true): Promise<{ name
  * Browser: localStorage. */
 export interface StoredPack { file: string; text: string }
 const KEY = 'graft-packs';
-const readLocal = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string>; } catch { return {}; } };
-const writeLocal = (m: Record<string, string>) => { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* storage unavailable */ } };
+const readLocal = ():Record<string,string>=>{
+  const data=JSON.parse(localStorage.getItem(KEY)??'{}');
+  if(!data||typeof data!=='object'||Array.isArray(data)||Object.values(data).some(x=>typeof x!=='string'))
+    throw Error('Cannot read saved language packs.');
+  return data;
+};
 
 export const packStore = {
   async list(): Promise<StoredPack[]> {
-    if (inTauri()) { try { return (await invoke<[string, string][]>('list_language_packs')).map(([file, text]) => ({ file, text })); } catch { /* fall back */ } }
-    return Object.entries(readLocal()).map(([file, text]) => ({ file, text }));
+    if(inTauri())return (await invoke<[string,string][]>('list_language_packs')).map(([file,text])=>({file,text}));
+    return Object.entries(readLocal()).map(([file,text])=>({file,text}));
   },
-  async save(id: string, text: string): Promise<void> {
-    if (inTauri()) { try { await invoke('save_language_pack', { id, content: text }); return; } catch { /* fall back */ } }
-    writeLocal({ ...readLocal(), [id]: text });
+  async pendingInstall():Promise<string|null>{
+    return inTauri()?invoke<string|null>('pending_pack_install'):null;
   },
-  async remove(id: string): Promise<void> {
-    if (inTauri()) { try { await invoke('remove_language_pack', { id }); return; } catch { /* fall back */ } }
-    const m = readLocal(); delete m[id]; writeLocal(m);
+  async saveAll(packs:[string,string][]):Promise<void>{
+    if(inTauri())return invoke<void>('save_language_packs',{packs});
+    localStorage.setItem(KEY,JSON.stringify({...readLocal(),...Object.fromEntries(packs)}));
+  },
+  async remove(id:string):Promise<void>{
+    if(inTauri())return invoke<void>('remove_language_pack',{id});
+    const data=readLocal();
+    delete data[id];
+    localStorage.setItem(KEY,JSON.stringify(data));
   },
   /** Where packs live on disk (desktop only). */
   async folder(): Promise<string | null> {
@@ -126,3 +149,27 @@ export const packStore = {
     try { return await invoke<string>('language_packs_dir'); } catch { return null; }
   },
 };
+
+import {blockRegistry,SCHEMA_VERSION,type BlockPresenceReport,type LanguageBlockModule} from '../languages/contracts';
+
+export async function languageBlockModules():Promise<LanguageBlockModule[]>{
+  const modules=inTauri()?await invoke<LanguageBlockModule[]>('language_block_modules'):blockRegistry.all();
+  if(modules.some(m=>m.schema_version!==SCHEMA_VERSION))throw Error('Language schema changed. Re-index the project.');
+  return modules;
+}
+export async function validateBlockReport(report:BlockPresenceReport){
+  if(report.schema_version!==SCHEMA_VERSION)throw Error('Stale report. Re-index the source.');
+  if(inTauri())await invoke<void>('validate_block_report',{report});
+}
+
+// Only inspect paths supplied by the folder chooser.
+export function folderPackages(files:Iterable<{webkitRelativePath:string}>){
+  const npm=new Set<string>(),python=new Set<string>();
+  for(const {webkitRelativePath:path} of files){
+    const pkg=/^[^/]+\/node_modules\/((?:@[\w.-]+\/)?[a-zA-Z_][\w.-]*)\/package\.json$/.exec(path)?.[1];
+    if(pkg&&npm.size<4096&&!pkg.includes('..'))npm.add(pkg);
+    const py=/\/site-packages\/([a-zA-Z]\w*)(?:\/__init__)?\.py$/.exec(path)?.[1];
+    if(py&&python.size<4096)python.add(py);
+  }
+  return {javascript:[...npm],typescript:[...npm],python:[...python]};
+}

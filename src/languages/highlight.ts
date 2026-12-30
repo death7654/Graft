@@ -10,9 +10,11 @@ const MODES: Record<string, Required<Pick<HighlightConfig, 'keywords' | 'lineCom
 };
 
 /** The pack's own highlight settings win; anything it leaves out comes from its syntaxHighlightMode (or a plain default). */
+const keywords=import.meta.glob('./modules/*/keywords.json',{eager:true,import:'default'}) as Record<string,string[]>;
+export function languageWords(id:string){return keywords['./modules/'+id+'/keywords.json']??[];}
 export function highlightOf(l: LanguageConfigJSON) {
   const base = MODES[l.syntaxHighlightMode ?? 'plain'] ?? MODES.plain; const h = l.highlight ?? {};
-  return { keywords: h.keywords ?? base.keywords, lineComment: h.lineComment ?? base.lineComment, blockComment: h.blockComment ?? base.blockComment, strings: h.strings ?? base.strings, preprocessor: h.preprocessor ?? base.preprocessor };
+  return { keywords: [...new Set([...(h.keywords ?? base.keywords),...languageWords(l.id)])], lineComment: h.lineComment ?? base.lineComment, blockComment: h.blockComment ?? base.blockComment, strings: h.strings ?? base.strings, preprocessor: h.preprocessor ?? base.preprocessor };
 }
 
 export type Tok = { text: string; cls?: 'tk-c' | 'tk-s' | 'tk-n' | 'tk-k' | 'tk-p' | 'tk-f' };

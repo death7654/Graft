@@ -1,4 +1,5 @@
 import type { CustomArg, CustomBlockDef, Expr, LanguageConfigJSON, Stmt, Template } from '../types';
+import {implicitLoopStart,implicitNumber} from './implicitOperands';
 import { usesVar } from '../types/ast';
 import { commentPrefix, DEFAULT_ITER } from './generator';
 
@@ -27,7 +28,8 @@ function tablesFor(l: LanguageConfigJSON): Tables {
   const pair = () => `\\s*([^,()]+?)\\s*`;
   if (T?.strEq) rewrites.push([new RegExp(tplRegex(T.strEq, pair), 'g'), '($1 == $2)']);
   if (T?.strNe) rewrites.push([new RegExp(tplRegex(T.strNe, pair), 'g'), '($1 != $2)']);
-  for (const t of Object.values(l.opTemplates ?? {})) { const m = t.match(/^(.*\()\{a\}.*\{b\}\)$/); if (m) wrappers.push(new RegExp(`(?<![\\w.])${esc(m[1])}`, 'g')); }
+  for (const t of Object.values(l.opTemplates ?? {})) { if (t === '(math.modf({a} / {b}))') continue;
+    const m = t.match(/^(.*\()\{a\}.*\{b\}\)$/); if (m) wrappers.push(new RegExp(`(?<![\\w.])${esc(m[1])}`, 'g')); }
   const calls: CallForm[] = [];
   const literals=new Map<string,string>();
   const bw = l.boolToInt?.match(/^(.*\()\{a\}\)$/);
@@ -46,6 +48,37 @@ function tablesFor(l: LanguageConfigJSON): Tables {
   const t = { member:l.customBlocks?.find(d=>d.sim==='member_read')?.code.open,literals, byHead, wrappers, rewrites }; tables.set(l, t); return t;
 }
 
+function decodeNumericForms(src: string, l: LanguageConfigJSON) {
+  const stack: number[] = [];
+  const divisions = new Map<number, number>();
+  const parts = src.split('');
+  const suffix = l.boolToInt?.split('{a}')[1];
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === '(') stack.push(i);
+    if (src[i] !== ')') continue;
+    const start = stack.pop();
+    if (start === undefined) continue;
+    const parent = stack[stack.length - 1];
+    if (suffix && src.startsWith(suffix, i) && parent === start - 1) {
+      parts.fill('', i + 1, i + suffix.length - 1);
+    }
+    if (l.id === 'lua' && src.slice(start - 10, start) === '(math.modf' && src[i+1] === ')')
+      parts.fill('', start - 9, start);
+    if (l.id === 'ruby' && src.startsWith(').truncate', i) && src[start+1] === '(') {
+      const split = divisions.get(start);
+      if (split !== undefined) {
+        parts[split] = ' / ';
+        parts.fill('', split + 1, split + 5);
+        parts.fill('', i + 1, i + 10);
+      }
+    }
+    if (l.id === 'ruby' && src.startsWith(').fdiv(', i)) {
+      if (parent === start - 1) divisions.set(start - 1, i + 1);
+    }
+  }
+  return parts.join('');
+}
+
 /* ---------- expressions ---------- */
 /** Language-neutral expression reader: accepts && / and, || / or, ! / not, len(x) / x.length, x[i], -n and the pack's value blocks. */
 export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
@@ -56,9 +89,18 @@ export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
     const pattern = [...map.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
     src0 = src0.replace(new RegExp(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/.source + '|' + pattern, 'g'), token => map.get(token) ?? token);
   }
-  const tb = tablesFor(l); let src = src0.replace(/\[\(([^\[\]]*)\) as usize\]/g, '[$1]'); // Rust indexing
+  // Pack rewrites may span a string argument. Keep its quotes in the
+  // expression but hide its contents until all rewrites are finished.
+  const quoted:string[]=[];
+  const tb=tablesFor(l);
+  let src=src0.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g,
+    token=>'"'+(quoted.push(token)-1)+'"');
+  if(l.id==='rust')src=src.replace(/\[\(([^\[\]]*)\) as usize\]/g,'[$1]');
+  // Unwrap only generated, balanced forms. Quoted contents are hidden above.
+  if (l.id === 'lua' || l.id === 'ruby') src = decodeNumericForms(src, l);
   tb.wrappers.forEach((w) => { src = src.replace(w, '('); });
   tb.rewrites.forEach(([re, to]) => { src = src.replace(re, to); });
+  if(quoted.length)src=src.replace(/"(\d+)"/g,(token,index:string)=>quoted[Number(index)]??token);
   const bad = src.replace(TOKEN, '').trim(); if (bad) throw new Error(`Unexpected "${bad[0]}"`);
   const t = src.match(TOKEN) ?? []; let i = 0;
   const close = () => { if (t[i++] !== ')') throw new Error('Missing a closing )'); };
@@ -75,7 +117,7 @@ export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
       return {k:'custom',block:l.id+'.dereference',fields:{pointer},inputs:{}};
     }
     if (t[i] === '!' || t[i] === 'not') { i++; return { k: 'not', a: unary() }; }
-    if (t[i] === '-') { i++; const a = unary(); return a.k === 'num' ? { k: 'num', v: -a.v } : { k: 'bin', op: '-', a: { k: 'num', v: 0 }, b: a }; }
+    if (t[i] === '-') { i++; const a = unary(); return a.k === 'num' ? { k: 'num', v: -a.v } : { k: 'bin', op: '-', a: implicitNumber(0,'negation'), b: a }; }
     return postfix();
   };
   const postfix = (): Expr => {
@@ -89,7 +131,7 @@ export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
       else if (t[i] === '[') {
         i++; let b = lvl(0); if (t[i++] !== ']') throw new Error('Missing a closing ]');
         const base = l.indexBase ?? 0; // blocks count from 0, so undo the language's offset
-        if (base) b = b.k === 'num' ? { k: 'num', v: b.v - base } : b.k === 'bin' && b.op === '+' && b.b.k === 'num' && b.b.v === base ? b.a : { k: 'bin', op: '-', a: b, b: { k: 'num', v: base } };
+        if (base) b = b.k === 'num' ? { k: 'num', v: b.v - base } : b.k === 'bin' && b.op === '+' && b.b.k === 'num' && b.b.v === base ? b.a : { k: 'bin', op: '-', a: b, b: implicitNumber(base,'indexBase') };
         e = { k: 'idx', a: e, b };
       }
       else if (t[i] === '.' && t[i + 1] === 'length') { i += 2; e = { k: 'len', a: e }; }
@@ -194,12 +236,14 @@ function compileLanguage(l: LanguageConfigJSON): Compiled {
     const pats = [t.open, ...(t.alts ?? []), ...(kind === 'set' ? Object.values(l.typing?.decl ?? {}) : [])];
     for (const p of pats) { const c = compile(p.trim(), builtinSlot); rules.push({ kind, ...c }); }
   }
+  if(l.id==='python')rules.push({kind:'iterate',re:/^for\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)?)\s+in\s+(.+):$/,
+    groups:[{key:'name',kind:'text'},{key:'to',kind:'expr'}]});
   for (const d of l.customBlocks ?? []) {
     if (d.shape === 'value' || d.dynamic) continue; if (d.code.close) closers.add(d.code.close.trim());
     for (const p of [d.code.open, ...(d.code.alts ?? [])]) { const c = compile(p.trim(), argSlot(d.args ?? [])); rules.push({ kind: 'custom', ...c, def: d }); }
   }
   // A list constructor such as x <- c(1, 2) also looks like an ordinary assignment.
-  const specific = (r: Rule) => Number(r.def?.category==='designed' || r.def?.category==='idioms'&&r.def.sim!=='times' || r.def?.nativeOnly || !!r.def?.sim && ['list_new','assign','list_sort','list_pop','outer_assign','set_new','set_add'].includes(r.def.sim));
+  const specific = (r: Rule) => Number(r.def?.category==='designed' || r.def?.category==='idioms'&&r.def.sim!=='times' || r.def?.nativeOnly || !!r.def?.sim && ['list_repeat','list_new','assign','list_sort','list_pop','outer_assign','set_new','set_add'].includes(r.def.sim));
   rules.sort((a, b) => specific(b) - specific(a));
   // lines the generator writes around the program, which code reading should ignore
   const lit = (s: string) => ({ re: new RegExp(`^${esc(s.trim()).replace(/\s+/g, '\\s*')}$`) });
@@ -225,7 +269,8 @@ const build = (rule: Rule, f: Record<string, string>, id: string, l: LanguageCon
     case 'repeat': return { id, kind, times: x('times'), body: [] };
     case 'while': return { id, kind, cond: x('cond'), body: [] };
     case 'if': return { id, kind, cond: x('cond'), body: [] };
-    case 'for': return { id, kind, name: f.name, from: f.from ? x('from') : { k: 'num', v: 0 }, to: x('to'), body: [] };
+    case 'iterate': return {id,kind:'for',iterable:true,name:f.name,from:implicitLoopStart(),to:x('to'),body:[]};
+    case 'for': return { id, kind, name: f.name, from: f.from ? x('from') : implicitLoopStart(), to: x('to'), body: [] };
     case 'break': case 'continue': return { id, kind };
     default: {
       const d = rule.def!; const fields: Record<string, string> = {}; const inputs: Record<string, Expr> = {}; const bodies: Record<string, Stmt[]> = {};
@@ -241,7 +286,7 @@ export function normalise(ss: Stmt[], l: LanguageConfigJSON): Stmt[] {
   return ss.map((s): Stmt => {
     if (s.kind === 'for') {
       const body = normalise(s.body, l);
-      if (l.templates.repeat && s.from.k === 'num' && s.from.v === 0 && names.includes(s.name) && !usesVar(body, s.name)) return { id: s.id, kind: 'repeat', times: s.to, body };
+      if (!s.iterable && l.templates.repeat && s.from.k === 'num' && s.from.v === 0 && names.includes(s.name) && !usesVar(body, s.name)) return { id: s.id, kind: 'repeat', times: s.to, body };
       return { ...s, body };
     }
     if (s.kind === 'repeat' || s.kind === 'while' || s.kind === 'function') return { ...s, body: normalise(s.body, l) };
@@ -254,9 +299,9 @@ export function normalise(ss: Stmt[], l: LanguageConfigJSON): Stmt[] {
 interface Frame { record?: boolean; fn?: boolean; mode: 'brace' | 'indent'; col: number; body: Stmt[]; ifStmt?: Extract<Stmt, { kind: 'if' }> }
 
 /** Reads code written in the active language back into the neutral program (the inverse of generate()). */
-export { parseCode } from './dynamic';
+export { parseCode, parseCode as parseLines } from './dynamic';
 /** The line reader. `header` skips tidying, for reading one statement header at a time. */
-export function parseLines(text: string, l: LanguageConfigJSON, header = false, record = false): { prog?: Stmt[]; error?: { line: number; msg: string } } {
+export function lowerLines(text: string, l: LanguageConfigJSON, header = false, record = false): { prog?: Stmt[]; error?: { line: number; msg: string } } {
   const C = compileLanguage(l); const cmt = commentPrefix(l);
   const root: Stmt[] = []; const stack: Frame[] = [{ record, mode: 'indent', col: -1, body: root }];
   const top = () => stack[stack.length - 1]; const listNames = new Set<string>();

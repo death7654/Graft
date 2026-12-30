@@ -1,0 +1,312 @@
+{
+  "rust": {
+    "source": "pub mod net {\nuse std::mem;\npub enum ActFunction { Relu, Linear }\npub struct NueralNetwork<'a> { pub layers: Vec<Vec<f32>>, label: &'a str }\npub trait Layer { fn run(&mut self); }\nimpl<'a> Layer for NueralNetwork<'a> {\n fn run(&mut self) {\n  let row = &mut self.layers[0];\n  let view: &[f32] = &row[..];\n  let x = std::mem::take(&mut self.layers[0]);\n  let y = std::mem::replace(&mut self.layers[1], x);\n }\n}\nfn risky(rows: &Vec<Vec<f32>>) { let bad = rows[0]; }\n}",
+    "main": [
+      "ModuleScope",
+      "module",
+      "TypeDefinition",
+      "TypeDefinition",
+      "network_layer",
+      "vector",
+      "TypeDefinition",
+      "implementation"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction",
+        "vector"
+      ]
+    ],
+    "features": [
+      "trait_impl",
+      "enumeration",
+      "trait",
+      "struct",
+      "act_function",
+      "neural_network",
+      "neural_layer",
+      "trait_method",
+      "nested_vector",
+      "borrow",
+      "mutable_borrow",
+      "lifetime",
+      "slice",
+      "index_view",
+      "slice_view",
+      "memory_take",
+      "memory_replace",
+      "move_risk"
+    ]
+  },
+  "cpp": {
+    "source": "#define SCALE(x) ((x)*2)\nnamespace model {\ntemplate<class T> concept Numeric = requires(T x) { x + x; };\nstruct Base { virtual void run() = 0; virtual ~Base() = default; };\ntemplate<Numeric T> class Layer : public Base {\n std::unique_ptr<T> data;\n public:\n Layer(T& x): data(new T(x)) {}\n ~Layer() {}\n void run() override {}\n};\nunion Data { int n; float f; };\n}",
+    "main": [
+      "ModuleScope",
+      "macro",
+      "namespace",
+      "template",
+      "concept",
+      "TypeDefinition",
+      "template",
+      "TypeDefinition",
+      "smart_pointer",
+      "TypeDefinition"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction"
+      ]
+    ],
+    "features": [
+      "class",
+      "struct",
+      "union",
+      "inheritance",
+      "virtual_dispatch",
+      "override",
+      "constructor",
+      "destructor",
+      "raii",
+      "allocation",
+      "reference"
+    ]
+  },
+  "c": {
+    "source": "#include <stdio.h>\ntypedef struct Point { unsigned x:3; } Point;\nenum Flag {On,Off};\nunion Data { char c; int n; };\nint (*visit)(int);\nint f(int x){return _Generic(x,int:1,default:0);}",
+    "main": [
+      "ModuleScope",
+      "inclusion",
+      "TypeDefinition",
+      "TypeDefinition",
+      "bit_field",
+      "TypeDefinition",
+      "TypeDefinition"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction",
+        "type_dispatch"
+      ]
+    ],
+    "features": [
+      "struct",
+      "union",
+      "enumeration",
+      "type_alias",
+      "function_pointer"
+    ]
+  },
+  "javascript": {
+    "source": "import {useState} from 'react';\nexport function useTitle(){const [value,set]=useState(\"\");return value;}\nexport function Panel(){return <article/>}\nexport class Box extends Base { #data; async *read() {yield 1;} }",
+    "main": [
+      "ModuleScope",
+      "module_import",
+      "TypeDefinition",
+      "private_member"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction"
+      ]
+    ],
+    "features": [
+      "component",
+      "hook",
+      "inheritance",
+      "asynchronous",
+      "generator",
+      "module_export",
+      "jsx_root"
+    ]
+  },
+  "typescript": {
+    "source": "import {useState} from 'react';\nexport interface User<T>{value:T}\ntype Result<T> = T extends string ? T : never;\n@sealed class A implements Thing {get value(){return 1;} }\nexport function useName(){return useState('')}\nexport function Panel(){return <article/>}",
+    "main": [
+      "ModuleScope",
+      "module_import",
+      "TypeDefinition",
+      "TypeDefinition",
+      "conditional_type",
+      "TypeDefinition",
+      "decorator"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction"
+      ]
+    ],
+    "features": [
+      "interface",
+      "generics",
+      "type_alias",
+      "inheritance",
+      "jsx_root",
+      "component",
+      "hook"
+    ]
+  },
+  "python": {
+    "source": "from typing import Generic\n@trace\nclass Pipe(Base):\n    async def run(self, xs):\n        async with xs as item:\n            await item()\n        match xs:\n            case []: return 0\ndef process(x):\n    yield from x\n",
+    "main": [
+      "ModuleScope",
+      "decorator",
+      "TypeDefinition"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction",
+        "resource_scope",
+        "pattern_match"
+      ],
+      [
+        "UserDefinedFunction"
+      ]
+    ],
+    "features": [
+      "module_import",
+      "asynchronous",
+      "inheritance",
+      "async_boundary",
+      "generator"
+    ]
+  },
+  "lua": {
+    "source": "local item <close> = open()\nfunction Model:run(...) return ... end\nlocal M = {run=Model.run}\nreturn M",
+    "main": [
+      "ModuleScope",
+      "binding_attribute"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ],
+    "features": [
+      "table_record",
+      "resource_binding",
+      "method",
+      "varargs",
+      "module_export"
+    ]
+  },
+  "java": {
+    "source": "package app;\nimport java.util.List;\ninterface Runner<T> { void run(T x); }\nrecord Item(int n) {}\nenum Mode { ONE }\nclass Job implements Runnable {\n public void run(){try(var f = open()){f.read();}catch(Exception e){}}\n}",
+    "main": [
+      "ModuleScope",
+      "package",
+      "TypeDefinition",
+      "TypeDefinition",
+      "TypeDefinition",
+      "TypeDefinition"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction",
+        "resource_scope"
+      ]
+    ],
+    "features": [
+      "module_import",
+      "interface",
+      "generics",
+      "inheritance",
+      "record",
+      "enumeration"
+    ]
+  },
+  "csharp": {
+    "source": "using System;\nnamespace App {\ninterface ITask { void Run(); }\nrecord Item(int N);\nclass Job: ITask { public event Action Changed; public int N {get;set;}\n public void Run(){using(var f = Open()){f.Read();}}\n}\n}",
+    "main": [
+      "ModuleScope",
+      "namespace",
+      "TypeDefinition",
+      "TypeDefinition",
+      "TypeDefinition",
+      "event",
+      "property"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ],
+      [
+        "UserDefinedFunction",
+        "resource_scope"
+      ]
+    ],
+    "features": [
+      "interface",
+      "record",
+      "inheritance",
+      "module_import"
+    ]
+  },
+  "ruby": {
+    "source": "require 'json'\nmodule API\n class Client < Base\n  def self.run(x)\n   yield x\n  rescue Error => e\n   raise e\n  ensure\n   cleanup\n  end\n end\nend",
+    "main": [
+      "ModuleScope",
+      "mixin_module",
+      "TypeDefinition"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction",
+        "exception_handler",
+        "cleanup"
+      ]
+    ],
+    "features": [
+      "singleton_method",
+      "block_yield",
+      "inheritance",
+      "module_import"
+    ]
+  },
+  "r": {
+    "source": "library(stats)\nfit <- function(x, ...) { x |> log() }\nmodel <- y ~ x\nstats::lm(model)\na <<- 2\n3 ->> a\n",
+    "main": [
+      "ModuleScope",
+      "formula"
+    ],
+    "udf": [
+      [
+        "UserDefinedFunction"
+      ]
+    ],
+    "features": [
+      "pipeline",
+      "variadic",
+      "module_import",
+      "namespace_access",
+      "lexical_superassignment",
+      "right_assignment"
+    ]
+  }
+}

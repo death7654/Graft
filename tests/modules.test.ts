@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
+import {nativeTool} from './nativeTools';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -57,8 +58,9 @@ it('uses installed suffixes, supports repeated basenames and retains large sourc
   expect(validatePack({ ...custom, extensions: [12], modules: {} }).errors).toHaveLength(2);
 });
 
-for (const [id, cmd] of [['javascript','node'], ['typescript','node'], ['python','python'], ['rust','rustc'], ['ruby','ruby'], ['lua','lua']]) {
-  it.skipIf(spawnSync(cmd, ['--version']).status !== 0 && !(cmd === 'lua' && spawnSync(cmd, ['-v']).status === 0))('executes transitive modules in ' + id, () => {
+for (const id of ['javascript','typescript','python','rust','ruby','lua']) {
+  const cmd=nativeTool(id);
+  it.skipIf(!cmd)('executes transitive modules in ' + id, () => {
     const dir = mkdtempSync(join(tmpdir(), 'graft-modules-'));
     try {
       const { outputs } = buildProject(project(), 0, pack(id), 'import');
@@ -68,8 +70,8 @@ for (const [id, cmd] of [['javascript','node'], ['typescript','node'], ['python'
         writeFileSync(path, o.lines.map(l => l.text).join('\n'));
       }
       const bin = join(dir, 'test.exe');
-      if (cmd === 'rustc') execFileSync(cmd, ['--edition=2021', outputs[0].name, '-o', bin], { cwd: dir });
-      const output = cmd === 'rustc' ? execFileSync(bin) : execFileSync(cmd, [outputs[0].name], { cwd: dir });
+      if (id === 'rust') execFileSync(cmd!, ['--edition=2021', outputs[0].name, '-o', bin], { cwd: dir });
+      const output = id === 'rust' ? execFileSync(bin) : execFileSync(cmd!, [outputs[0].name], { cwd: dir });
       expect(output.toString().trim()).toBe('6');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

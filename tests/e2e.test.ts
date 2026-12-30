@@ -1,8 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-const has = (cmd: string) => { try { return spawnSync(cmd, [cmd==='lua'?'-v':'--version'], {timeout: 5000}).status === 0; } catch { return false; } };
-const TOOL: Record<string, string> = { lua:'lua',ruby:'ruby',r:'Rscript',java:process.env.GRAFT_JAVA ?? (process.env.JAVA_HOME?join(process.env.JAVA_HOME,'bin','java'):'java'), csharp:'dotnet', python: has('python3') ? 'python3' : 'python', javascript: 'node', typescript: 'node', rust: 'rustc', c: 'gcc', cpp: 'g++' };
-import { mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
+import {nativeTool,missingRuntime} from './nativeTools';
+import { mkdtempSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILTIN } from '../src/languages/builtin';
@@ -47,7 +46,14 @@ function roslyn() {
   };
 }
 const runCs=roslyn();
-const available=new Set(Object.keys(TOOL).filter(id=>id==='csharp'?!!runCs:has(TOOL[id])));
+if(!runCs)missingRuntime('csharp','dotnet SDK 10+ and runtime');
+const TOOL:Record<string,string>={};
+for(const {id} of BUILTIN){
+  if(id==='csharp')continue;
+  const cmd=nativeTool(id);
+  if(cmd)TOOL[id]=cmd;
+}
+afterAll(()=>rmSync(dir,{recursive:true,force:true,maxRetries:3}));
 const programs: Record<string, Stmt[]> = {
   sample: [set('total', n(0)), rep(n(4), [set('total', bin('+', v('total'), n(2))), push('nums', v('total'))]), iff(bin('>', v('total'), n(5)), [print(v('total'))]),
     print({ k: 'len', a: v('nums') }), print({ k: 'idx', a: v('nums'), b: n(2) })],
@@ -73,21 +79,21 @@ const run = (lang: string, code: string): string => {
   if (lang === 'csharp') return runCs!(f('cs'));
   if (lang === 'java') return execFileSync(TOOL.java,[f('java')],{timeout:15000}).toString().replace(/\r\n/g,'\n');
   if (lang === 'python') return execFileSync(TOOL.python, [f('py')]).toString().replace(/\r\n/g, '\n');
-  if (lang === 'typescript') return execFileSync('node', [f('cts')]).toString().replace(/\r\n/g, '\n');
-  if (lang === 'javascript') return execFileSync('node', [f('js')]).toString().replace(/\r\n/g, '\n');
+  if (lang === 'typescript') return execFileSync(TOOL[lang], [f('cts')]).toString().replace(/\r\n/g, '\n');
+  if (lang === 'javascript') return execFileSync(TOOL[lang], [f('js')]).toString().replace(/\r\n/g, '\n');
   if (lang === 'rust') {
     const src = f('rs'), exe = src + '.exe';
-    execFileSync('rustc', ['--edition=2021', '-Awarnings', '-o', exe, src]);
+    execFileSync(TOOL.rust, ['--edition=2021', '-Awarnings', '-o', exe, src]);
     return execFileSync(exe).toString().replace(/\r\n/g, '\n');
   }
-  const src = f(lang === 'c' ? 'c' : 'cpp'); const exe = src + '.out';
-  execFileSync(lang === 'c' ? 'gcc' : 'g++', ['-std=' + (lang === 'c' ? 'c99' : 'c++17'), '-Wall', '-Werror', '-Wno-unused-variable', '-Wno-unused-but-set-variable', '-o', exe, src, '-lm']);
+  const src = f(lang === 'c' ? 'c' : 'cpp'); const exe = src + (process.platform==='win32'?'.exe':'.out');
+  execFileSync(TOOL[lang], ['-std=' + (lang === 'c' ? 'c99' : 'c++17'), '-Wall', '-Werror', '-Wno-unused-variable', '-Wno-unused-but-set-variable', '-o', exe, src, ...(process.platform==='win32'?[]:['-lm'])]);
   return execFileSync(exe).toString().replace(/\r\n/g, '\n');
 };
 
 describe('generated code behaves like the simulator', () => {
   for (const [name, prog] of Object.entries(programs)) for (const lang of BUILTIN) {
-    it.skipIf(!available.has(lang.id))(`${name} in ${lang.id}`, {timeout:60000}, () => {
+    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])(`${name} in ${lang.id}`, {timeout:60000}, () => {
       const want = (runProgram(prog, 5000).at(-1)?.output ?? []).join('\n');
       const g = generate(prog, lang);
       if (name === 'text' && lang.id === 'c' && g.warnings.length) { /* C cannot join text; this program only compares/prints it */ }
@@ -102,23 +108,35 @@ describe('generated code behaves like the simulator', () => {
 import { readFileSync } from 'node:fs';
 import { validatePack } from '../src/languages/pack';
 import { parseCode } from '../src/languages/parser';
-const bins: Record<string, string | undefined> = { lua: ['lua5.4', 'lua'].find(has), rust: has('rustc') ? 'rustc' : undefined };
+for (const lang of BUILTIN.filter(l => ['lua', 'ruby'].includes(l.id))) {
+  it('round-trips numeric conversions in ' + lang.id, () => {
+    const render = (prog: Stmt[]) => generate(prog, lang).lines.map(l => l.text).join('\n');
+    const code = render(programs.arithmetic);
+    const back = parseCode(code, lang);
+    expect(back.error, code).toBeUndefined();
+    expect(render(back.prog!)).toBe(code);
+    expect(runProgram(back.prog!, 5000).at(-1)?.output).toEqual(runProgram(programs.arithmetic, 5000).at(-1)?.output);
+  });
+}
 describe('example language packs', () => {
   for (const id of ['lua', 'rust']) {
     const r = validatePack(JSON.parse(readFileSync(`examples/language-packs/${id}.json`, 'utf8')));
     it(`${id} is valid`, () => { expect(r.errors).toEqual([]); });
     const lang = r.pack!;
     for (const name of id === 'lua' ? ['sample', 'firstInNested', 'arith'] : ['sample', 'nested', 'firstInNested', 'arithmetic']) {
-      it(`${name} in ${id}: runs like the simulator and reads back`, () => {
-        const prog = programs[name]; const g = generate(prog, lang); const code = g.lines.map((l) => l.text).join('\n') + '\n';
-        const back = parseCode(code, lang); expect(back.error, code).toBeUndefined();
-        const again = generate(back.prog!, lang).lines.map((l) => l.text).join('\n') + '\n'; expect(again).toBe(code);
-        if (!bins[id]) return;
-        const want = (runProgram(prog, 5000).at(-1)?.output ?? []).join('\n'); const f = join(dir, `x${++id_}.${lang.fileExtension}`); writeFileSync(f, code);
-        const got = id === 'lua' ? execFileSync(bins.lua!, [f]).toString() : (execFileSync(bins.rust!, ['-o', f + '.bin', '--edition', '2021', f]), execFileSync(f + '.bin').toString());
-        expect(got.replace(/\r\n/g, '\n').trimEnd(), code).toBe(want);
+      const prog=programs[name];
+      const render=()=>generate(prog,lang).lines.map(l=>l.text).join('\n')+'\n';
+      it(name+' in '+id+': reads back',()=>{
+        const code=render();
+        const back=parseCode(code,lang);
+        expect(back.error,code).toBeUndefined();
+        expect(generate(back.prog!,lang).lines.map(l=>l.text).join('\n')+'\n').toBe(code);
+      });
+      it.skipIf(!TOOL[id])(name+' in '+id+': runs like the simulator',{timeout:60000},()=>{
+        const code=render();
+        const want=(runProgram(prog,5000).at(-1)?.output??[]).join('\n');
+        expect(run(id,code).trimEnd(),code).toBe(want);
       });
     }
   }
 });
-let id_ = 0;

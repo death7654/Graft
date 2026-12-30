@@ -1,5 +1,5 @@
 /* Quiet surfaces keep the program and its active line in focus. */
-:root,[data-theme=light-plus]{
+:root:where(:not([data-theme])),[data-theme=light-plus]{
   --bg:#fff;--side:#fafafb;--act:#fff;--actfg:#6a7080;--actfgon:#4541b4;
   --line:#e6e7ed;--fg:#242633;--mute:#697081;--acc:#5653c9;--btn:#5653c9;
   --status:#fafafb;--statusfg:#656b79;--hl:#eeedff;--chg:#d9f4e9;--hover:#f0f1f6;

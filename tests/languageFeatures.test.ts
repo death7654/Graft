@@ -68,3 +68,14 @@ it('resolves imported class instances to a header and keeps class bodies out of 
   expect(outputs[0].lines.map(l => l.text)).toContain('#include "counter.h"');
   expect(outputs.find(o => o.name === 'counter.h')?.lines.map(l => l.text)).toContain('class Counter {');
 });
+
+it('round trips generated R scalar output and truncating division',()=>{
+  const r=BUILTIN.find(pack=>pack.id==='r')!;
+  const original=parseCode('print((0 - 20) / 7)\nprint("text")',r);
+  const code=generate(original.prog!,r).lines.map(line=>line.text).join('\n');
+  expect(code).toContain('trunc(');
+  expect(code).toContain('cat(');
+  const back=parseCode(code,r);
+  expect(back.error).toBeUndefined();
+  expect(runProgram(back.prog!).at(-1)?.output).toEqual(['-2','text']);
+});

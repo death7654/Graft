@@ -6,22 +6,22 @@ export type Expr =
   | { k: 'custom'; block: string; fields: Record<string, string>; inputs: Record<string, Expr> }
   | { k: 'call'; name: string; args: Expr[] };
 
-export type Stmt =
+export type Stmt = { sourceScope?: "file" | "definition" } & (
   | { id: string; kind: 'set'; name: string; value: Expr }
   | { id: string; kind: 'print'; value: Expr }
   | { id: string; kind: 'push'; name: string; value: Expr }
   | { id: string; kind: 'repeat'; times: Expr; body: Stmt[] }
   | { id: string; kind: 'if'; cond: Expr; body: Stmt[]; orelse?: Stmt[] }
   | { id: string; kind: 'while'; cond: Expr; body: Stmt[] }
-  | { id: string; kind: 'for'; name: string; from: Expr; to: Expr; body: Stmt[] }
+  | { id: string; kind: 'for'; name: string; iterable?: boolean; from: Expr; to: Expr; body: Stmt[] }
   | { id: string; kind: 'change'; name: string; value: Expr }
   | { id: string; kind: 'break' }
   | { id: string; kind: 'continue' }
-  | { id: string; kind: 'function'; name: string; params: string[]; body: Stmt[] }
+  | { id: string; kind: 'function'; name: string; params: string[]; body: Stmt[]; rust?: { visibility:string; parameters:string; result:string } }
   | { id: string; kind: 'return'; value?: Expr }
   | { id: string; kind: 'invoke'; name: string; args: Expr[] }
   /** A statement/container block defined by a language pack. */
-  | { id: string; kind: 'custom'; block: string; fields: Record<string, string>; inputs: Record<string, Expr>; bodies: Record<string, Stmt[]> };
+  | { id: string; kind: 'custom'; block: string; fields: Record<string, string>; inputs: Record<string, Expr>; bodies: Record<string, Stmt[]> });
 export type StmtKind = Stmt['kind'];
 export type BuiltinKind = Exclude<StmtKind, 'custom' | 'function' | 'return' | 'invoke'>;
 export const BUILTIN_KINDS: BuiltinKind[] = ['set', 'change', 'print', 'push', 'repeat', 'for', 'while', 'if', 'break', 'continue'];
@@ -51,7 +51,7 @@ export interface Typing {
   strConcat?: boolean; strEq?: string; strNe?: string; lenStr?: string;
 }
 
-export type ListSim = 'list_new' | 'list_set' | 'list_pop' | 'list_sort' | 'list_each';
+export type ListSim = 'list_repeat' | 'list_new' | 'list_set' | 'list_pop' | 'list_sort' | 'list_each';
 export type ArgKind = 'field' | 'name' | 'number' | 'dropdown' | 'input' | 'body' | 'code';
 export interface CustomArg { name: string; kind: ArgKind; default?: string | number; options?: string[]; pattern?: string }
 export interface CustomBlockDef {

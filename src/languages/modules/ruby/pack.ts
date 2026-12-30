@@ -26,7 +26,13 @@ export default {
     if: { open: 'if {cond}', else: 'else', elseif: 'elsif {cond}', close: 'end' },
     break: { open: 'break' }, continue: { open: 'next' },
   },
-  typing: { hoist: { list: '{name} = []' } },
+  boolToInt: '(({a}) ? 1 : 0)',
+  opTemplates: { '/': '(({a}).fdiv({b})).truncate' },
+  // Ruby assignments inside .each/.times introduce block-local names.
+  typing: {
+    decl: { int: '{name} = {value}', str: '{name} = {value}', float: '{name} = {value}' },
+    hoist: { list: '{name} = []', int: '{name} = (nil)', str: '{name} = (nil)', float: '{name} = (nil)' },
+  },
   functions: { def: { open: 'def {name}({params})', close: 'end' }, call: '{name}({args})', return: 'return {value}', returnVoid: 'return' },
   modules: { import: 'require_relative "{module}"', library: 'require "{lib}"' },
   skip: ['^require(_relative)? '],

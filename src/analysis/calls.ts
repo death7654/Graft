@@ -59,10 +59,13 @@ export function resolveCalls(files:SourceFile[]) {
 }
 
 // Only rename references that resolve uniquely. Local bindings and opaque source may hide references.
-export function renameFunction(files:SourceFile[], key:string, next:string) {
+export type FunctionTarget={file:number;block:string;name:string};
+export function renameFunction(files:SourceFile[], target:string|FunctionTarget, next:string) {
   const index=resolveCalls(files);
-  const fn=index.definitions.find(d=>d.key===key);
-  if (!fn || !/^[A-Za-z_]\w*$/.test(next)) throw Error('Use a valid function identifier.');
+  const fn=index.definitions.find(d=>typeof target==='string'?d.key===target:
+    d.file===target.file&&d.block===target.block&&d.name===target.name);
+  if(!fn)throw Error('The selected function has changed. Select it again before renaming.');
+  if (!/^[A-Za-z_]\w*$/.test(next)) throw Error('Use a valid function identifier.');
   if (fn.name===next) return files;
   const old=fn.name;
   if (index.definitions.some(d=>d.name===next || (d.name===old && d!==fn)) ||
@@ -89,7 +92,7 @@ export function renameFunction(files:SourceFile[], key:string, next:string) {
       }
     }
   };
-  const changed=new Set([fn.file,...(index.incoming.get(key)??[]).map(c=>c.file)]);
+  const changed=new Set([fn.file,...(index.incoming.get(fn.key)??[]).map(c=>c.file)]);
   return files.map((f,i)=>{
     const program=changed.has(i)?structuredClone(f.program):f.program;
     update(program);

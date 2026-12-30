@@ -1,0 +1,176 @@
+{
+  "schema_version": 2,
+  "language_id": "javascript",
+  "grammar": "javascript",
+  "tier": "FullTreeSitter",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "program"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "function_declaration",
+        "function_expression",
+        "generator_function_declaration",
+        "arrow_function",
+        "method_definition",
+        "generator_function"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "class_declaration"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "static_initializer"
+      },
+      "node_kinds": [
+        "class_static_block"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "decorator"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "decorator"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "module_import"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "import_statement"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "private_member"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "field_definition"
+      ]
+    }
+  ],
+  "entry_name": "",
+  "call_kinds": [
+    "call_expression"
+  ],
+  "stdlib": [
+    "Array",
+    "Object",
+    "getComputedStyle",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+    "Error",
+    "RangeError",
+    "TypeError",
+    "SyntaxError",
+    "ReferenceError",
+    "structuredClone",
+    "clearTimeout",
+    "clearInterval",
+    "queueMicrotask",
+    "parseFloat",
+    "isNaN",
+    "isFinite",
+    "encodeURIComponent",
+    "decodeURIComponent",
+    "require",
+    "parseInt",
+    "Number",
+    "String",
+    "Boolean",
+    "setTimeout",
+    "fetch",
+    "setInterval",
+    "alert"
+  ],
+  "feature_specs": [
+    {
+      "id": "component",
+      "node_kinds": [
+        "function_declaration",
+        "arrow_function",
+        "function_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "hook",
+      "node_kinds": [
+        "function_declaration",
+        "arrow_function",
+        "function_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "inheritance",
+      "node_kinds": [
+        "class_heritage"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_export",
+      "node_kinds": [
+        "export_statement"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "generator",
+      "node_kinds": [
+        "generator_function_declaration",
+        "generator_function",
+        "method_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "asynchronous",
+      "node_kinds": [
+        "function_declaration",
+        "method_definition",
+        "arrow_function",
+        "function_expression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "accessor",
+      "node_kinds": [
+        "method_definition"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "jsx_root",
+      "node_kinds": [
+        "jsx_element",
+        "jsx_self_closing_element"
+      ],
+      "min_count": 0
+    }
+  ]
+}

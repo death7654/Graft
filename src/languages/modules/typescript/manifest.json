@@ -1,0 +1,254 @@
+{
+  "schema_version": 2,
+  "language_id": "typescript",
+  "grammar": "typescript",
+  "tier": "PartialQueries",
+  "execution_support": "Interpreted",
+  "udf_isolation": "Disconnected",
+  "required_blocks": [
+    {
+      "role": "ModuleScope",
+      "node_kinds": [
+        "SourceFile"
+      ],
+      "min_count": 1
+    },
+    {
+      "role": "CallableUnit",
+      "node_kinds": [
+        "FunctionDeclaration",
+        "FunctionExpression",
+        "ArrowFunction",
+        "MethodDeclaration",
+        "Constructor",
+        "GetAccessor",
+        "SetAccessor"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": "TypeDefinition",
+      "node_kinds": [
+        "ClassDeclaration",
+        "InterfaceDeclaration",
+        "TypeAliasDeclaration",
+        "EnumDeclaration"
+      ],
+      "min_count": 0
+    }
+  ],
+  "custom_block_specs": [
+    {
+      "role": {
+        "CustomBlock": "namespace"
+      },
+      "node_kinds": [
+        "ModuleDeclaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "role": {
+        "CustomBlock": "decorator"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "Decorator"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "module_import"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "ImportDeclaration"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "conditional_type"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "ConditionalType"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "mapped_type"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "MappedType"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "type_guard"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "TypePredicate"
+      ]
+    },
+    {
+      "role": {
+        "CustomBlock": "index_signature"
+      },
+      "min_count": 0,
+      "node_kinds": [
+        "IndexSignature"
+      ]
+    }
+  ],
+  "entry_name": "",
+  "call_kinds": [
+    "CallExpression"
+  ],
+  "stdlib": [
+    "Array",
+    "Object",
+    "getComputedStyle",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+    "Error",
+    "RangeError",
+    "TypeError",
+    "SyntaxError",
+    "ReferenceError",
+    "structuredClone",
+    "clearTimeout",
+    "clearInterval",
+    "queueMicrotask",
+    "parseFloat",
+    "isNaN",
+    "isFinite",
+    "encodeURIComponent",
+    "decodeURIComponent",
+    "require",
+    "parseInt",
+    "Number",
+    "String",
+    "Boolean",
+    "setTimeout",
+    "fetch",
+    "setInterval"
+  ],
+  "feature_specs": [
+    {
+      "id": "component",
+      "node_kinds": [
+        "FunctionDeclaration",
+        "ArrowFunction",
+        "FunctionExpression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "hook",
+      "node_kinds": [
+        "FunctionDeclaration",
+        "ArrowFunction",
+        "FunctionExpression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "interface",
+      "node_kinds": [
+        "InterfaceDeclaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "type_alias",
+      "node_kinds": [
+        "TypeAliasDeclaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "enumeration",
+      "node_kinds": [
+        "EnumDeclaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "class",
+      "node_kinds": [
+        "ClassDeclaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "inheritance",
+      "node_kinds": [
+        "HeritageClause"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "asynchronous",
+      "node_kinds": [
+        "FunctionDeclaration",
+        "MethodDeclaration",
+        "ArrowFunction"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "generics",
+      "node_kinds": [
+        "TypeParameter"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "module_export",
+      "node_kinds": [
+        "ExportDeclaration",
+        "ExportAssignment",
+        "FunctionDeclaration",
+        "ClassDeclaration",
+        "InterfaceDeclaration",
+        "TypeAliasDeclaration",
+        "VariableStatement"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "jsx_root",
+      "node_kinds": [
+        "JsxElement",
+        "JsxSelfClosingElement",
+        "JsxFragment"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "accessor",
+      "node_kinds": [
+        "GetAccessor",
+        "SetAccessor"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "overload",
+      "node_kinds": [
+        "FunctionDeclaration",
+        "MethodDeclaration"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "type_assertion",
+      "node_kinds": [
+        "SatisfiesExpression"
+      ],
+      "min_count": 0
+    }
+  ]
+}

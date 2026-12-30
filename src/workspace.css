@@ -149,3 +149,6 @@
   .app.app * { scrollbar-color:auto }
   .app.app .blocklyScrollbarHandle { fill:CanvasText!important; opacity:1 }
 }
+
+.contract-status{display:flex;gap:16px;align-items:baseline;padding:6px 12px;max-height:25vh;overflow:auto;background:var(--side);font-size:12px}
+.contract-status section{border-left:2px solid var(--acc);margin:8px 0;padding:4px 10px}
