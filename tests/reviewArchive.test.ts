@@ -56,6 +56,9 @@ it('applies only the reviewed TypeScript edit after reopening a mixed Rust proje
     expect(entries.get(name)).toEqual(name==='web/main.ts'?sourceBytes('console.log(73);\r\n','utf16le'):bytes);
   }
   expect(file.original!.text).toBe('console.log(42);\r\n');
+  stmt.value={k:'num',v:74};
+  expect(()=>reviewArchive(files,other,index,plan)).toThrow(/blocks changed/);
+  stmt.value={k:'num',v:73};
   expect(()=>reviewArchive(files,other,index,{...plan,text:'unreviewed'})).toThrow();
   expect(()=>reviewArchive(files,other,index,{...plan,generated:{filename:'out',reason:'translation',original:''}})).toThrow();
   file.original!.text='console.log(99);\r\n';

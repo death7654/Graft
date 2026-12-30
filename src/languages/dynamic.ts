@@ -26,7 +26,7 @@ import type {CheckedSource} from './syntax';
 import type {Tree} from 'web-tree-sitter';
 
 type Lowered={prog?:Stmt[];error?:{line:number;msg:string}};
-export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,SourceRange>,session?:SyntaxSession,options:ParseOptions={},capture?:(root:Node)=>void,compilerCapture?:import('./syntax').CompilerCapture) {
+export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,SourceRange>,session?:SyntaxSession,options:ParseOptions={},capture?:(root:Node)=>void,compilerCapture?:import('./syntax').CompilerCapture,captureSource?:(code:string)=>void) {
   const spec=syntaxOf(l);
   let tree:Tree|null=null;
   try{
@@ -39,7 +39,7 @@ export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,So
     const issue=grammarLoadIssue(spec?.grammar??l.id);
     if(issue&&!tree)report.diagnostics.unshift('Grammar unavailable: '+issue);
     let parsed:Lowered;
-    try{parsed=bad?{error:{line:bad.line,msg:message!}}:lower(text,l,ranges,tree,checked);}
+    try{parsed=bad?{error:{line:bad.line,msg:message!}}:lower(text,l,ranges,tree,checked,captureSource);}
     catch(err){parsed={error:{line:1,msg:String(err)}};}
     // Native chunks keep their source order, including exports and decorators.
     if(parsed.prog?.some(s=>s.kind==='custom'&&s.block===l.id+'.native_unit')){
@@ -59,11 +59,13 @@ export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,So
   }finally{tree?.delete();}
 }
 
-function lower(text:string,l:LanguageConfigJSON,ranges:Map<string,SourceRange>|undefined,tree:Tree|null,checked?:CheckedSource):Lowered {
+function lower(text:string,l:LanguageConfigJSON,ranges:Map<string,SourceRange>|undefined,tree:Tree|null,checked?:CheckedSource,captureSource?:(code:string)=>void):Lowered {
   const src=tree?codeOnly(text,tree.rootNode):checked?.source??text;
+  captureSource?.(src);
   const spec=syntaxOf(l);
   const lineReader=(source=src,boundaries?:()=>number[])=>{
-    const parsed=lowerLines(source.replace(/\r/g,''),l);
+    const ends=new Map<string,number>();
+    const parsed=lowerLines(source.replace(/\r/g,''),l,false,false,ends);
     // Preserve a valid compilation unit when a line template cannot lower it.
     // Keep the whole file in its original dialect so wrappers never get duplicated.
     if(parsed.error&&boundaries&&spec?.templateReader&&l.customBlocks?.some(d=>d.id==='native_unit')&&!src.includes('\u23ce')){
@@ -103,7 +105,8 @@ function lower(text:string,l:LanguageConfigJSON,ranges:Map<string,SourceRange>|u
         if(!/^L\d+$/.test(s.id)||rows[i]===undefined) return;
         const raw=rows[i].replace(/\r$/,'');
         const indent=raw.length-raw.trimStart().length;
-        ranges.set(s.id,{start:offsets[i]+indent,end:offsets[i]+raw.length,line:i+1,column:indent+1});
+        const last=ends.get(s.id)??i;
+        ranges.set(s.id,{start:offsets[i]+indent,end:offsets[last]+rows[last].replace(/\r$/,'').length,line:i+1,column:indent+1});
       });
     }
     return parsed;

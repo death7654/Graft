@@ -6,8 +6,8 @@
 |---|---|---|
 | [x] 1 | Core | src/types/ast.ts, src/languages/{dynamic,patch,presence,sdk}.ts, src/App.tsx. ADR 0001 covers source provenance. Checkpoint 45 verifies supported core workflows on Windows. |
 | [x] 2 | Modules | Checkpoints 1–6 cover grammar inventories, extension admission and failure isolation, semantic validation, pack migration and integrated regression. |
-| [~] 3 | Blocks | src/components/blockly, src/languages/repeatedArray.ts. Verify typed sockets and collection semantics. |
-| [ ] 4 | Synchronization | src/languages/patch.ts and structuralPatch.ts verify token and selected structural edits. Unmapped changes require separate generated output. |
+| [x] 3 | Blocks | Six checkpoints completed. See Phase 3 checkpoint 6 for browser, simulator and performance results. |
+| [x] 4 | Synchronization | Six checkpoints verified for supported edits. Unmapped changes require separate generated output. See checkpoint 6 for measurements and boundaries. |
 | [ ] 5 | Functions | src/languages/startPoint.ts and presence.ts. Verify target persistence and lexical scope. |
 | [ ] 6 | Scale | src/languages/importCache.ts, syntax.ts. Measure worker budgets and million-line indexing. |
 | [ ] 7 | Packages | src-tauri/src/packages.rs, src/languages/libraries.ts. Verify public API and version resolution. |
@@ -562,3 +562,44 @@ Estimated Phase 3 checkpoints
 - For a 100 by 190 integer matrix, the median of 11 browser runs was 0.6 ms for renderRows and 0.3 ms for simulator allocation and cell read. These local timings exclude UI rendering and native compilation.
 - npm test passed 688 tests in 56 files with 11 skipped. npm run typecheck passed. A targeted npm test -- tests/e2e.test.ts tests/modules.test.ts -t 'in lua' with GRAFT_REQUIRE_NATIVE=1 and a temporary host for the installed Lua 5.4 library passed all 15 selected cases. The host is outside the repo. RubyGems and R reported configuration warnings.
 - All six planned Phase 3 checkpoints are complete. The browser harness exercises the pane in isolation. Desktop integration and executable packaging were not run. The literal limits in checkpoint 4 remain.
+
+## Phase 4 checkpoint 1 (source-preserving array cell edits)
+
+- Source review now matches signed integers by their position inside a validated single-line nested initializer. It preserves repeated values, type annotations, C dimensions, whitespace, comments and line endings. The existing whole-file reparse validates each proposed edit.
+- All 11 built-ins have review cases. A Python fixture covers Unicode comments, repeated values, CRLF and refusal of a same-count reshape. npm test -- tests/nestedLiterals.test.ts tests/patch.test.ts tests/structuralPatch.test.ts passed 65 tests. npm run typecheck passed.
+- Next scope includes shape changes, mixed structural and token edits, review diagnostics and integrated acceptance. Multiline declarations remain outside the nested literal reader.
+
+## Phase 4 checkpoint 2 (resizing nested arrays)
+
+- Source review supports growing, shrinking and changing the depth of supported single-line nested integer arrays across all 11 built-ins. It replaces the differing region of the initializer and updates C dimensions or explicit Rust and C++ types when needed. Inferred Rust declarations remain inferred.
+- Unchanged prefixes, suffixes and trailing comments stay in the source. Spacing inside the replacement follows the generator. Whole-file reparsing checks the edited block program. It cannot prove that later indexing operations remain valid after resizing.
+- npm test -- tests/nestedLiterals.test.ts tests/patch.test.ts tests/structuralPatch.test.ts passed 77 tests, including the previously refused same-count reshape and rejection of ragged C arrays. npm run typecheck passed. No desktop build.
+- Next checkpoint covers mixed structural and token edits.
+
+## Phase 4 checkpoint 3 (mixed structural and token edits)
+
+- Within one lexical body, source review can now match multiple changed statements around insertions or deletions using unique statement kinds and named targets. The shorter sequence must match completely in order. Ambiguous targets and conflicting orders in these gaps fall back to separate generated output.
+- Supported single-line nested arrays can anchor insertions while their cells or dimensions change. This does not authorize moving or deleting custom blocks.
+- npm test -- tests/nestedLiterals.test.ts tests/patch.test.ts tests/structuralPatch.test.ts passed 81 tests. New Python cases cover CRLF and comments, nested deletion, insertion beside a resized array and ambiguous matches. npm run typecheck passed. No desktop build.
+- Three estimated checkpoints remain for multiline declarations, synchronization diagnostics and integrated acceptance.
+
+## Phase 4 checkpoint 4 (multiline nested declarations)
+
+- The template reader tracks continuation lines for recognized, balanced nested arrays. Source review uses the same comment-masked text as parsing and computes physical line and column positions in one forward pass.
+- All 11 built-ins have multiline CRLF cell-edit fixtures. Python coverage also checks numeric comments, local row growth and refusal to overwrite comments or line breaks. Reshapes crossing line breaks require separate generated output. This covers supported nested integer declarations, not arbitrary multiline syntax.
+- npm test -- tests/nestedLiterals.test.ts tests/patch.test.ts tests/structuralPatch.test.ts tests/sourceIR.test.ts passed 128 tests. npm run typecheck passed. No desktop build.
+- Two estimated checkpoints remain for synchronization diagnostics and conflict handling, then integrated acceptance and performance verification.
+
+## Phase 4 checkpoint 5 (review diagnostics and conflicts)
+
+- Source review explains comment loss, ambiguous matches, grammar availability, overlapping edits, parse errors and failed round trips. It identifies original lines where available. Unclassified mappings retain a general fallback message.
+- The review dialog disables both exports when the loaded workspace, active file, attachments or generated output change. ZIP creation also compares the current block program with its reviewed version before replaying edits against the original. External changes on disk require a reload to become visible.
+- npm test -- tests/patchPreview.test.tsx tests/reviewArchive.test.ts tests/structuralPatch.test.ts tests/patch.test.ts tests/nestedLiterals.test.ts tests/app.test.tsx passed 98 tests. npm run typecheck passed. No desktop build.
+- One estimated checkpoint remains for integrated acceptance and performance verification.
+
+## Phase 4 checkpoint 6 (integrated acceptance and performance)
+
+- node scripts/accept-sync.mjs verified exact Python output, reviewed ZIP creation and stale block and source rejection. After one warmup, median review time over five runs was 112.8 ms for 10,000 changed cells in a multiline array and 30.2 ms for 500 changed assignments plus one insertion. Timings include parsing and revalidation, excluding ZIP creation, UI and disk I/O.
+- node scripts/accept-workspace.mjs imported 347 of 407 files as 272 block files and 75 attachments. It changed one TypeScript value in an isolated copy, verified 347 ZIP entries, copied 60 other build inputs and passed TypeScript and Vite builds. The other 406 files were byte-identical and the original workspace stayed intact.
+- npm test with GRAFT_REQUIRE_NATIVE=1 and GRAFT_REQUIRE_GRAMMARS=1 passed all 740 tests in 57 files in 28.93 seconds. GRAFT_LUA selected a temporary host for the installed Lua 5.4 library. R locale and RubyGems permission warnings persisted. Vite reported dependency eval and redundant dynamic import warnings.
+- No desktop executable was built. External disk changes still require reload. Unsupported syntax and edits that would remove protected comments or line breaks still require separate generated output. Phase 5 covers function entry selection, persistence and lexical scope.

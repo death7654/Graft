@@ -79,9 +79,15 @@ const containers=new Set(['if','while','for','repeat','function']);
 const leaves=new Set(['print','invoke','set','change','push','return','break','continue']);
 
 export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:LanguageConfigJSON,
-  lines:readonly CodeLine[],path:string,headerChanges:(before:Stmt,after:Stmt)=>Change[]){
+  lines:readonly CodeLine[],path:string,headerChanges:(before:Stmt,after:Stmt)=>Change[],
+  report?:(reason:string,line?:number)=>void){
   const original=doc.parsed.prog;
-  if(!original||!doc.cst.length||doc.parsed.error)return;
+  if(!original||doc.parsed.error)return;
+  if(!doc.cst.length){report?.('Structural review needs the source grammar. Check the language pack and retry.');return;}
+  function decline(stmt:Stmt,reason:string){
+    report?.(reason,doc.ranges.get(stmt.id)?.line);
+    return false;
+  }
   const generated=new Map<string,string|null>();
   const lineNumbers=new Map<string,number>();
   let rowIndex=0;
@@ -116,16 +122,17 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
        !source.slice(node.end,starts[line+1]??source.length).trim())
       trailingComments.set(line,node.start);
   }
-  function physical(s:Stmt){
+  function physical(s:Stmt,asBoundary=false){
     const range=doc.ranges.get(s.id);
-    if(!range||(!leaves.has(s.kind)&&!containers.has(s.kind)))return;
+    const array=asBoundary&&s.kind==='custom'&&s.block===lang.id+'.nested_array';
+    if(!range||(!array&&!leaves.has(s.kind)&&!containers.has(s.kind)))return;
     const i=range.line-1;
     let last=i;
     while(last+1<starts.length&&starts[last+1]<range.end)last++;
     // Line-based adapters can expose only the header. Never treat that
     // header as the entire control-flow block.
     if(containers.has(s.kind)&&last===i)return;
-    if(leaves.has(s.kind)&&last!==i)return;
+    if((array||leaves.has(s.kind))&&last!==i)return;
     const start=starts[i],end=starts[last+1]??source.length;
     if(start===undefined||range.start<start||range.end>end)return;
     const indent=source.slice(start,range.start);
@@ -333,15 +340,31 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
         for(let i=lo;i<hi;i++)if(!pair(before[i],after[from+i-lo]))return false;
         return true;
       }
-      // A single changed statement alongside added or removed siblings
-      // is identifiable only if its kind occurs exactly once on both sides.
-      if(hi-lo!==1&&to-from!==1)return false;
-      const kind=hi-lo===1?before[lo].kind:after[from].kind;
-      let x=-1,y=-1;
-      for(let i=lo;i<hi;i++)if(before[i].kind===kind){if(x!==-1)return false;x=i;}
-      for(let i=from;i<to;i++)if(after[i].kind===kind){if(y!==-1)return false;y=i;}
-      return x!==-1&&y!==-1&&gap(before,after,lo,x,from,y)&&pair(before[x],after[y])&&
-        gap(before,after,x+1,hi,y+1,to);
+      // Multiple edited siblings can share a gap with insertions or deletions.
+      // Match unique kinds first, then named targets for repeated kinds.
+      // Require complete ordered coverage of the shorter side so ambiguous
+      // matches never turn into a speculative delete and reinsert.
+      const left=before.slice(lo,hi),right=after.slice(from,to);
+      const kinds=(s:Stmt)=>s.kind==='custom'?'custom:'+s.block:s.kind;
+      const a=positions(left.map(kinds)),b=positions(right.map(kinds));
+      function key(s:Stmt){
+        const kind=kinds(s);
+        if(a.get(kind)!==-1&&b.get(kind)!==-1)return kind;
+        const name=s.kind==='custom'?s.fields.name:'name' in s?s.name:undefined;
+        return JSON.stringify([kind,name]);
+      }
+      const old=positions(left.map(key)),next=positions(right.map(key));
+      let x=lo,y=from,matched=0;
+      for(const [k,i] of old){
+        const j=next.get(k);
+        if(j===undefined)continue;
+        if(i<0||j<0||from+j<y)return decline(before[lo],'Edited statements repeat or changed order. Review the insertion separately.');
+        const u=lo+i,v=from+j;
+        if(u>x&&v>y)return false;
+        if(!gap(before,after,x,u,y,v)||!pair(before[u],after[v]))return false;
+        x=u+1;y=v+1;matched++;
+      }
+      return matched===Math.min(left.length,right.length)&&gap(before,after,x,hi,y,to);
     }
     if(lo<hi)deletionGaps++;
     for(let i=lo;i<hi;i++)if(transferable(before[i]))removed.push(before[i]);
@@ -355,7 +378,9 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
     if(lo!==hi){
       for(let i=lo;i<hi;i++){
         const row=physical(before[i]);
-        if(!row||(!destinations.has(before[i])&&touchesComment(row.start,row.end)))return false;
+        if(!row)return false;
+        if(!destinations.has(before[i])&&touchesComment(row.start,row.end))
+          return decline(before[i],'Removing this statement would discard a comment. Move the comment in the source first.');
         if(containers.has(before[i].kind)){
           let safe=true;
           walkStmts([before[i]],child=>{
@@ -375,9 +400,9 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
     }
     // Prefer the preceding line so blank lines and documentation comments
     // stay with the following declaration.
-    const previous=lo>0?physical(before[lo-1]):undefined;
+    const previous=lo>0?physical(before[lo-1],true):undefined;
     const append=!!previous;
-    const anchor=previous??(before[lo]?physical(before[lo]):undefined);
+    const anchor=previous??(before[lo]?physical(before[lo],true):undefined);
     if(!anchor)return false;
     const eol=anchor.newline||source.match(/\r?\n/)?.[0]||'\n';
     const inserted:string[]=[];
@@ -515,7 +540,8 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
       const key=left[i];
       const j=identical?i:b.get(key);
       if(j===undefined)continue;
-      if(j<from||(!identical&&a.get(key)===-1))return false;
+      if(j<from||(!identical&&a.get(key)===-1))
+        return decline(before[i],'Repeated or reordered statements prevent a unique match. Review one change at a time.');
       if(!gap(before,after,lo,i,from,j))return false;
       if(!pair(before[i],after[j]))return false;
       lo=i+1;
@@ -559,12 +585,15 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
   let cursor=0;
   const parts:string[]=[];
   for(const change of changes){
-    if(change.start<cursor)return;
+    if(change.start<cursor){report?.('Source edits overlap. Review one change at a time.',change.line);return;}
     parts.push(source.slice(cursor,change.start),change.replacement);
     cursor=change.end;
   }
   const text=parts.join('')+source.slice(cursor);
   const checked=parseCode(text,lang,undefined,undefined,{path});
-  if(checked.error||!checked.prog||canonical(checked.prog)!==canonical(edited))return;
+  if(checked.error||!checked.prog||canonical(checked.prog)!==canonical(edited)){
+    report?.('The proposed source did not reproduce the edited blocks. Regenerate the code and review again.');
+    return;
+  }
   return {text,patches:changes};
 }

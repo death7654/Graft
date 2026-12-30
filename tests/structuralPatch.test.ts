@@ -61,8 +61,10 @@ it('removes only the selected physical statement line',()=>{
 it('falls back for comment loss, ambiguous siblings and untrusted generated rows',()=>{
   const annotated='print(1) # important\nprint(2)\n';
   expect(review(annotated,program(annotated).slice(1)).generated?.original).toBe(annotated);
+  expect(review(annotated,program(annotated).slice(1)).generated?.reason).toMatch(/Original line 1.*comment/);
   const repeated='print(1)\nprint(1)\n';
   expect(review(repeated,program(repeated).slice(1)).generated?.original).toBe(repeated);
+  expect(review(repeated,program(repeated).slice(1)).generated?.reason).toMatch(/Original line 1.*unique match/);
   const text='print(1)';
   const edited=[...program(text),print(9)];
   const wrong=reviewSource({path:'x.py',text},edited,python,python,[{blockId:'new-9',text:'print(8)'}]);
@@ -411,4 +413,37 @@ it('rejects stale generated operands without publishing a partial nested edit',(
   const result=reviewSource({text:source,path:'demo.py'},edited,python,python,stale);
   expect(result.generated?.original).toBe(source);
   expect(result.patches).toEqual([]);
+});
+
+it('keeps both assignment comments when inserting between edited siblings',()=>{
+  const text='x  = 1  # first\r\ny =  2 # second\r\n';
+  const [x,y]=program('x = 11\ny = 22\n');
+  const plan=review(text,[x,print(7),y]);
+  expect(plan.generated).toBeUndefined();
+  expect(plan.text).toBe('x  = 11  # first\r\nprint(7)\r\ny =  22 # second\r\n');
+  expect(plan.patches.map(p=>p.original)).toEqual(['1','','2']);
+});
+
+it('combines nested edits and deletion without regenerating the branch',()=>{
+  const text='if x:\n    a  = 1 # keep\n    print(8)\n    b =  2\n';
+  const plan=review(text,program('if x:\n    a = 10\n    b = 20\n'));
+  expect(plan.generated).toBeUndefined();
+  expect(plan.text).toBe('if x:\n    a  = 10 # keep\n    b =  20\n');
+});
+
+it('uses a resized array as the boundary for an inserted statement',()=>{
+  const text='grid  = [[1, 2]] # data\nx =  2\n';
+  const [grid,x]=program('grid = [[1, 2, 3]]\nx = 4\n');
+  const plan=review(text,[grid,print(7),x]);
+  expect(plan.generated).toBeUndefined();
+  expect(plan.text).toBe('grid  = [[1, 2, 3]] # data\nprint(7)\nx =  4\n');
+});
+
+it('declines conflicting orders and ambiguous repeated targets during insertion',()=>{
+  for(const [text,next] of [
+    ['a = 1\nb = 2\n','b = 3\nprint(7)\na = 4\n'],
+    ['a = 1\na = 2\n','a = 3\nprint(7)\na = 4\n'],
+  ]){
+    expect(review(text,program(next)).generated?.original).toBe(text);
+  }
 });

@@ -306,7 +306,7 @@ interface Frame { record?: boolean; fn?: boolean; mode: 'brace' | 'indent'; col:
 /** Reads code written in the active language back into the neutral program (the inverse of generate()). */
 export { parseCode, parseCode as parseLines } from './dynamic';
 /** The line reader. `header` skips tidying, for reading one statement header at a time. */
-export function lowerLines(text: string, l: LanguageConfigJSON, header = false, record = false): { prog?: Stmt[]; error?: { line: number; msg: string } } {
+export function lowerLines(text: string, l: LanguageConfigJSON, header = false, record = false, ends?:Map<string,number>): { prog?: Stmt[]; error?: { line: number; msg: string } } {
   const C = compileLanguage(l); const cmt = commentPrefix(l);
   const nested=l.customBlocks?.some(d=>d.sim==='list_nested');
   const root: Stmt[] = []; const stack: Frame[] = [{ record, mode: 'indent', col: -1, body: root }];
@@ -322,7 +322,27 @@ export function lowerLines(text: string, l: LanguageConfigJSON, header = false, 
       const fx = l.functions;
       const isElseLine = !!((C.elseRe && C.elseRe.test(s)) || (C.elseifRe && C.elseifRe.test(s)));
       const dedent = () => { if (!isElseLine) while (top().mode === 'indent' && top().col >= col && top().col >= 0) stack.pop(); };
-      const rows=nested&&parseRows(l.id,s,id);
+      let rows=nested&&parseRows(l.id,s,id);
+      // Only consume continuation lines after the pack recognizes the entire
+      // literal. Leave unrelated assignments and native regions untouched.
+      if(nested&&!rows&&/(?:=|<-)\s*(?:\[|\{|vec!\s*\[|list\s*\(|new\s+)/.test(s)){
+        let balance=0,size=0;
+        for(let end=ln;end<lines.length;end++){
+          const part=lines[end];
+          size+=part.length+1;
+          if(size>200000||end>ln&&/(?:=|<-)/.test(part))break;
+          for(const c of part){
+            if('[{('.includes(c))balance++;
+            if(']})'.includes(c))balance--;
+          }
+          if(balance>0)continue;
+          if(!balance&&end>ln){
+            rows=parseRows(l.id,lines.slice(ln,end+1).join('\n').trim(),id);
+            if(rows){ends?.set(id,end);ln=end;}
+          }
+          break;
+        }
+      }
       if(rows){dedent();top().body.push(rows);continue;}
       if (fx?.top && s.endsWith(');') && new RegExp(`^(${Object.values(fx.types ?? {}).map(esc).join('|')})\\s*[A-Za-z_]\\w*\\s*\\(`).test(s)) continue; // prototype
       if (fx) { // functions are read before skip rules, so "return 0;" inside a function is kept

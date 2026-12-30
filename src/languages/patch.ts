@@ -1,5 +1,7 @@
 import {structuralPatch,hasStatementMove,type Change} from './structuralPatch';
 import {sourceIR} from './sourceIR';
+import {parseRows,renderRows} from './nestedArray';
+import type {SourceRange} from './dynamic';
 import { compareBlocks } from '../analysis/changes';
 import { parseCode } from './dynamic';
 import type { CodeLine, LanguageConfigJSON, Stmt } from '../types';
@@ -47,6 +49,83 @@ function patchTokens(source:string,edited:Stmt[],lang:LanguageConfigJSON,documen
   return {text,patches,changes:compareBlocks(old,edited)};
 }
 
+// Keep the original whitespace around unchanged parts of a resized literal.
+// Both sides have already passed the pack's restricted literal reader/writer.
+function resizePart(range:SourceRange,offset:number,original:string,next:string):Change[]{
+  const positions=(text:string)=>{
+    const result:number[]=[];
+    for(let i=0;i<text.length;i++)if(!/\s/.test(text[i]))result.push(i);
+    return result;
+  };
+  const a=positions(original),b=positions(next);
+  let left=0,right=0;
+  const limit=Math.min(a.length,b.length);
+  while(left<limit&&original[a[left]]===next[b[left]])left++;
+  if(left===a.length&&left===b.length)return [];
+  while(left+right<limit&&original[a[a.length-1-right]]===next[b[b.length-1-right]])right++;
+  const start=left?a[left-1]+1:0;
+  const end=right?a[a.length-right]:original.length;
+  const from=left?b[left-1]+1:0;
+  const to=right?b[b.length-right]:next.length;
+  const delta=offset+start;
+  return [{...range,start:range.start+delta,end:range.start+offset+end,column:range.column+delta,
+    original:original.slice(start,end),replacement:next.slice(from,to)}];
+}
+
+// Match by position inside a proven initializer. Numeric dimensions in C,
+// type names, and trailing comments must never participate in cell matching.
+function cellChanges(source:string,masked:string,range:SourceRange,id:string,
+  before:Extract<Stmt,{kind:'custom'}>,after:Extract<Stmt,{kind:'custom'}>):Change[]{
+  const declaration=masked.slice(range.start,range.end);
+  // Patches are emitted in source order. Advance through the declaration
+  // once, even when thousands of cells change in the same block.
+  let cursor=range.start,line=range.line,column=range.column;
+  function locate(change:Change):Change{
+    if(source.slice(change.start,change.end)!==change.original||change.original.includes('\n'))
+      throw Error('Array edit would replace a comment or line break.');
+    while(cursor<change.start){
+      if(source[cursor++]==='\n'){line++;column=1;}
+      else column++;
+    }
+    return {...change,line,column};
+  }
+  const parsed=parseRows(id,declaration,before.id);
+  if(parsed?.kind!=='custom'||parsed.fields.items!==before.fields.items||
+    parsed.fields.name!==before.fields.name||after.fields.name!==before.fields.name||
+    after.fields.binding!==before.fields.binding)
+    throw Error('Cannot isolate the original array declaration.');
+  const marker=id==='r'?'<-':'=';
+  const offset=declaration.indexOf(marker)+marker.length;
+  const raw=declaration.slice(offset);
+  const old=raw.trim().replace(/;$/,'').trimEnd();
+  const [head,rhs]=renderRows(id,after.fields.name,after.fields.items,after.fields.binding).split(marker);
+  const next=rhs.trim().replace(/;$/,'');
+  const literalOffset=offset+raw.indexOf(old);
+  const shape=(s:string)=>s.replace(/-?\d+/g,'@').replace(/\s/g,'').replace(/;$/,'');
+  if(shape(old)!==shape(next)){
+    const left=declaration.slice(0,offset-marker.length);
+    const header=left.trim();
+    // C dimensions and explicit Rust/C++ element types depend on shape.
+    // Preserve Rust's inferred type when the source omitted the annotation.
+    const typed=id==='c'||id==='cpp'||(id==='rust'&&header.includes(':'));
+    return [
+      ...(typed?resizePart(range,left.indexOf(header),header,head.trim()):[]),
+      ...resizePart(range,literalOffset,old,next)
+    ].map(locate);
+  }
+  const values=next.match(/-?\d+/g)??[];
+  const patches:Change[]=[];
+  let i=0;
+  for(const match of old.matchAll(/-?\d+/g)){
+    const original=match[0],replacement=values[i++];
+    if(Number(original)===Number(replacement))continue;
+    const delta=literalOffset+match.index;
+    const start=range.start+delta;
+    patches.push({...range,start,end:start+original.length,column:range.column+delta,original,replacement});
+  }
+  return patches.map(locate);
+}
+
 // Plan header edits independently of child bodies. Both the token and
 // structural paths reparse the complete file before publishing a plan.
 function tokenChanges(source:string,lang:LanguageConfigJSON,document:ReturnType<typeof sourceIR>,
@@ -57,6 +136,15 @@ function tokenChanges(source:string,lang:LanguageConfigJSON,document:ReturnType<
   for(let i=0;i<before.length;i++) {
     const a=before[i],b=after[i];
     if(a.kind!==b.kind) throw Error('Use generated code for changes to block structure.');
+    if(a.kind==='custom'&&b.kind==='custom'&&a.block===lang.id+'.nested_array'&&
+      b.block===a.block&&a.fields.items!==b.fields.items){
+      const range=spans.get(a.id);
+      const occurrence=document.byStatement.get(a.id);
+      if(!range||occurrence&&document.unsupported.has(occurrence.id))
+        throw Error('Cannot locate a supported array declaration.');
+      patches.push(...cellChanges(source,document.masked,range,lang.id,a,b));
+      continue;
+    }
     const originalAtoms=atoms(a,lang.indexBase);
     const editedAtoms=atoms(b,lang.indexBase);
     const left=originalAtoms.map(v=>v.value),right=editedAtoms.map(v=>v.value);
@@ -139,6 +227,7 @@ function tokenChanges(source:string,lang:LanguageConfigJSON,document:ReturnType<
 export const patchNumbers=patchSource;
 
 export type SourceReview=ReturnType<typeof patchSource>&{
+  reviewedProgram:string;
   encoding?:import('../services/sourceBytes').Encoding; path:string; generated?:{reason:string;original:string;filename:string};
 };
 
@@ -149,18 +238,25 @@ export function reviewSource(original:{path:string;text:string;encoding?:import(
   const {path,text,encoding}=original;
   const document=translated?undefined:sourceIR(text,sourceLang,{path});
   const before=document?document.parsed.prog:parseCode(text,sourceLang,undefined,undefined,{path}).prog;
+  const reviewedProgram=canonical(edited);
+  let reason=translated?'The original uses '+sourceLang.name+' and the editor uses '+target.name+'.':
+    'The statement boundaries could not be matched safely. Review smaller changes separately.';
   if(document){
-    try{return {...patchTokens(text,edited,sourceLang,document,path),path,encoding};}
-    catch{
+    try{return {...patchTokens(text,edited,sourceLang,document,path),path,encoding,reviewedProgram};}
+    catch(error){
+      const issue=document.parsed.error;
+      if(issue)reason='Original line '+issue.line+' — '+issue.msg;
+      else if(error instanceof Error&&error.message.startsWith('Array edit would'))
+        reason=error.message+' Resize one row at a time or edit the source directly.';
       const plan=structuralPatch(text,document,edited,sourceLang,lines,path,
-        (a,b)=>tokenChanges(text,sourceLang,document,[a],[b]));
-      if(plan&&before)return {...plan,path,encoding,changes:compareBlocks(before,edited)};
+        (a,b)=>tokenChanges(text,sourceLang,document,[a],[b]),
+        (message,line)=>{reason=line?'Original line '+line+' — '+message:message;});
+      if(plan&&before)return {...plan,path,encoding,reviewedProgram,changes:compareBlocks(before,edited)};
     }
   }
   const stem=original.path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/,'');
-  return {path:original.path,text:lines.map(row=>row.text).join('\n'),patches:[],
+  return {path:original.path,reviewedProgram,text:lines.map(row=>row.text).join('\n'),patches:[],
     changes:before?compareBlocks(before,edited):[],
     generated:{original:original.text,filename:'generated-'+stem+'.'+target.fileExtension,
-      reason:translated?'The original uses '+sourceLang.name+' and the editor uses '+target.name+'.':
-        'These edits cannot be safely mapped to tokens or isolated statements in the original file.'}};
+      reason}};
 }

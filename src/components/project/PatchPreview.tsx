@@ -10,7 +10,7 @@ function describeChange(change:SourceReview['patches'][number]){
   return !change.original?'Insert':!change.replacement?'Delete':'Replace';
 }
 
-export function PatchPreview({plan,close,archive}:{plan:SourceReview;close:()=>void;archive?:()=>Blob}) {
+export function PatchPreview({plan,close,archive,stale=false}:{plan:SourceReview;close:()=>void;archive?:()=>Blob;stale?:boolean}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [limit,setLimit]=useState(50);
   const [error,setError]=useState('');
@@ -18,6 +18,7 @@ export function PatchPreview({plan,close,archive}:{plan:SourceReview;close:()=>v
   return <dialog className="graft-dialog" ref={dialog} onCancel={close} aria-label="Source edit preview">
     <button className="btn" style={{float:'right'}} onClick={close}>Close</button>
     <h2>Review source edits</h2>
+    {stale&&<p role="alert">The workspace changed after this preview opened. Close it and review the current edits before exporting.</p>}
     {!plan.generated&&plan.patches.some(p=>p.fromLine!==undefined||p.movedFrom)&&
       <p>Moved statements carry their inline comments. Line numbers refer to the original file.</p>}
     {plan.generated?<section>
@@ -46,13 +47,13 @@ export function PatchPreview({plan,close,archive}:{plan:SourceReview;close:()=>v
       </div>)}
       {plan.patches.length>limit&&<button className="btn" onClick={()=>setLimit(limit+50)}>Show more</button>}
     </div>
-    <button className="primary" onClick={async()=>{
+    <button className="primary" disabled={stale} onClick={async()=>{
       try {await saveText(plan.generated?.filename??'edited-'+plan.path.split('/').pop(),plan.text,plan.encoding);close();}
       catch(e){setError(String(e));}
     }}>{plan.generated?'Export generated copy':'Export copy'}</button>
     {!plan.generated&&archive&&<>
       <p className="hint">The source ZIP includes this reviewed file, other imported originals and current text attachments. Other block edits are excluded.</p>
-      <button className="btn" onClick={()=>{
+      <button className="btn" disabled={stale} onClick={()=>{
         try{
           const link=document.createElement('a');
           link.href=URL.createObjectURL(archive());

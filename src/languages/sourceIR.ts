@@ -56,8 +56,10 @@ export function sourceIR(text:string,lang:LanguageConfigJSON,options:ParseOption
   const span=byteIndex(text);
   const ranges=new Map<string,SourceRange>();
   let cst:ConcreteNode[]=[];
+  let masked=text;
   const parsed=parseCode(text,lang,ranges,session,options,root=>{cst=concrete(root,span);},
-    (kind,parent,start,end)=>cst.push({kind,parent,...span(start,end)})-1);
+    (kind,parent,start,end)=>cst.push({kind,parent,...span(start,end)})-1,
+    code=>{if(code.length===text.length)masked=code;});
   const path=parsed.report.normalized_path;
   const issues:SourceIssue[]=parsed.report.diagnostics.map(message=>({severity:'Warning',message}));
   if(parsed.error)issues.push({severity:'Error',message:parsed.error.msg});
@@ -105,7 +107,7 @@ export function sourceIR(text:string,lang:LanguageConfigJSON,options:ParseOption
     parsed.report.diagnostics.push(message);
   }
   return {
-    parsed,cst,issues,byId,byStatement,ranges,unsupported,identity,
+    parsed,cst,issues,byId,byStatement,ranges,unsupported,identity,masked,
     facts,factsAtByte:spanLookup(facts,fact=>fact.span),
     expressions,
     atByte:spanLookup([...byId.values()],item=>item.span),

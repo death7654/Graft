@@ -1,4 +1,5 @@
 import type {SourceReview} from '../languages/patch';
+import {canonical} from '../types/equivalence';
 import type {SourceFile} from '../languages/project';
 import type {ForeignFile} from '../languages/importProject';
 import {sourceTree} from '../languages/sourceTree';
@@ -11,6 +12,8 @@ export function reviewArchive(files:SourceFile[],other:ForeignFile[],active:numb
   const original=files[active]?.original;
   if(plan.generated||!original||plan.path!==original.path||plan.encoding!==original.encoding)
     throw Error('Review the original source before exporting.');
+  if(canonical(files[active].program)!==plan.reviewedProgram)
+    throw Error('The blocks changed. Review the edits again.');
   const parts:string[]=[];
   let cursor=0;
   for(const patch of plan.patches){

@@ -713,7 +713,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       setToast('Review '+extension.blocks.length+' API blocks before applying the pack. The module must be importable at runtime.');
     } catch(e) {setToast(String(e));}
   };
-  const [preview,setPreview]=useState<{plan:ReturnType<typeof reviewSource>;archive:()=>Blob}|null>(null);
+  const [preview,setPreview]=useState<{plan:ReturnType<typeof reviewSource>;files:typeof saved;attachments:typeof other;output:typeof lines;index:number}|null>(null);
   const [scratch,setScratch] = useState(false);
   const inspectSource=async()=>{
     try{
@@ -791,7 +791,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
             const original=saved[active].original!;
             const originalLanguage=suffixes.get(original.path.split('.').pop()!.toLowerCase())??lang;
             const plan=reviewSource(original,saved[active].program,originalLanguage,lang,lines);
-            setPreview({plan,archive:()=>reviewArchive(saved,other,active,plan)});
+            setPreview({plan,files:saved,attachments:other,output:lines,index:active});
           } catch(e) {setToast(String(e));}
       }}] : []),
       ...(apiFiles[lang.id]?[{label:'Create API blocks from '+lang.name,onClick:discoverApi}]:[]),
@@ -1056,7 +1056,9 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           </>}
         <button onClick={()=>startDialog.current?.close()}>Keep as library</button>
       </dialog>
-      {preview && <PatchPreview plan={preview.plan} archive={preview.archive} close={()=>setPreview(null)}/>}
+      {preview && <PatchPreview plan={preview.plan}
+        stale={preview.files!==saved||preview.attachments!==other||preview.output!==lines||preview.index!==active}
+        archive={()=>reviewArchive(saved,other,active,preview.plan)} close={()=>setPreview(null)}/>}
       {scratch && <ScratchDialog program={saved[active].program} name={saved[active].name} close={() => setScratch(false)}
         add={(prog) => {
           const names = new Set(saved.map(f => f.name.toLowerCase()));
