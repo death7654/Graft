@@ -1,3 +1,5 @@
+import {LexicalScope} from './lexicalScope';
+import type {FunctionModule,FunctionOwners} from '../languages/project';
 import {objectLayout,type Instance,type Block,type Method} from './objects';
 import {parseFieldArgs} from '../languages/arguments';
 import {readRows,type Row} from '../languages/nestedArray';
@@ -15,7 +17,8 @@ export interface CustomSim { nativeOnly?: boolean; label: string; sim?: CustomBl
 export type CustomLookup = (block: string) => CustomSim | undefined;
 
 /** Deterministic interpreter: records one ExecutionStep (with a memory snapshot) per executed block. */
-export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false, files:ReadonlyMap<string,string>=new Map(),rootLabel="main()",policy:CollectionPolicy={assignment:'share'}): ExecutionStep[] {
+export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false, files:ReadonlyMap<string,string>=new Map(),rootLabel="main()",policy:CollectionPolicy={assignment:'share'},
+  modules?:{owners:FunctionOwners;entryModule:FunctionModule}): ExecutionStep[] {
   let nextInput = 0,randomState=1;
   let concatenated=0;
   const add=(a:Scalar,b:Scalar):Scalar=>{
@@ -25,7 +28,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     if(size>262144||concatenated>4194304)throw Error('Simulator text limit reached. Check for repeated string growth.');
     return String(a)+String(b);
   };
-  const frames:{locals:Set<string>;outer:Map<string,Val>}[]=[];
+
   const classes=new Map<string,Block>(),objects=new Map<string,Instance>();
   const aliases=new Map<string,string>();
   const factors=new Map<string,Scalar[]>();
@@ -33,8 +36,28 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   const pointers=new Map<string,string>();
   const readers=new Map<string,{text:string;at:number}>();
   const sets=new Map<string,Set<Scalar>>();
-  const locals = new Map<Stmt,Set<string>>();
-  const vars = new Map<string, Val>(); const functions = new Map<string, Extract<Stmt, { kind: 'function' }>>(); const heap = new Map<string, Val[]>();
+  const globalScope=new LexicalScope<Val>('global',undefined,prog);
+  // Import mode resolves helpers in their original module. Copy mode uses
+  // the same flat definition list as the generated single-file program.
+  const moduleScopes=new Map<FunctionModule,LexicalScope<Val>>();
+  if(modules){
+    moduleScopes.set(modules.entryModule,globalScope);
+    globalScope.functions.clear();
+    for(const [name,fn] of modules.entryModule.bindings)globalScope.functions.set(name,fn);
+  }
+  function definingScope(fn:Extract<Stmt,{kind:'function'}>,fallback:LexicalScope<Val>){
+    const owner=modules?.owners.get(fn);
+    if(!owner)return fallback;
+    let scope=moduleScopes.get(owner);
+    if(!scope){
+      scope=new LexicalScope<Val>(owner.name);
+      for(const [name,definition] of owner.bindings)scope.functions.set(name,definition);
+      moduleScopes.set(owner,scope);
+    }
+    return scope;
+  }
+  let vars=globalScope;
+  const heap = new Map<string, Val[]>();
   const out: string[] = []; const steps: ExecutionStep[] = []; const stack = [rootLabel]; const scopes = ['global']; let addr = 0x1000; let repeatedSlots=0;
   // A moved binding is distinct from the live reference now owned by its destination.
   const moved=new WeakSet<HeapReference>();
@@ -67,7 +90,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     if(expr.k==='var'){
       const old={ref:value.ref};
       moved.add(old);
-      vars.set(expr.n,old);
+      vars.update(expr.n,old);
     }
     return value;
   }
@@ -174,16 +197,34 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           reader.at+=value.length;return value;
         }
         if(method&&objects.has(receiver))return callMethod(receiver,method,e.args.map(resolveValue));
-        const fn = functions.get(e.name); if (!fn) {
+        const definition=vars.lookup(e.name,e.args.length); if (!definition) {
           const op = math.get(e.name.replace(/^(math|Math|std)\./, ''));
           if (op) return op(...e.args.map(a => num(ev(a))));
           if (external || e.name.includes('.')) throw new Error('Use Native Run for external call ' + e.name);
         }
         if (scopes.length >= 128) throw new Error('Simulator recursion limit reached. Check the base case.');
-         if (!fn) throw new Error(`Unknown function '${e.name}'`); const args = e.args.map(resolveValue); if (args.length !== fn.params.length) throw new Error(`${e.name}() expects ${fn.params.length} argument(s), got ${args.length}`); const before = new Map(vars); frames.push({locals:new Set(fn.params),outer:new Map()}); fn.params.forEach((p, i) => vars.set(p, args[i])); stack.push(`${e.name}()`); scopes.push(e.name); try { exec(fn.body); return 0; } catch (err) { if (err instanceof ReturnSignal) return err.value; throw err; } finally { scopes.pop(); stack.pop(); let own = locals.get(fn);
-          if (!own) { own = new Set(fn.params);
-          const scan = (ss: Stmt[]) => ss.forEach((s) => { if (s.kind === 'set' || s.kind === 'for') own!.add(s.name); Object.values(s).forEach((v) => { if (Array.isArray(v) && v[0]?.kind) scan(v as Stmt[]); }); });
-          scan(fn.body); locals.set(fn,own); } vars.forEach((v, k) => { if (before.has(k) && !own!.has(k)) before.set(k, v); }); frames.pop()!.outer.forEach((v,k)=>before.set(k,v)); vars.clear(); before.forEach((v, k) => vars.set(k, v)); } }
+        if(!definition)throw Error("Unknown function '"+e.name+"'");
+        const {fn,scope}=definition;
+        const args=e.args.map(resolveValue);
+        if(args.length!==fn.params.length)
+          throw Error(e.name+'() expects '+fn.params.length+' argument(s), got '+args.length);
+        const caller=vars;
+        vars=new LexicalScope(e.name,definingScope(fn,scope),fn.body);
+        fn.params.forEach((p,i)=>vars.set(p,args[i]));
+        stack.push(e.name+'()');
+        scopes.push(e.name);
+        try{
+          exec(fn.body);
+          return 0;
+        }catch(error){
+          if(error instanceof ReturnSignal)return error.value;
+          throw error;
+        }finally{
+          scopes.pop();
+          stack.pop();
+          vars=caller;
+        }
+      }
       case 'bin': {
         const a = ev(e.a);
         if (e.op === 'and' && !truthy(a)) return 0;
@@ -224,7 +265,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   // Replacing a heap binding naturally creates a new cache key.
   const snapshots=new WeakMap<Val[],HeapObject>();
   const snap = (changed: string[]): MemorySnapshot => {
-    const variables: VariableEntry[] = [...vars].map(([name, v]) => ({ name, scope: scopes[scopes.length - 1], changed: changed.includes(name),
+    const variables: VariableEntry[] = [...vars.visible()].map(([name,v,scope]) => ({name,scope, changed: changed.includes(name),
       type: typeof v === 'number' ? (Number.isInteger(v) ? 'int' : 'float') : typeof v === 'string' ? 'str' : 'list',
       value:typeof v==='object'&&moved.has(v)?'moved':show(v),
       ref:typeof v==='object'&&!moved.has(v)?v.ref:undefined }));
@@ -258,11 +299,12 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   function invokeMember(name:string,instance:Instance,method:Method,args:Val[]):Val{
     if(method.params.length!==args.length)throw Error('Wrong number of method arguments');
     if(scopes.length>=128)throw Error('Simulator recursion limit reached');
-    const before=new Map(vars);
+    const before=vars;
     const label=name+'.'+(method.block.fields.signature??method.block.block);
+    vars=new LexicalScope(label,globalScope,method.block.bodies.body);
     stack.push(label);scopes.push(label);
     try{
-      for(const field of instance.fields)vars.set(field,vars.get(name+'.'+field)!);
+      for(const field of instance.fields)vars.set(field,before.get(name+'.'+field)!);
       method.params.forEach((p,i)=>vars.set(p,args[i]));
       emit(method.block,label);
       exec(method.block.bodies.body??[]);
@@ -271,8 +313,8 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
       if(error instanceof ReturnSignal)return error.value;
       throw error;
     }finally{
-      for(const field of instance.fields)if(!method.params.includes(field))before.set(name+'.'+field,vars.get(field)!);
-      vars.clear();before.forEach((v,k)=>vars.set(k,v));
+      for(const field of instance.fields)if(!method.params.includes(field))before.update(name+'.'+field,vars.get(field)!);
+      vars=before;
       stack.pop();scopes.pop();
     }
   }
@@ -290,10 +332,10 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         case 'function': emit(s, `def ${s.name}(${s.params.join(', ')})`); break;
         case 'invoke': { ev({ k: 'call', name: s.name, args: s.args }); emit(s, `${s.name}()`); break; }
         case 'return': { const v = s.value ? resolveValue(s.value) : 0; emit(s, `return ${show(v)}`); throw new ReturnSignal(v); }
-        case 'set': { const v = transfer(s.value); frames[frames.length-1]?.locals.add(s.name);vars.set(s.name, v); emit(s, `${s.name} = ${show(v)}`, [s.name]); break; }
+        case 'set': { const v = transfer(s.value); vars.set(s.name, v); emit(s, `${s.name} = ${show(v)}`, [s.name]); break; }
         case 'change': {
           const cur = binding(s.name); const base: Scalar = cur === undefined || typeof cur === 'object' ? 0 : cur; const d = ev(s.value);
-          const v = add(base,d); vars.set(s.name, v); emit(s, `${s.name} += ${show(d)}  →  ${show(v)}`, [s.name]); break;
+          const v = add(base,d); vars.update(s.name, v); emit(s, `${s.name} += ${show(d)}  →  ${show(v)}`, [s.name]); break;
         }
         case 'print': { const v=resolveValue(s.value); out.push(typeof v==='object'?formatArray(v):String(v)); emit(s, `print ${show(v)}`); break; }
         case 'push': {
@@ -366,15 +408,17 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
             emit(s,'Alias '+f.alias+' for '+f.type);break;
           }
           if(m?.sim==='namespace'){
-            const saved=new Map(vars);
-            for(const c of children){
-              if(c.kind==='function')functions.set(f.space+'::'+c.name,c);
-              else if(c.kind==='custom'&&c.block==='cpp.class_def')classes.set(f.space+'::'+c.fields.name,c);
-              else exec([c]);
-            }
-            const members=[...vars].filter(([name,value])=>!saved.has(name)||saved.get(name)!==value);
-            vars.clear();saved.forEach((v,k)=>vars.set(k,v));
-            members.forEach(([name,value])=>vars.set(f.space+'::'+name,value));
+            const parent=vars;
+            const space=parent.namespace(f.space);
+            for(const c of children)if(c.kind==='function')space.define(c);
+            vars=space;
+            try{
+              for(const c of children){
+                if(c.kind==='function')continue;
+                if(c.kind==='custom'&&c.block==='cpp.class_def')classes.set(f.space+'::'+c.fields.name,c);
+                else exec([c]);
+              }
+            }finally{vars=parent;}
             emit(s,'Namespace '+f.space);break;
           }
           if(m?.sim==='summary'||m?.sim==='factor'||m?.sim==='plot'){
@@ -469,7 +513,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
             const a=s.inputs.value;
             if(a.k==='var'&&a.n==='None'){emit(s,'None');break;}
             if(a.k!=='call'||a.name!=='Some'||a.args.length!==1)throw Error('Use Native Run for indirect Option values');
-            const previous=vars.get(f.item),v=ev(a.args[0]);
+            const previous=vars.locals.get(f.item),v=ev(a.args[0]);
             vars.set(f.item,v);
             try{emit(s,'Some('+show(v)+')',[f.item]);exec(children);}
             finally{if(previous===undefined)vars.delete(f.item);else vars.set(f.item,previous);}
@@ -487,7 +531,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           if(m?.sim==='increment'||m?.sim==='decrement'){
             const prior=vars.get(f.name);
             if(typeof prior!=='number')throw Error('Expected numeric '+f.name);
-            vars.set(f.name,prior+(m.sim==='increment'?1:-1));emit(s,label,[f.name]);break;
+            vars.update(f.name,prior+(m.sim==='increment'?1:-1));emit(s,label,[f.name]);break;
           }
           if(m?.sim==='frame'||m?.sim==='column_assign'){
             const key=f.table+'.'+f.column;
@@ -500,7 +544,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           }
           if(m?.sim==='pipe'){
             const a:Expr={k:'var',n:f.items};
-            const value=functions.has(f.transform)?ev({k:'call',name:f.transform,args:[a]}):aggregate(f.transform,list(a)??[ev(a)]);
+            const value=vars.lookup(f.transform)?ev({k:'call',name:f.transform,args:[a]}):aggregate(f.transform,list(a)??[ev(a)]);
             out.push(String(value));emit(s,'Pipe to '+f.transform);break;
           }
           if(m?.sim==='pairs'||m?.sim==='enumerate'||m?.sim==='keys'||m?.sim==='insert_at'){
@@ -515,7 +559,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
               emit(s,'Insert at '+pos,[name]);break;
             }
             const key=f.index??f.key;
-            const saved=new Map([key,f.item].filter(Boolean).map(n=>[n,vars.get(n)]));
+            const saved=new Map([key,f.item].filter(Boolean).map(n=>[n,vars.locals.get(n)]));
             emit(s,label);
             const count=items.length;
             try{
@@ -534,11 +578,9 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           const vals = assigning||m?.sim?.startsWith('list_') ? [] : Object.values(s.inputs).map(ev); const changed: string[] = [];
           if(m?.sim==='outer_assign'){
             const name=s.fields.name,value=transfer(s.inputs.value);
-            // A top-level R function writes through its local bindings to the global frame.
-            const global=frames[0];
-            if(global)global.outer.set(name,value);
-            if(!frames.some(f=>f.locals.has(name)))vars.set(name,value);
-            emit(s,'Assign global '+name+' = '+show(value),[name]);break;
+            const target=vars.parent?.owner(name)??globalScope;
+            target.set(name,value);
+            emit(s,'Assign '+target.label+' '+name+' = '+show(value),vars.owner(name)===target?[name]:[]);break;
           }
           if(m?.sim==='unless'){
             const condition=s.inputs.value;
@@ -552,7 +594,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           if(m?.sim==='times'){
             const count=vals[0],key=s.fields.index;
             if(typeof count!=='number'||!Number.isSafeInteger(count))throw Error('times needs an integer');
-            const prior=vars.get(key);
+            const prior=vars.locals.get(key);
             emit(s,'Repeat '+count+' times');
             try{
               for(let i=0;i<count;i++){
@@ -581,7 +623,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           }
           if (m?.sim === 'assign' || s.block === 'r.right_assign' || s.block === 'typescript.typed') {
             const value = transfer(s.inputs.value);
-            frames[frames.length-1]?.locals.add(s.fields.name);
+
             vars.set(s.fields.name, value);
             emit(s, s.fields.name + ' = ' + show(value), [s.fields.name]);
             break;
@@ -622,7 +664,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
             if(typeof target!=='object')throw new Error(`'${name}' is not an array`);
             const items=heap.get(target.ref)!;
             if (m.sim === 'list_each') {
-              const key=s.fields.item,prior=vars.get(key);
+              const key=s.fields.item,prior=vars.locals.get(key);
               emit(s,'for each in '+name);
               try{
                 for(const x of [...items]){
@@ -654,7 +696,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
       }
     }
   };
-  for (const s of prog) if (s.kind === 'function') functions.set(s.name, s);
+
   try {
     exec(prog);
     for(const [name,instance] of [...objects].reverse()){

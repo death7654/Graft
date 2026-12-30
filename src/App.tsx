@@ -12,10 +12,11 @@ import {SourceRegions} from './components/code/SourceRegions';
 import {chooseSource} from './services/tauriBridge';
 import {StudioLab,modes,type Mode} from './components/lab/StudioLab';
 import {prepareWorkspace} from './services/openWorkspace';
-import { extendPack, apiFiles, libraryApi } from './languages/sdk';
+import {apiFiles} from './languages/apiFiles';
 import { WindowControls, hasWindowControls, isMac } from './components/layout/WindowControls';
 import { TraceTools } from './components/debug/TraceTools';
 import { Navigate } from './components/project/Navigate';
+import {SymbolSearch} from './analysis/symbolSearch';
 import { PatchPreview } from './components/project/PatchPreview';
 import {ProjectHistory,changesTabs,type ProjectEdit,type ProjectState} from './services/projectHistory';
 import {commitFile,dispatchFile,type FileEdit} from './components/blockly/fileCommands';
@@ -50,7 +51,7 @@ import { draftOwner, draftSlot, switchDraft, listDrafts, type DraftSummary, save
 import {reviewArchive} from './services/reviewArchive';
 import { sourceTree } from './languages/sourceTree';
 import { projectZip, validPath } from './services/archive';
-import { library } from './languages/libraries';
+import { library, selectedLibrary } from './languages/libraries';
 import { grammarKind } from './languages/syntax';
 import { parseCode } from './languages/parser';
 import { SAMPLES, sampleProgram } from './languages/samplePrograms';
@@ -167,7 +168,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const graph = useMemo(() => resolveModules(saved, active), [saved, active]);
   const { shared } = graph;
   const completions=useMemo(()=>completionIndex(graph,packages,lang.id),[graph,packages,lang.id]);
-  const full = useMemo(() => [...shared, ...program], [shared, program]);
+  const full = useMemo(() => [...graph.sharedNamespaces, ...shared, ...program], [graph, shared, program]);
   const udfs = useUdfs();
   const [projectName, setProjectName] = useState(() => draft?.name ?? localStorage.getItem('graft-project-name') ?? 'my-project');
   const nameProject = (n: string) => { setProjectName(n); try { localStorage.setItem('graft-project-name', n); } catch { /* storage unavailable */ } };
@@ -195,12 +196,13 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       let external=saved.some(f=>f.libs?.trim());
       if (!external) walkStmts(full,s=>{ if (s.kind==='custom' && /\.(code|wrap)$/.test(s.block)) external=true; });
       return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), external,
-        new Map(other.map(f=>[f.path,f.text])),saved[active].hasMain&&requiresStart(lang.id)?'main()':'module',lang.collections), error: '' }; }
+        new Map(other.map(f=>[f.path,f.text])),saved[active].hasMain&&requiresStart(lang.id)?'main()':'module',lang.collections,
+        mode==='import'&&lang.modules?graph:undefined), error: '' }; }
     catch (error) {
       // A malformed or unsupported program must not crash the React render tree.
       return { steps: [] as ReturnType<typeof runProgram>, error: error instanceof Error ? error.message : 'Program execution failed' };
     }
-  }, [full, langs, simInput, saved, other,active,lang.id]);
+  }, [full, langs, simInput, saved, other,active,lang,mode,graph]);
   const steps = execution.steps;
   useEffect(() => { if (execution.error) setToast(`Execution error: ${execution.error}`); }, [execution.error]);
   const cur = steps[idx];
@@ -254,6 +256,8 @@ export default function App({ draft }: { draft?: Draft } = {}) {
 
   const [lab,setLab]=useState<Mode|null>(null);
   const [navigate,setNavigate]=useState(false);
+  const [symbolSearch]=useState(()=>new SymbolSearch());
+  useEffect(()=>()=>symbolSearch.dispose(),[symbolSearch]);
   const swap = useCallback(() => setLayout((l) => ({ ...l, swapped: !l.swapped })), []);
   const step = useCallback(() => {
     if(needsStart)return startDialog.current?.showModal();
@@ -420,8 +424,18 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const libsOf = () => (saved[active].libs ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   const setLibs = (list:string[])=>{editProject({kind:'libraries',index:active,value:list.join(', ')});};
   const addLibrary = (name: string): string | null => {
-    if (!library(name)) return 'Use a library name, optionally with @version or as alias.';
-    if (!libsOf().includes(name)) setLibs([...libsOf(), name]);
+    const item=library(name);
+    if (!item) return 'Use a library name, optionally with @version or as alias.';
+    if(lang.id==='python'&&item.version&&/^[~^]/.test(item.version))return 'Choose an exact Python version, such as numpy@2.1.0.';
+    const selection=selectedLibrary(name,packages,lang.id);
+    const list=libsOf();
+    const previous=list.findIndex(spec=>{
+      const old=library(spec);
+      return !item.raw&&old&&!old.raw&&old.name===item.name&&old.alias===item.alias;
+    });
+    if(previous>=0)list[previous]=selection;
+    else if(!list.includes(selection))list.push(selection);
+    setLibs(list);
     return null;
   };
   /** Brings existing source files into this project, in its language. */
@@ -708,6 +722,8 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     try {
       const [file]=await pickText(apiFiles[lang.id],false);
       if (!file) return;
+      const {libraryApi,extendPack}=await import('./languages/sdk');
+      if(pendingTarget.current.lang!==lang)return;
       const extension=libraryApi(lang.id,file.name,file.text);
       setEditorErr([]); setEditor(JSON.stringify(extendPack(lang,extension),null,2));
       setToast('Review '+extension.blocks.length+' API blocks before applying the pack. The module must be importable at runtime.');
@@ -819,10 +835,16 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           const target = Number(e.target.value);
           editProject({kind:'entry',index:target});
         }}>
-          <option value={-1}>Current file</option>
+          <option value={-1}>{requiresStart(lang.id)?'Automatic':'Current file'}</option>
           {saved.map((f, i) => <option key={i} value={i}>{f.name}</option>)}
         </select>
       </label>
+      {requiresStart(lang.id)&&!saved.some(file=>file.entry)&&
+        <p className="hint" role="status">{saved[entry].hasMain
+          ? 'Automatic build target · '+saved[entry].name
+          : saved.some(file=>file.hasMain)
+            ? 'Several files define main. Select a build target or open one of those files.'
+            : 'No main function found. Choose a start point in Native Run.'}</p>}
       <p className="hint">The editor and simulator follow the open file. Native Run and exports use this entry.</p>
       <button className="btn" onClick={exportArchive}>Export project ZIP</button>
       <button className="btn" onClick={async()=>{
@@ -884,8 +906,9 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       reset();
       if(index===active)editProject({kind:'entry',index});
       else{
-        const chosen=chooseEntry(saved,index,name);
-        editProject({kind:'entry',index});
+        if(!saved[index]?.hasMain){setStartError('This file no longer has a main function.');return;}
+        const chosen=chooseEntry(saved,index);
+        if(editProject({kind:'entry',index})===false)return;
         show(chosen,index);
       }
     }
@@ -1029,7 +1052,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           if(file!==active) show(saved,file);
           setTab('blocks');if(display==='code')setDisplay('split');setFocus(id);
         }}/>}
-      {navigate && <Navigate files={saved} keywords={lang.highlight?.keywords??[]} replace={edit=>{
+      {navigate && <Navigate search={symbolSearch} files={saved} keywords={lang.highlight?.keywords??[]} replace={edit=>{
         if(editProject(edit)){
           remember();
           setToast('Renamed '+edit.target.name+' to '+edit.to+'. Undo from the File menu.');

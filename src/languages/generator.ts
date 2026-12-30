@@ -3,6 +3,7 @@ import { exprsOf, walkExpr, walkStmts } from '../types/ast';
 import {renderRows} from './nestedArray';
 
 type Fn = Extract<Stmt, { kind: 'function' }>;
+const signature=(fn:Fn)=>fn.name+'/'+fn.params.length;
 
 type Vars = Record<string, string>;
 /** Only known placeholders are replaced, so literal braces such as Rust's "{}" survive. */
@@ -28,7 +29,7 @@ export function ownDef(l:LanguageConfigJSON,block:string) {
 const fieldVal = (def: CustomBlockDef, fields: Record<string, string>, n: string) => fields[n] ?? String(def.args?.find((a) => a.name === n)?.default ?? '');
 
 /** Regenerates code from the language-neutral program; the block program is never touched on hot-swap. */
-export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; argumentsByName?: Map<string, Expr[]>; module?: boolean;hasMain?:boolean } = {}): { lines: CodeLine[]; warnings: string[] } {
+export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; argumentsByName?: Map<string, Expr[]>; module?: boolean;hasMain?:boolean;namespaceDeclarations?:CodeLine[] } = {}): { lines: CodeLine[]; warnings: string[] } {
   const native=prog.filter(s=>s.kind==='custom'&&s.block===l.id+'.native_unit');
   const mixedConstants=native.length>0&&native.length<prog.length&&l.id==='typescript'&&
     l.syntax?.templateReader&&prog.every(s=>s.kind==='set'&&s.sourceScope==='file'||
@@ -52,7 +53,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     switch (e.k) {
       case 'str': return 'str';
       case 'num': return Number.isInteger(e.v) ? 'int' : 'float';
-      case 'call': return retTypes.get(e.name) ?? 'int';
+      case 'call': return retTypes.get(e.name+'/'+e.args.length) ?? 'int';
       case 'var': { const t = vars.get(e.n)?.type; return t === 'list' ? 'int' : t ?? 'int'; }
       case 'idx': { const b = e.a.k === 'var' ? vars.get(e.a.n)?.type : typeOf(e.a); return b === 'str' ? 'str' : 'int'; }
       case 'bin': return e.op === '+' && (typeOf(e.a) === 'str' || typeOf(e.b) === 'str') ? 'str' : ['+', '-', '*', '/', '%'].includes(e.op) && (typeOf(e.a) === 'float' || typeOf(e.b) === 'float') ? 'float' : 'int';
@@ -84,24 +85,24 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
     exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'custom') need(ownDef(l, x.block)); }));
   };
   /* Each function has its own variables, so declarations land inside it. */
-  const scopes = new Map<string, Map<string, VarInfo>>();
+  const scopes = new Map<Fn, Map<string, VarInfo>>();
   const globals = vars;
   const known = [...(opts.externs ?? []), ...prog];
   for (const f of known.filter((s): s is Fn => s.kind === 'function')) {
     vars = new Map(f.params.map((p) => [p, { type: 'int' as VarType, mixed: false, firstBinder: 'param', firstTop: false, binders: new Set(['param']) }]));
-    scopes.set(f.name, vars);
+    scopes.set(f, vars);
     walkStmts(f.body, visit);
-    walkStmts(f.body, (s) => { if (s.kind === 'return' && s.value && !retTypes.has(f.name)) retTypes.set(f.name, typeOf(s.value)); });
+    walkStmts(f.body, (s) => { if (s.kind === 'return' && s.value && !retTypes.has(signature(f))) retTypes.set(signature(f), typeOf(s.value)); });
   }
   vars = globals;
   walkStmts(prog.filter((s) => s.kind !== 'function'), visit);
   const fns = known.filter((s): s is Fn => s.kind === 'function');
   /* Parameter types come from the calls made by the main program. */
   const paramTypes = new Map<string, VarType[]>();
-  const noteCall = (name: string, args: Expr[]) => { if (!paramTypes.has(name)) paramTypes.set(name, args.map(typeOf)); };
+  const noteCall = (name: string, args: Expr[]) => { const key=name+'/'+args.length; if (!paramTypes.has(key)) paramTypes.set(key, args.map(typeOf)); };
   if (opts.argumentsByName) {
     for (const fn of fns) {
-      const args = opts.argumentsByName.get(fn.name);
+      const args = opts.argumentsByName.get(signature(fn))??opts.argumentsByName.get(fn.name);
       if (args) noteCall(fn.name, args);
     }
   } else walkStmts(opts.callers ?? prog.filter((s) => s.kind !== 'function'), (s) => {
@@ -111,17 +112,17 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
   /* A name a function uses but never sets itself is the program-level variable. */
   const shared = new Set<string>(); const writes = new Map<string, Set<string>>();
   for (const f of fns) {
-    const scope = scopes.get(f.name)!; const own = new Set(f.params); const used = new Set(scope.keys()); const w = new Set<string>();
-    f.params.forEach((p, i) => { const v = scope.get(p)!; v.type = paramTypes.get(f.name)?.[i] ?? v.type; });
+    const scope = scopes.get(f)!; const own = new Set(f.params); const used = new Set(scope.keys()); const w = new Set<string>();
+    f.params.forEach((p, i) => { const v = scope.get(p)!; v.type = paramTypes.get(signature(f))?.[i] ?? v.type; });
     walkStmts(f.body, (s) => {
       if (s.kind === 'set' || s.kind === 'for') own.add(s.name);
       if (s.kind === 'change') w.add(s.name);
       exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'var') used.add(x.n); }));
     });
     used.forEach((n) => { const g = globals.get(n); if (g && !own.has(n)) { shared.add(n); scope.set(n, { ...g, firstBinder: 'global' }); } });
-    writes.set(f.name, new Set([...w].filter((n) => shared.has(n))));
-    vars = scope; retTypes.delete(f.name);
-    walkStmts(f.body, (s) => { if (s.kind === 'return' && s.value && !retTypes.has(f.name)) retTypes.set(f.name, typeOf(s.value)); });
+    writes.set(signature(f), new Set([...w].filter((n) => shared.has(n))));
+    vars = scope; retTypes.delete(signature(f));
+    walkStmts(f.body, (s) => { if (s.kind === 'return' && s.value && !retTypes.has(signature(f))) retTypes.set(signature(f), typeOf(s.value)); });
     vars = globals;
   }
 
@@ -234,9 +235,9 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
       const fx = l.functions;
       if (!fx && (s.kind === 'function' || s.kind === 'return' || s.kind === 'invoke')) { unsupported(d, s.kind, s.id); continue; }
       if (s.kind === 'function') {
-        const ret = retTypes.get(s.name);
+        const ret = retTypes.get(signature(s));
         const type = fx!.types?.[ret === 'str' || ret === 'float' ? ret : ret ? 'int' : 'void'] ?? '';
-        const params = s.params.map((p, i) => fill(fx!.param ?? '{name}', { name: p, type: fx!.types?.[paramTypes.get(s.name)?.[i] === 'str' ? 'str' : paramTypes.get(s.name)?.[i] === 'float' ? 'float' : 'int'] ?? '' })).join(', ') || fx!.noParams || '';
+        const params = s.params.map((p, i) => fill(fx!.param ?? '{name}', { name: p, type: fx!.types?.[paramTypes.get(signature(s))?.[i] === 'str' ? 'str' : paramTypes.get(signature(s))?.[i] === 'float' ? 'float' : 'int'] ?? '' })).join(', ') || fx!.noParams || '';
         const previous = outputLines; const outer = vars; const saved = [new Set(inline), new Set(declared)];
         const top=fx!.top||l.id==='rust';
         if (top) outputLines = functionLines;
@@ -245,8 +246,8 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
           const {visibility,parameters,result}=s.rust;
           put(at,(visibility?visibility+' ':'')+'fn '+s.name+'('+parameters+')'+(result?' -> '+result:'')+' {',s.id);
         }else put(at, (opts.module ? l.modules?.functionPrefix ?? '' : '') + fill(fx!.def.open, { name: s.name, params, type }), s.id);
-        vars = scopes.get(s.name) ?? vars;
-        if (fx!.global) writes.get(s.name)?.forEach((name) => put(at + 1, fill(fx!.global!, { name })));
+        vars = scopes.get(s) ?? vars;
+        if (fx!.global) writes.get(signature(s))?.forEach((name) => put(at + 1, fill(fx!.global!, { name })));
         declare().forEach((h) => put(at + 1, h));
         walk(s.body, at + 1);
         if (fx!.def.close) put(at, fx!.def.close, s.id);
@@ -265,6 +266,37 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
           continue;
         }
         const open = fill(def.code.open, argMap(def, s.fields, s.inputs));
+        if(s.block==='cpp.namespace'&&l.id==='cpp'&&s.bodies.body?.length&&
+          s.bodies.body.every(child=>child.kind==='function')){
+          if(!/^[A-Za-z_]\w*$/.test(s.fields.space??'')){
+            unsupported(d,'Invalid C++ namespace name',s.id);
+            continue;
+          }
+          // Infer signatures in this namespace independently of global names.
+          const samples=new Map<string,Expr[]>();
+          for(const fn of s.bodies.body){
+            if(fn.kind!=='function')continue;
+            const args=opts.argumentsByName?.get(s.fields.space+'::'+signature(fn));
+            if(args)samples.set(signature(fn),args);
+          }
+          const group=generate(s.bodies.body,l,{module:true,argumentsByName:samples});
+          group.warnings.forEach(warn);
+          const header=opts.namespaceDeclarations;
+          header?.push({text:open,scaffold:true});
+          functionLines.push({text:open,blockId:s.id});
+          for(const row of group.lines){
+            if(/^#include|^using /.test(row.text)){
+              if(!preSet.has(row.text)&&!extra.includes(row.text))extra.push(row.text);
+              continue;
+            }
+            if(row.blockId&&/^\S.*\) \{$/.test(row.text))
+              header?.push({text:l.indent+row.text.replace(/ \{$/,';'),scaffold:true});
+            functionLines.push({...row,text:l.indent+row.text});
+          }
+          functionLines.push({text:'}',blockId:s.id});
+          header?.push({text:'}',scaffold:true});
+          continue;
+        }
         // In C and C++, definitions and includes belong above main().
         const up = !!def.topLevel || !!(def.dynamic && d === bodyIndent && l.functions?.top && l.syntax?.topLevel && new RegExp(l.syntax.topLevel).test(open));
         const previous = outputLines; const at = up ? 0 : d; if (up) outputLines = functionLines;

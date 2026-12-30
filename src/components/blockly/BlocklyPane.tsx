@@ -55,6 +55,12 @@ Blockly.defineBlocksWithJsonArray([
     {type:'field_input',name:'RESULT',text:''},
     {type:'input_statement',name:'DO'}],style:'flow_blocks',
     tooltip:'Rust visibility (blank for private), name, typed parameters and optional return type.'},
+  {type:'cpp_namespace_function',message0:'namespace %1 define %2 parameters %3 %4',args0:[
+    {type:'field_input',name:'SPACE',text:'tools'},
+    {type:'field_input',name:'NAME',text:'value'},
+    {type:'field_input',name:'PARAMS',text:''},
+    {type:'input_statement',name:'DO'}],style:'flow_blocks',
+    tooltip:'Define a C++ namespace function. Use tools::value to call value from outside tools.'},
   { type: 'function_def', message0: 'define function %1 parameters %2 %3', args0: [{ type: 'field_input', name: 'NAME', text: 'greet' }, { type: 'field_input', name: 'PARAMS', text: '' }, { type: 'input_statement', name: 'DO' }], style: 'flow_blocks', tooltip: 'Define a reusable function. Separate parameter names with commas.' },
   { type: 'function_call', message0: 'call function %1 with arguments %2', args0: [{ type: 'field_input', name: 'NAME', text: 'greet' }, { type: 'field_input', name: 'ARGS', text: '' }], style: 'flow_blocks', tooltip: 'Call a function. Enter comma-separated arguments.', ...stmt },
   { type: 'function_call_value', message0: 'result of %1 with arguments %2', args0: [{ type: 'field_input', name: 'NAME', text: 'add' }, { type: 'field_input', name: 'ARGS', text: '' }], output: null, style: 'math_blocks', tooltip: 'Call a function that returns a value.' },
@@ -119,6 +125,7 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
           rust:{parameters,visibility:String(c.getFieldValue('VIS')).trim(),result:String(c.getFieldValue('RESULT')).trim()}});
         break;
       }
+      case 'cpp_namespace_function':
       case 'function_def': { const raw = String(c.getFieldValue('PARAMS') ?? ''); const params = raw.split(',').map((x) => x.trim()).filter(Boolean); out.push({ id, kind: 'function', name: String(c.getFieldValue('NAME') || 'function'), params, body: body() }); break; }
       case 'function_call': { const args = parseFieldArgs(String(c.getFieldValue('ARGS') ?? '')); out.push({ id, kind: 'invoke', name: String(c.getFieldValue('NAME') || 'function'), args }); break; }
       case 'function_return': out.push({ id, kind: 'return', value: c.getInputTargetBlock('VALUE') ? v() : undefined }); break;
@@ -135,22 +142,56 @@ const stmts = (first: Blockly.Block | null): Stmt[] => {
   }
   return out;
 };
-export const toProgram = (w: Blockly.Workspace): Stmt[] => w.getTopBlocks(true).flatMap((b) => stmts(b))
-  .sort((a,b)=>Number(!!b.sourceScope||b.kind==='function')-Number(!!a.sourceScope||a.kind==='function'));
+export const toProgram = (w: Blockly.Workspace): Stmt[] => {
+  const program:Stmt[]=[];
+  const groups=new Map<string,Extract<Stmt,{kind:'custom'}>>();
+  for(const root of w.getTopBlocks(true)){
+    const items=stmts(root);
+    if(root.type!=='cpp_namespace_function'||!items.length){
+      for(const item of items)program.push(item);
+      continue;
+    }
+    // Rebuild the source declaration only. The Blockly roots have no links
+    // to one another or to the execution stack.
+    const space=String(root.getFieldValue('SPACE')??'').trim();
+    const key=JSON.stringify([root.data,space]);
+    let group=groups.get(key);
+    if(!group){
+      group={kind:'custom',id:'namespace:'+root.id,block:'cpp.namespace',
+        fields:{space},inputs:{},bodies:{body:[]},sourceScope:'file'};
+      groups.set(key,group);
+      program.push(group);
+    }
+    group.bodies.body.push(...items);
+  }
+  return program.sort((a,b)=>Number(!!b.sourceScope||b.kind==='function')-Number(!!a.sourceScope||a.kind==='function'));
+};
 
 /** Only executable statements can join the entry stack. */
 export const layout = (prog: Stmt[],hasMain=false) => {
-  const main=chainS(prog.filter(s=>!s.sourceScope));
+  const namespaceMembers=new Map<Stmt,{space:string;group:string}>();
+  const detached=new Set<Stmt>();
+  for(const s of prog){
+    if(s.kind!=='custom'||s.block!=='cpp.namespace'||!s.bodies.body?.length||
+      !s.bodies.body.every(child=>child.kind==='function'))continue;
+    detached.add(s);
+    const group='graft:namespace:'+detached.size;
+    for(const child of s.bodies.body)namespaceMembers.set(child,{space:s.fields.space,group});
+  }
+  const main=chainS(prog.filter(s=>!s.sourceScope&&!detached.has(s)));
   const left=hasMain?{type:'program_entry',deletable:false,...(main?{next:main}:{})}:main?.block;
   const roots:Record<string,unknown>[]=[];
   if(left)roots.push({...left,x:32,y:56});
   let y=56;
   walkStmts(prog,s=>{
-    if(s.kind!=='function'&&!s.sourceScope)return;
+    if(detached.has(s)||s.kind!=='function'&&!s.sourceScope)return;
     let block:Record<string,unknown>|undefined;
     if(s.kind==='function'){
       const body=chainS(s.body);
-      block={type:s.rust?'rust_function_def':'function_def',id:s.id,fields:s.rust?
+      const member=namespaceMembers.get(s);
+      if(member)block={type:'cpp_namespace_function',id:s.id,data:member.group,
+        fields:{SPACE:member.space,NAME:s.name,PARAMS:s.params.join(', ')},inputs:body?{DO:body}:{}};
+      else block={type:s.rust?'rust_function_def':'function_def',id:s.id,fields:s.rust?
         {NAME:s.name,PARAMS:s.rust.parameters,VIS:s.rust.visibility,RESULT:s.rust.result}:{NAME:s.name,PARAMS:s.params.join(', ')},inputs:body?{DO:body}:{}};
     }else{
       block=chainS([s])?.block;
@@ -297,6 +338,11 @@ export const toolbox = (l: LanguageConfigJSON) => ({ kind: 'categoryToolbox', co
   kind: 'category', name: c.name, colour: categoryColour(c), cssConfig: { container: `blocklyToolboxCategory cat-${slug(c.id)}`, label: 'blocklyTreeLabel blocklyToolboxCategoryLabel' },
   ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: [...c.blocks.map((b) => blockItem(l, b)), ...(c.id === 'flow' ? [...(l.id==='python'?[{kind:'block',type:'flow_iterate'}]:[]),{ kind: 'block', type: 'function_def' },...(l.id==='rust'?[{kind:'block',type:'rust_function_def'}]:[]), { kind: 'block', type: 'function_call' }, { kind: 'block', type: 'function_return' }, { kind: 'block', type: 'function_call_value' }] : [])] }) })),
   ...(l.id==='rust'?[{kind:'category',name:'Types',colour:'#496984',contents:rustTypeItems}]:[]),
+  ...(l.id==='cpp'?[{kind:'category',name:'Namespace functions',colour:'#496984',contents:[
+    {kind:'block',type:'cpp_namespace_function'},
+    {kind:'block',type:'function_call',fields:{NAME:'tools::value'}},
+    {kind:'block',type:'function_call_value',fields:{NAME:'tools::value'}},
+  ]}]:[]),
   {kind:'category',name:'Libraries',colour:'#55796B',custom:'PROJECT_LIBRARY'},
   ...(['java','csharp'].includes(l.id)?[]:[{kind:'category',name:l.id==='rust'?'Cached crates':'Packages',colour:'#55796B',custom:'LOCAL_PACKAGES'}])
 ] });

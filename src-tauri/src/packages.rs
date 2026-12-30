@@ -2,6 +2,7 @@
 use std::{
     collections::BTreeSet,
     env, fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 use tauri::Manager;
@@ -22,7 +23,71 @@ fn valid(name: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
+// Treat manifests as untrusted data. Do not follow a metadata symlink or
+// open an unbounded file, and never load the package's executable entry.
+fn metadata_text(path: &Path) -> Option<String> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 262_144 {
+        return None;
+    }
+    let mut text = String::new();
+    fs::File::open(path)
+        .ok()?
+        .take(262_145)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() <= 262_144).then_some(text)
+}
+fn valid_version(version: &str) -> bool {
+    let core = version.split_once('-').map_or(version, |(core, _)| core);
+    version.len() <= 96
+        && core.split('.').count() == 3
+        && core
+            .split('.')
+            .all(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        && version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+        && !version.ends_with('-')
+        && !version.ends_with('.')
+        && !version.contains("..")
+}
+fn versioned(name: &str, version: &str) -> String {
+    if valid_version(version) {
+        format!("{name}@{version}")
+    } else {
+        name.to_owned()
+    }
+}
+fn node_spec(path: &Path, name: &str) -> String {
+    metadata_text(&path.join("package.json"))
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|manifest| {
+            if manifest
+                .get("name")
+                .is_some_and(|value| value.as_str() != Some(name))
+            {
+                return None;
+            }
+            Some(versioned(name, manifest.get("version")?.as_str()?))
+        })
+        .unwrap_or_else(|| name.to_owned())
+}
 fn scan(root: &Path, kind: &str, found: &mut BTreeSet<String>) {
+    let mut python_versions = std::collections::BTreeMap::new();
+    if kind == "python" {
+        for dir in children(root).filter(|p| p.extension().is_some_and(|s| s == "dist-info")) {
+            let Some(stem) = dir.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Some((name, version)) = stem.rsplit_once('-') else {
+                continue;
+            };
+            if valid(name) {
+                python_versions.insert(name.to_ascii_lowercase(), version.to_owned());
+            }
+        }
+    }
     for p in children(root) {
         if found.len() >= 4096 {
             break;
@@ -41,7 +106,7 @@ fn scan(root: &Path, kind: &str, found: &mut BTreeSet<String>) {
                     .filter(|s| valid(s))
                 {
                     if sub.join("package.json").is_file() {
-                        found.insert(format!("{name}/{child}"));
+                        found.insert(node_spec(&sub, &format!("{name}/{child}")));
                     }
                 }
             }
@@ -52,19 +117,21 @@ fn scan(root: &Path, kind: &str, found: &mut BTreeSet<String>) {
         }
         let item = match kind {
             "crate" if p.join("Cargo.toml").is_file() && p.join("src/lib.rs").is_file() => {
-                let Some((base, version)) = name.rsplit_once('-') else {
+                let Some(at) = name.match_indices('-').find_map(|(at, _)| {
+                    let version = &name[at + 1..];
+                    valid_version(version).then_some(at)
+                }) else {
                     continue;
                 };
-                if !valid(base)
-                    || version.split('.').count() != 3
-                    || !version.split('.').all(|v| v.parse::<u64>().is_ok())
-                {
-                    continue;
+                if valid(&name[..at]) {
+                    found.insert(versioned(&name[..at], &name[at + 1..]));
                 }
-                found.insert(format!("{base}@{version}"));
                 continue;
             }
-            "node" if p.join("package.json").is_file() => name,
+            "node" if p.join("package.json").is_file() => {
+                found.insert(node_spec(&p, name));
+                continue;
+            }
             "python" if !name.starts_with('_') && p.join("__init__.py").is_file() => name,
             "python" if !name.starts_with('_') && name.ends_with(".py") && p.is_file() => {
                 &name[..name.len() - 3]
@@ -77,7 +144,8 @@ fn scan(root: &Path, kind: &str, found: &mut BTreeSet<String>) {
             _ => continue,
         };
         if valid(item) {
-            found.insert(item.to_string());
+            let version = python_versions.get(&item.to_ascii_lowercase());
+            found.insert(version.map_or_else(|| item.to_string(), |v| versioned(item, v)));
         }
     }
 }
@@ -214,6 +282,52 @@ pub async fn installed_packages(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_bounded_version_metadata_without_running_packages() -> std::io::Result<()> {
+        let root = env::temp_dir().join(format!("graft-versions-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        for dir in [
+            "@scope/pkg",
+            "mismatch",
+            "large",
+            "mathlib",
+            "MathLib-2.1.3.dist-info",
+            "my-crate-1.4.0-beta.2/src",
+        ] {
+            fs::create_dir_all(root.join(dir))?;
+        }
+        fs::write(
+            root.join("@scope/pkg/package.json"),
+            r#"{"name":"@scope/pkg","version":"1.10.0","scripts":{"install":"never run"}}"#,
+        )?;
+        fs::write(
+            root.join("mismatch/package.json"),
+            r#"{"name":"wrong","version":"2.0.0"}"#,
+        )?;
+        fs::write(root.join("large/package.json"), vec![b' '; 262_145])?;
+        fs::write(root.join("mathlib/__init__.py"), "raise RuntimeError()")?;
+        fs::write(root.join("my-crate-1.4.0-beta.2/Cargo.toml"), "")?;
+        fs::write(root.join("my-crate-1.4.0-beta.2/src/lib.rs"), "")?;
+        let mut names = BTreeSet::new();
+        scan(&root, "node", &mut names);
+        scan(&root, "python", &mut names);
+        scan(&root, "crate", &mut names);
+        fs::remove_dir_all(root)?;
+        assert_eq!(
+            names,
+            BTreeSet::from(
+                [
+                    "@scope/pkg@1.10.0",
+                    "mismatch",
+                    "large",
+                    "mathlib@2.1.3",
+                    "my-crate@1.4.0-beta.2"
+                ]
+                .map(String::from)
+            )
+        );
+        Ok(())
+    }
     #[test]
     fn indexes_importable_names_without_loading_package_code() -> std::io::Result<()> {
         let root = env::temp_dir().join(format!("graft-catalog-{}", std::process::id()));

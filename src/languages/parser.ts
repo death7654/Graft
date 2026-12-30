@@ -172,7 +172,7 @@ export function parseExpr(src0: string, l: LanguageConfigJSON): Expr {
       const field=t[i+1];i+=2;
       return {k:'custom',block:l.id+'.member_read',fields:{object:x,field},inputs:{}};
     }
-    if(l.id==='cpp'&&t[i]===':'&&t[i+1]===':'&&/^\w+$/.test(t[i+2]??'')){
+    if((l.id==='cpp'||l.id==='neutral')&&t[i]===':'&&t[i+1]===':'&&/^[A-Za-z_]\w*$/.test(t[i+2]??'')){
       const field=t[i+2];i+=3;
       if(t[i]==='('){
         i++;const args:Expr[]=[];
@@ -370,7 +370,9 @@ export function lowerLines(text: string, l: LanguageConfigJSON, header = false, 
       if (!top().record) for (const k of C.skips) { const m = s.match(k.re); if (!m) continue; if (k.companion && !(m[1] && listNames.has(m[1]))) continue; if (!k.companion && m[1]) listNames.add(m[1]); skipped = true; break; }
       if (skipped) continue;
       if (fx && !C.rules.some((r) => r.re.test(s))) {
-        const call = s.match(new RegExp(`^${tplRegex(fx.call, (k) => (k === 'name' ? `(?<name>${IDENT}(?:\\.${IDENT})*)` : '(?<args>.*)'))}$`))?.groups;
+        const separator=l.id==='cpp'?'(?:\\.|::)':'\\.';
+        const callable='(?<name>'+IDENT+'(?:'+separator+IDENT+')*)';
+        const call=s.match(new RegExp('^'+tplRegex(fx.call,k=>k==='name'?callable:'(?<args>.*)')+'$'))?.groups;
         if (call) {
           const e = parseExpr(`${call.name}(${call.args})`, l);
           if (e.k === 'call') { dedent(); top().body.push({ id, kind: 'invoke', name: e.name, args: e.args }); continue; }

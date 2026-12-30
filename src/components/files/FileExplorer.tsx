@@ -67,7 +67,7 @@ export function FileExplorer({ packages=[],refreshPackages,cached,project, files
         <button className="btn" onClick={() => start('library')}>Add library</button>
       </div>
       <button className="btn" onClick={onOpenFolder}>Open folder…</button>
-      {kind === 'library' && draft !== null && <p className="hint">Use a package name or pin a version, e.g. numpy@2.1.0 as np. Install dependencies in your runtime before running.</p>}
+      {kind === 'library' && draft !== null && <p className="hint">Enter a package or version, such as numpy@2.1.0 as np. Graft saves the highest matching local release when available. Install missing dependencies in your runtime.</p>}
       {kind==='library'&&draft!==null&&<>
         <div className="tree-row"><span>{packages.length} {cached?'cached crates':'local packages'}</span>
           <button className="btn" onClick={refreshPackages}>Refresh</button></div>

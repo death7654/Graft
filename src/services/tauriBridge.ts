@@ -58,7 +58,7 @@ export function openFolder(keep: (path: string, size: number) => boolean, onCata
     i.onchange = async () => {
       try {
         const files=[...(i.files??[])];
-        if(files.length&&onCatalog)onCatalog(folderPackages(files));
+        if(files.length&&onCatalog)onCatalog(await versionedFolderPackages(files));
         const chosen = files.map(f => ({ f, path: f.webkitRelativePath || f.name })).filter(x => keep(x.path, x.f.size));
         const metadata = chosen.find(x => /^[^/]+\/project\.json$/.test(x.path));
         if (metadata) {
@@ -172,4 +172,35 @@ export function folderPackages(files:Iterable<{webkitRelativePath:string}>){
     if(py&&python.size<4096)python.add(py);
   }
   return {javascript:[...npm],typescript:[...npm],python:[...python]};
+}
+
+// Read only top-level installed manifests. A package.json dependency range
+// alone is not evidence that any matching version is present.
+export async function versionedFolderPackages(files:File[]){
+  const names=folderPackages(files);
+  const versions=new Map<string,string>();
+  const manifests:File[]=[];
+  for(const file of files){
+    const path=file.webkitRelativePath;
+    const py=/\/site-packages\/([A-Za-z]\w*)-(\d+\.\d+\.\d+)\.dist-info\/METADATA$/.exec(path);
+    if(py)versions.set('py:'+py[1].toLowerCase(),py[2]);
+    if(manifests.length<4096&&file.size<=262144&&/^[^/]+\/node_modules\/(?:@[\w.-]+\/)?[A-Za-z_][\w.-]*\/package\.json$/.test(path))
+      manifests.push(file);
+  }
+  for(let start=0;start<manifests.length;start+=16){
+    await Promise.all(manifests.slice(start,start+16).map(async file=>{
+      const name=file.webkitRelativePath.split('/').slice(2,-1).join('/');
+      try{
+        const data=JSON.parse(await file.text());
+        if(data.name===name&&typeof data.version==='string'&&/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(data.version))
+          versions.set(name,data.version);
+      }catch{/* Retain the bare import name if metadata is unreadable. */}
+    }));
+  }
+  const npm=names.javascript.map(name=>versions.has(name)?name+'@'+versions.get(name):name);
+  const python=names.python.map(name=>{
+    const version=versions.get('py:'+name.toLowerCase());
+    return version?name+'@'+version:name;
+  });
+  return {javascript:npm,typescript:npm,python};
 }

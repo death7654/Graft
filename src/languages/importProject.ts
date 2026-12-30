@@ -68,7 +68,9 @@ function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: Langua
   const entries=files.filter(f=>f.hasMain);
   if(!prefer&&entries.length===1)lang=index.get(ext(entries[0].original!.path))??lang;
   const detected=files.findIndex(f=>f.hasMain&&index.get(ext(f.original!.path))?.id===lang.id);
-  if(detected>=0&&!prefer)files[detected].entry=true;
+  // Opening the first runnable tab is a convenience, not a persistent
+  // choice between independent executables in a multi-target project.
+  if(detected>=0&&!prefer&&entries.length===1)files[detected].entry=true;
   return { reports,references:resolveReferences(reports),language: lang.id, files, active: detected>=0?detected:Math.max(files.findIndex(f => f.name === 'main'), 0), other };
 }
 

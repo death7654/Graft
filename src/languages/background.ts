@@ -1,7 +1,9 @@
 import type { LanguageConfigJSON } from '../types';
 import { importInBatches,type Imported,type Picked } from './importProject';
 
-export type ImportJob={files:Picked[];languages:LanguageConfigJSON[];preferred?:string};
+export type ImportJob={kind:'begin';languages:LanguageConfigJSON[];preferred?:string}
+  |{kind:'files';files:Picked[];last:boolean}|{kind:'next'};
+export const importBudget={files:64,characters:256_000};
 let idle:Worker|undefined;
 let expiry:ReturnType<typeof setTimeout>|undefined;
 
@@ -19,6 +21,11 @@ export async function importBackground(files:Picked[],languages:LanguageConfigJS
   } catch {return fallback();}
   return new Promise((resolve,reject)=>{
     let done=false;
+    let cursor=0;
+    let result:Imported|null=null;
+    function send(message:ImportJob){
+      try{worker.postMessage(message);}catch{retry();}
+    }
     function finish(reuse=false) {
       done=true;
       signal?.removeEventListener('abort',cancel);
@@ -38,10 +45,34 @@ export async function importBackground(files:Picked[],languages:LanguageConfigJS
       if(done) return;
       if(typeof data.count==='number') {progress?.(data.count);return;}
       if(data.error) {finish();reject(Error(data.error));return;}
+      if(data.ready){
+        const start=cursor;
+        let chars=0;
+        while(cursor<files.length&&cursor-start<importBudget.files){
+          const length=files[cursor].text.length;
+          if(cursor>start&&chars+length>importBudget.characters)break;
+          chars+=length;
+          cursor++;
+        }
+        send({kind:'files',files:files.slice(start,cursor),last:cursor===files.length});
+        return;
+      }
+      if(data.chunk){
+        const part:Imported=data.chunk;
+        if(!result)result=part;
+        else{
+          result.files.push(...part.files);
+          result.other.push(...part.other);
+          result.reports.push(...part.reports);
+          result.references.push(...part.references);
+        }
+        send({kind:'next'});
+        return;
+      }
+      if(!data.done){retry();return;}
       finish(true);
-      resolve(data.result);
+      resolve(result);
     };
-    try {worker.postMessage({files,languages,preferred:prefer?.id} satisfies ImportJob);}
-    catch {retry();}
+    send({kind:'begin',languages,preferred:prefer?.id});
   });
 }

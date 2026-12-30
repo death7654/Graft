@@ -1,5 +1,6 @@
 import type { BuiltinKind, LanguageConfigJSON } from '../types';
 import {blockRegistry} from './contracts';
+import {library} from './libraries';
 import type {resolveModules} from './project';
 import { highlightOf,tokenize } from './highlight';
 export interface Suggestion { label: string; detail: string; insert: string; cursor: number }
@@ -53,8 +54,9 @@ export function completionIndex(graph:Pick<ReturnType<typeof resolveModules>,"de
         insert:name+'()',cursor:name.length+(params.length?1:2)});
     }
   }
-  const modules=packages.map(pkg=>{
-    const name=language==='rust'?pkg.split('@')[0].replace(/-/g,'_'):pkg;
+  const names=new Set(packages.map(pkg=>library(pkg)?.name??pkg));
+  const modules=[...names].map(pkg=>{
+    const name=language==='rust'?pkg.replace(/-/g,'_'):pkg;
     return {key:name.toLowerCase(),label:name,detail:language==='rust'?'cached crate':'package',insert:name,cursor:name.length};
   });
   const order=(a:Indexed,b:Indexed)=>a.key<b.key?-1:a.key>b.key?1:0;

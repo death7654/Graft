@@ -62,3 +62,59 @@ it.skipIf(!compiler).each(['generated','original'])('compiles %s C++ with nested
     execFileSync(exe,[],{cwd});
   }finally{rmSync(cwd,{recursive:true,force:true});}
 });
+
+import {chooseEntry} from '../src/languages/startPoint';
+import {prepareWorkspace} from '../src/services/openWorkspace';
+import type {Stmt} from '../src/types';
+
+it.skipIf(!compiler)('compiles a generated C++ namespace header with two overloads',{timeout:30000},()=>{
+  const main:Stmt[]=[
+    {kind:'print',id:'one',value:{k:'call',name:'tools::value',args:[]}},
+    {kind:'print',id:'two',value:{k:'call',name:'tools::value',args:[{k:'num',v:9}]}},
+  ];
+  const namespace:Stmt={kind:'custom',id:'namespace',block:'cpp.namespace',fields:{space:'tools'},inputs:{},
+    bodies:{body:[
+      {kind:'function',name:'value',id:'zero',params:[],body:[{kind:'return',id:'five',value:{k:'num',v:5}}]},
+      {kind:'function',name:'value',id:'single',params:['n'],body:[{kind:'return',id:'arg',value:{k:'var',n:'n'}}]},
+    ]}};
+  const {outputs}=buildProject([{name:'app',program:main,hasMain:true},{name:'tools',program:[namespace]}],0,cpp,'import');
+  const cwd=mkdtempSync(join(tmpdir(),'graft-namespace-'));
+  try{
+    const units:string[]=[];
+    for(const output of outputs){
+      if(!/\.(cpp|h)$/.test(output.name))continue;
+      const path=join(cwd,output.name);
+      mkdirSync(dirname(path),{recursive:true});
+      writeFileSync(path,output.lines.map(row=>row.text).join('\n'));
+      if(output.name.endsWith('.cpp'))units.push(path);
+    }
+    expect(units).toHaveLength(2);
+    const exe=join(cwd,'namespace-test.exe');
+    execFileSync(compiler!,[...units,'-o',exe],{cwd});
+    expect(execFileSync(exe,[],{cwd,encoding:'utf8'}).trim().split(/\s+/)).toEqual(['5','9']);
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+});
+
+it('keeps multiple executables automatic until a target is selected and saved',()=>{
+  const project=importProject([
+    {path:'demo/a.cpp',text:'int main() { return 1; }'},
+    {path:'demo/b.cpp',text:'int main() { return 2; }'},
+    {path:'demo/helper.cpp',text:'int helper() { return 3; }'},
+  ],BUILTIN)!;
+  const {files}=project;
+  expect(files.filter(f=>f.hasMain)).toHaveLength(2);
+  expect(files.some(f=>f.entry)).toBe(false);
+  expect(entryOf(files,1,true)).toBe(1);
+  expect(entryOf(files,2,true)).toBe(2);
+  const pinned=chooseEntry(files,1);
+  expect(pinned[1].program).toBe(files[1].program);
+  const reopen=(selected:typeof files)=>prepareWorkspace(JSON.stringify({files:selected,active:2}),
+    {name:'demo',language:'cpp',mode:'import'},['cpp']);
+  const restored=reopen(pinned);
+  expect(entryOf(restored.files,restored.active,true)).toBe(1);
+  expect(restored.files[2].hasMain).toBe(false);
+  expect(()=>reopen(pinned.map(f=>({...f,entry:f.hasMain})))).toThrow(/Multiple build targets/);
+  expect(()=>chooseEntry(files,8)).toThrow(/no longer available/);
+  expect(()=>chooseEntry(pinned,1,'helper')).toThrow(/already has/);
+  expect(()=>chooseEntry(files,2,'missing')).toThrow(/unique function/);
+});

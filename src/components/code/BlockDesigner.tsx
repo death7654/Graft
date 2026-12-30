@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import type {LanguageConfigJSON,CustomBlockDef} from '../../types';
-import {designBlock} from '../../languages/sdk';
+import {designBlock} from '../../languages/blockDesign';
 
 export function BlockDesigner({pack,review}:{pack:LanguageConfigJSON;review:(pack:LanguageConfigJSON)=>void}){
   const [id,identify]=useState(''),[label,name]=useState(''),[template,code]=useState(''),[close,end]=useState('');

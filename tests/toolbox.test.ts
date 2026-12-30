@@ -18,6 +18,59 @@ import {layout,toProgram,toolbox,TypeChecker} from '../src/components/blockly/Bl
 import {registerPacks} from '../src/components/blockly/customBlocks';
 import {parseVector} from '../src/languages/modules/rust/typeBlocks';
 import {validatePack} from '../src/languages/pack';
+import {canonical} from '../src/types/equivalence';
+import {argumentText,parseFieldArgs} from '../src/languages/arguments';
+
+it('round-trips C++ namespace functions as independent roots through workspace serialization',()=>{
+  const lang=BUILTIN.find(l=>l.id==='cpp')!;
+  const source=[
+    'namespace tools {',
+    '  int value() { return 5; }',
+    '  int value(int n) { return n; }',
+    '}',
+    'int main() {',
+    '  tools::value(tools::value());',
+    '  std::cout << tools::value(9) << std::endl;',
+    '}',
+  ].join('\n');
+  const parsed=parseCode(source,lang);
+  expect(parsed.error).toBeUndefined();
+  expect(parsed.prog?.[0]).toMatchObject({kind:'custom',block:'cpp.namespace',sourceScope:'file',
+    bodies:{body:[{kind:'function',params:[]},{kind:'function',params:['n']}]}});
+  expect(parsed.prog?.[1]).toMatchObject({kind:'invoke',name:'tools::value',args:[{k:'call',name:'tools::value'}]});
+  const workspace=new Blockly.Workspace(),restored=new Blockly.Workspace();
+  try{
+    Blockly.serialization.workspaces.load(layout(parsed.prog!,true),workspace);
+    Blockly.serialization.workspaces.load(Blockly.serialization.workspaces.save(workspace),restored);
+    const roots=restored.getTopBlocks(false);
+    const functions=roots.filter(b=>b.type==='cpp_namespace_function');
+    expect(functions).toHaveLength(2);
+    for(const fn of functions){
+      expect(fn.getFieldValue('SPACE')).toBe('tools');
+      expect(fn.getParent()).toBeNull();
+      expect(fn.previousConnection).toBeNull();
+      expect(fn.nextConnection).toBeNull();
+    }
+    expect(roots.find(b=>b.type==='program_entry')?.getNextBlock()?.type).toBe('function_call');
+    const decoded=toProgram(restored);
+    expect(canonical(decoded)).toBe(canonical(parsed.prog));
+    const output=generate(decoded,lang,{hasMain:true}).lines.map(row=>row.text).join('\n');
+    expect(output).toContain('tools::value(tools::value());');
+    expect(canonical(parseCode(output,lang).prog)).toBe(canonical(decoded));
+    functions[0].setFieldValue('alternate','SPACE');
+    expect(toProgram(restored).filter(s=>s.kind==='custom'&&s.block==='cpp.namespace')).toHaveLength(2);
+  }finally{workspace.dispose();restored.dispose();}
+});
+
+it('keeps qualified expressions structured in neutral argument fields',()=>{
+  const text='tools::value(tools::base), tools::value(9)';
+  const args=parseFieldArgs(text);
+  expect(args).toMatchObject([
+    {k:'call',name:'tools::value',args:[{k:'custom',block:'cpp.namespace_read',fields:{space:'tools',field:'base'}}]},
+    {k:'call',name:'tools::value',args:[{k:'num',v:9}]},
+  ]);
+  expect(args.map(argumentText).join(', ')).toBe(text);
+});
 
 const rust=BUILTIN.find(l=>l.id==='rust')!;
 const python=BUILTIN.find(l=>l.id==='python')!;

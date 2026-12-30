@@ -17,6 +17,8 @@ export function prepareWorkspace(text:string,defaults:Pick<Draft,'name'|'languag
   if(typeof language!=='string'||!languages.includes(language))throw Error('Install the project language pack before opening this file.');
   const files:Draft['files']=data.files===undefined?[{name:'main',program:data.program!}]:data.files;
   validateFiles(files);
+  if(files.filter(file=>file.entry===true).length>1)
+    throw Error('Multiple build targets are pinned. Keep only one entry flag or clear them for automatic selection.');
   const active=data.active===undefined?0:data.active;
   if(!Number.isSafeInteger(active)||active<0||active>=files.length)throw Error('Invalid active file index.');
   const paths=new Set<string>();

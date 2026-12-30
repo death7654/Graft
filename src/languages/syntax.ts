@@ -149,6 +149,7 @@ function changedSpan(a:string,b:string) {
 /** Own one tree per editing session. Callers own and release the returned copy. */
 export class SyntaxSession {
   private previous?: {grammar:Language;code:string;tree:Tree};
+  get retained(){return !!this.previous;}
   dispose(){
     this.previous?.tree.delete();
     this.previous=undefined;

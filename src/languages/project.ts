@@ -1,6 +1,6 @@
 import { dependencies, importLine } from './libraries';
 import type { CodeLine, LanguageConfigJSON, Expr, Stmt } from '../types';
-import { exprsOf, walkExpr, walkStmts } from '../types/ast';
+import { exprsOf, subBlocks, walkExpr, walkStmts } from '../types/ast';
 import { generate } from './generator';
 
 export type SourceFile = { appliedSource?:import('./sourceIR').SourceRecord; name: string; program: Stmt[]; entry?: boolean; hasMain?:boolean; original?: { encoding?:import('../services/sourceBytes').Encoding; path: string; text: string }; libs?: string };
@@ -9,18 +9,45 @@ export type OutputFile = { name: string; lines: CodeLine[] };
 type ClassBlock = Extract<Stmt, { kind: 'custom' }>;
 const classesOf = (program: Stmt[]) => program.filter((s): s is ClassBlock => s.kind === 'custom' && (s.block === 'cpp.class_def' || s.block==='cpp.derived_class'));
 type Fn = Extract<Stmt, { kind: 'function' }>;
+export type FunctionModule={name:string;bindings:Map<string,Fn[]>};
+export type FunctionOwners=Map<Fn,FunctionModule>;
 
 const fnsOf = (p: Stmt[]) => p.filter((s): s is Fn => s.kind === 'function');
-// Parameter inference needs only the first call to each function.
-function calls(program: Stmt[]) {
+// A namespace consisting only of function definitions can be emitted in a
+// separate translation unit without moving state or running initializers.
+function namespacesOf(program:Stmt[]){
+  return program.filter((s):s is ClassBlock=>s.kind==='custom'&&s.block==='cpp.namespace'&&
+    !!s.bodies.body?.length&&s.bodies.body.every(child=>child.kind==='function'));
+}
+const signature=(fn:Fn)=>fn.name+'/'+fn.params.length;
+// Keep one sample per arity for inference and one edge per imported name.
+function calls(program: Stmt[],samples:Map<string,Expr[]>) {
   const first = new Map<string, Expr[]>();
-  const note = (name: string, args: Expr[]) => { if (!first.has(name)) first.set(name, args); };
-  walkStmts(program, s => {
+  const hidden=new Map<string,number>();
+  const note = (name: string, args: Expr[]) => {
+    if(hidden.has(name))return;
+    const key=name+'/'+args.length;
+    if(!samples.has(key))samples.set(key,args);
+    if(!first.has(name))first.set(name,args);
+  };
+  function visit(s:Stmt){
     if (s.kind === 'custom' && s.block === 'cpp.derived_class') note('type:' + s.fields.base, []);
     if (s.kind === 'custom' && s.block === 'cpp.object') note('type:' + s.fields.type, []);
     if (s.kind === 'invoke') note(s.name, s.args);
     exprsOf(s).forEach(e => walkExpr(e, x => { if (x.k === 'call') note(x.name, x.args); }));
-  });
+    const lexical=s.kind==='function'||(s.kind==='custom'&&s.block==='cpp.namespace');
+    for(const body of subBlocks(s)){
+      const local=lexical?fnsOf(body):[];
+      for(const fn of local)hidden.set(fn.name,(hidden.get(fn.name)??0)+1);
+      for(const child of body)visit(child);
+      for(const fn of local){
+        const remaining=hidden.get(fn.name)!-1;
+        if(remaining)hidden.set(fn.name,remaining);
+        else hidden.delete(fn.name);
+      }
+    }
+  }
+  for(const stmt of program)visit(stmt);
   return first;
 }
 const moduleName = (n: string) => { const m = n.replace(/\W/g, '_').replace(/^(\d)/, '_$1'); return m === 'main' ? 'main_file' : m || 'module'; };
@@ -41,14 +68,24 @@ export function resolveModules(files: SourceFile[], active: number) {
   const entry = files[active];
   const defs = new Map(files.map(f => [f, fnsOf(f.program)]));
   const classes = new Map(files.map(f => [f, classesOf(f.program)]));
+  const namespaces=new Map(files.map(f=>[f,namespacesOf(f.program)]));
+  const sharedNamespaces:ClassBlock[]=[];
   const providers = new Map<string, SourceFile>();
   const ambiguous = new Set<string>();
   const order = new Map(files.map((f, i) => [f, i]));
   const warnings = new Set<string>();
   const importWarnings = new Set<string>();
+  const copyWarnings = new Set<string>();
   for (const [file, functions] of defs) for (const fn of functions) {
-    if (providers.has(fn.name)) ambiguous.add(fn.name);
+    if (providers.has(fn.name)&&providers.get(fn.name)!==file) ambiguous.add(fn.name);
     else providers.set(fn.name, file);
+  }
+  for(const [file,spaces] of namespaces)for(const space of spaces){
+    for(const fn of fnsOf(space.bodies.body)){
+      const name=space.fields.space+'::'+fn.name;
+      if(providers.has(name)&&providers.get(name)!==file)ambiguous.add(name);
+      else providers.set(name,file);
+    }
   }
   for (const [file, types] of classes) for (const type of types) {
     const key = 'type:' + type.fields.name;
@@ -62,8 +99,8 @@ export function resolveModules(files: SourceFile[], active: number) {
   const argumentsByName = new Map<string, Expr[]>();
   const callers = new Map<SourceFile, SourceFile[]>();
   const shared: Fn[] = [];
-  const seen = new Set(defs.get(entry)!.map(fn => fn.name));
-  const source = (f: SourceFile) => f === entry ? f.program : [...classes.get(f)!, ...defs.get(f)!];
+  const seen = new Set(defs.get(entry)!.map(signature));
+  const source = (f: SourceFile) => f === entry ? f.program : [...classes.get(f)!, ...namespaces.get(f)!, ...defs.get(f)!];
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i];
     // A preserved local include already supplies its definitions. Emitting
@@ -75,9 +112,11 @@ export function resolveModules(files: SourceFile[], active: number) {
       if(path)includes.add(path.replace(/^\.\//,''));
     }
     const local = new Set(defs.get(file)!.map(fn => fn.name));
+    for(const space of namespaces.get(file)!)for(const fn of fnsOf(space.bodies.body))
+      local.add(space.fields.space+'::'+fn.name);
     for (const type of classes.get(file)!) local.add('type:' + type.fields.name);
     const selected = new Map<SourceFile, string[]>();
-    for (const [name, args] of calls(source(file))) {
+    for (const [name, args] of calls(source(file),argumentsByName)) {
       if (!argumentsByName.has(name)) argumentsByName.set(name, args);
       const target = providers.get(name);
       if (!target || local.has(name)) continue;
@@ -106,10 +145,11 @@ export function resolveModules(files: SourceFile[], active: number) {
       taken.add(name.toLowerCase());
       names.set(target, name);
       queue.push(target);
+      sharedNamespaces.push(...namespaces.get(target)!);
       for (const fn of defs.get(target)!) {
-        if (!seen.has(fn.name)) shared.push(fn);
-        else warnings.add('Conflicting function ' + fn.name + ' in ' + target.name);
-        seen.add(fn.name);
+        if (!seen.has(signature(fn))) shared.push(fn);
+        else copyWarnings.add('Conflicting function ' + fn.name + ' in ' + target.name);
+        seen.add(signature(fn));
       }
     }
   }
@@ -122,13 +162,35 @@ export function resolveModules(files: SourceFile[], active: number) {
     if (!count) leaves.push(parent);
   }
   if (leaves.length !== queue.length) importWarnings.add('Circular module imports may require Copy definitions.');
-  return { entry, queue, defs, classes, edges, argumentsByName, names, shared, source, importWarnings, warnings: [...warnings] };
+  // Keep module-local helpers distinct even if the flat copy view can only
+  // represent one of them. Bind imports after every reachable module exists.
+  const owners:FunctionOwners=new Map();
+  const modules=new Map<SourceFile,FunctionModule>();
+  for(const file of queue){
+    const module:FunctionModule={name:file.name,bindings:new Map()};
+    modules.set(file,module);
+    for(const fn of defs.get(file)!){
+      const group=module.bindings.get(fn.name);
+      if(group)group.push(fn);
+      else module.bindings.set(fn.name,[fn]);
+      owners.set(fn,module);
+    }
+  }
+  for(const [file,imports] of edges){
+    const bindings=modules.get(file)!.bindings;
+    for(const [target,used] of imports)for(const name of used){
+      const fn=modules.get(target)!.bindings.get(name);
+      if(fn&&!bindings.has(name))bindings.set(name,fn);
+    }
+  }
+  return { entry, queue, defs, classes, namespaces, sharedNamespaces, edges, argumentsByName, names, shared, source, owners, entryModule:modules.get(entry)!, importWarnings, copyWarnings, warnings: [...warnings] };
 }
 
 export function buildProject(files: SourceFile[], active: number, l: LanguageConfigJSON, mode: ImportMode, name = 'my-project', graph = resolveModules(files, active)) {
   const { entry, queue, defs, classes, edges, argumentsByName, names, shared, source } = graph;
   const warnings = new Set(graph.warnings);
   if (mode === 'import' && l.modules) graph.importWarnings.forEach(w => warnings.add(w));
+  else graph.copyWarnings.forEach(w=>warnings.add(w));
   const outputs: OutputFile[] = [];
   const m = l.modules, p = l.project;
   const main = p?.entry ?? 'main.' + l.fileExtension;
@@ -137,7 +199,7 @@ export function buildProject(files: SourceFile[], active: number, l: LanguageCon
   const path = (file: string) => p ? p.source.replace('{file}', file) : file;
   if (!m || mode === 'copy') {
     const types = queue.slice(1).flatMap(file => classes.get(file)!);
-    const g = generate([...types, ...shared, ...entry.program], l,{hasMain:entry.hasMain});
+    const g = generate([...types, ...graph.sharedNamespaces, ...shared, ...entry.program], l,{hasMain:entry.hasMain});
     g.warnings.forEach(w => warnings.add(w));
     emit(main, [...new Set(queue.flatMap(libs).map(x => x.text))].map(line).concat(g.lines));
   } else {
@@ -152,7 +214,8 @@ export function buildProject(files: SourceFile[], active: number, l: LanguageCon
         imports.push(line(m.import.replace(/\{module\}/g, names.get(target)!).replace(/\{names\}/g, used.join(', '))));
       }
       const headerTypes = module && m.header ? classes.get(file)! : [];
-      const g = generate(headerTypes.length ? defs.get(file)! : source(file), l, { externs, argumentsByName, module, hasMain:file.hasMain });
+      const namespaceDeclarations:CodeLine[]=[];
+      const g = generate(headerTypes.length ? [...graph.namespaces.get(file)!,...defs.get(file)!] : source(file), l, { externs, argumentsByName, module, hasMain:file.hasMain, namespaceDeclarations });
       g.warnings.forEach(w => warnings.add(w));
       const existing = new Set(g.lines.map(x => x.text));
       const unique = [...new Set(libs(file).map(x => x.text))].filter(text => !existing.has(text));
@@ -167,7 +230,7 @@ export function buildProject(files: SourceFile[], active: number, l: LanguageCon
         const types = headerTypes.length ? generate(headerTypes, l, { module: true }) : { lines: [], warnings: [] };
         types.warnings.forEach(w => warnings.add(w));
         const declarations = headerTypes.length ? [...imports, ...types.lines] : includes;
-        emit(path(base + '.h'), [line('#pragma once'), ...declarations, ...protos]);
+        emit(path(base + '.h'), [line('#pragma once'), ...declarations, ...namespaceDeclarations,...protos]);
       }
     }
   }

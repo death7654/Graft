@@ -2,7 +2,7 @@ import {walkStmts} from '../../types/ast';
 import type {Stmt} from '../../types';
 import type {SourceFile} from '../../languages/project';
 import type {SourceRecord} from '../../languages/sourceIR';
-import {requiresStart} from '../../languages/startPoint';
+import {requiresStart,startProgram} from '../../languages/startPoint';
 import type {ProgramCommands} from './programCommands';
 
 export type EntryChange={from:string|null;to:string|null};
@@ -60,12 +60,7 @@ export function dispatchFile(commands:ProgramCommands,files:SourceFile[],active:
       break;
     }
     case 'start':{
-      next=commands.currentProgram();
-      if(edit.call!==undefined){
-        const candidates=next.filter(s=>s.kind==='function'&&s.name===edit.call&&!s.params.length);
-        if(candidates.length!==1)throw Error('Choose a unique function with no arguments.');
-        next=[...next,{kind:'invoke',id:crypto.randomUUID(),name:edit.call,args:[]}];
-      }
+      next=startProgram({...current,program:commands.currentProgram()},edit.call);
       hasMain=true;
       source=current.appliedSource;
       const from=files.find(file=>file.entry)?.name??null;

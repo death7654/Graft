@@ -8,9 +8,9 @@
 | [x] 2 | Modules | Checkpoints 1–6 cover grammar inventories, extension admission and failure isolation, semantic validation, pack migration and integrated regression. |
 | [x] 3 | Blocks | Six checkpoints completed. See Phase 3 checkpoint 6 for browser, simulator and performance results. |
 | [x] 4 | Synchronization | Six checkpoints verified for supported edits. Unmapped changes require separate generated output. See checkpoint 6 for measurements and boundaries. |
-| [ ] 5 | Functions | src/languages/startPoint.ts and presence.ts. Verify target persistence and lexical scope. |
-| [ ] 6 | Scale | src/languages/importCache.ts, syntax.ts. Measure worker budgets and million-line indexing. |
-| [ ] 7 | Packages | src-tauri/src/packages.rs, src/languages/libraries.ts. Verify public API and version resolution. |
+| [x] 5 | Functions | Target persistence, lexical scope and supported namespace and overload cases verified in checkpoint 6. |
+| [x] 6 | Scale | Incremental worker search, import batching and syntax retention limits verified. See Phase 6 for the million-line benchmark and limits. |
+| [x] 7 | Packages | Verified static public API extraction for five languages and direct local package version selection. See Phase 7 for supported formats and limits. |
 | [ ] 8 | Editor | src/components/code/CodeView.tsx, src/languages/complete.ts. LSP integration pending. |
 | [ ] 9 | Runtime | src/engine/interpreter.ts, src-tauri/src/runner.rs. Native parity and DAP pending. |
 | [ ] 10 | Languages | src/languages/modules/{c,cpp,csharp,java,javascript,lua,python,r,ruby,rust,typescript}. Certify each pack. |
@@ -603,3 +603,61 @@ Estimated Phase 3 checkpoints
 - node scripts/accept-workspace.mjs imported 347 of 407 files as 272 block files and 75 attachments. It changed one TypeScript value in an isolated copy, verified 347 ZIP entries, copied 60 other build inputs and passed TypeScript and Vite builds. The other 406 files were byte-identical and the original workspace stayed intact.
 - npm test with GRAFT_REQUIRE_NATIVE=1 and GRAFT_REQUIRE_GRAMMARS=1 passed all 740 tests in 57 files in 28.93 seconds. GRAFT_LUA selected a temporary host for the installed Lua 5.4 library. R locale and RubyGems permission warnings persisted. Vite reported dependency eval and redundant dynamic import warnings.
 - No desktop executable was built. External disk changes still require reload. Unsupported syntax and edits that would remove protected comments or line breaks still require separate generated output. Phase 5 covers function entry selection, persistence and lexical scope.
+
+## Phase 5 checkpoint 1 (build target selection and persistence)
+
+- Multi-entry imports open a runnable tab without pinning the first executable. Automatic selection follows an open main or resolves a sole main. With multiple mains and a helper open, Native Run offers a choice. Explicit pins survive reopening. Workspace loading rejects conflicting pins before replacing the project.
+- Both start creation paths validate the selected zero-argument function. Selecting an existing main preserves the block program. This does not yet resolve lexical shadowing or disambiguate overloads by type.
+- npm test -- tests/nativeHeaders.test.ts tests/toolbox.test.ts tests/openWorkspace.test.ts tests/projectHistory.test.ts tests/sourceIR.test.ts tests/app.test.tsx passed 100 tests, including C++ header compilation and multi-entry persistence. npm run typecheck passed. No desktop build.
+
+## Phase 5 checkpoint 2 (simulator lexical scope, pending verification)
+
+- Function invocations now use fresh local bindings with a link to the defining environment. Nested named helpers resolve through that environment. The memory trace labels each visible variable by its owner. R outer assignments target the nearest enclosing binding or fall back to globals.
+- Added regression cases for caller isolation, nested name shadowing, recursive restoration and R outer assignment. These cover the simulator AST. Source lowering, visual representation of nested definitions and language-specific declaration semantics need separate coverage.
+- Tests, type checks and builds deferred until the end of Phase 5. No desktop build planned.
+
+## Phase 5 checkpoint 3 (module and namespace lookup, pending verification)
+
+- Module discovery excludes calls satisfied by helpers declared directly in a function or namespace body. The simulator resolves imported calls through the defining module, including transitive imports. Copy mode keeps its flat definition list and collision warnings.
+- Simulator namespace blocks now share bindings across reopened declarations. Qualified function calls use the namespace scope for sibling calls and mutable member reads.
+- Added unrun regression cases for same-named module helpers, shadowed nested calls and reopened namespaces. These cover neutral program execution. Discovery of qualified symbols across separate C++ translation units, overload resolution and nested namespace chains remain outside this change.
+- Tests and checks remain deferred until the end of Phase 5.
+
+## Phase 5 checkpoint 4 (overloads and qualified calls, pending verification)
+
+- The simulator retains overload groups and dispatches by argument count. It reports missing or ambiguous matches when several definitions share a name. Generator inference records argument samples and return types by name and arity, with separate local variable tables for each definition.
+- Module discovery indexes single-level C++ namespaces containing only function definitions. Qualified calls can pull in another file, including generated namespace declarations for its header. The simulator receives the reachable namespace blocks.
+- Added regression cases for imported overloads, ambiguous signatures, qualified calls and a native C++ compile-and-run fixture. No tests, checks or builds run at this checkpoint.
+- Scope limits include same-arity type-based overloads, overload sets split between providers, nested or stateful namespaces across files and C++ argument-dependent lookup. The new cross-file cases start from block programs. Full source import and round-trip coverage remains pending.
+
+## Phase 5 checkpoint 5 (C++ namespace block round trips, pending verification)
+
+- The C++ statement reader now accepts qualified calls such as tools::value(). The shared argument editor preserves qualified calls and member reads inside argument lists.
+- Function-only namespace declarations now map to disconnected Blockly definition roots with editable namespace, name and parameter fields. Serialization keeps a grouping tag so the source adapter can reconstruct separate namespace declarations without connecting the roots to the main thread. The C++ toolbox includes definition and call examples.
+- Added unrun coverage for source import, overloads, Blockly serialization, disconnected roots, regeneration, namespace edits and nested qualified arguments. Mixed data and function namespaces, nested namespace chains and type-based overloads remain outside this path.
+- No tests, type checks or builds run. The next checkpoint is integrated Phase 5 acceptance and fixes for any failures.
+
+## Phase 6 (single checkpoint, verified)
+
+- Project navigation indexes symbols in a worker. Each acknowledged request carries at most 32 file fragments and 4,096 top-level statements. The client compares immutable program identities, resends changed slots and removes truncated files. New queries supersede stale responses. Pages return 40 results plus one lookahead. Closing navigation releases the idle index after 60 seconds. Worker failure triggers a cooperative local rebuild.
+- Project import now acknowledges input and output batches. Input targets 64 files or 256,000 source characters. Output targets 32 program files, 32 attachments, 16 reports and 1,024 references per message, with a separate estimated file cost. The import cache limits retained Tree-sitter sessions to 64 independently of its 5,000-file and 2,000,000-source-character ceilings. A timestamp-only change reuses identical verified content.
+- node scripts/accept-scale.mjs passed in headless Chrome. The Python template reader took 3,917.9 ms for 1,000 files of 1,000 assignment lines sharing 1,000 symbol names. Cold indexing including messaging took 2,081.2 ms in 245 batches. Across 100 exact last-page searches the median was 0.1 ms and p95 was 0.2 ms. Replacing one 1,000-statement file with one assignment took 1 ms and one additional batch. A separate 137-file Tree-sitter import took 168 ms cold and the warm edit preserved source isolation.
+- npm test with GRAFT_REQUIRE_NATIVE=1 and GRAFT_REQUIRE_GRAMMARS=1 passed all 757 tests in 59 files in 31.89 seconds. GRAFT_LUA selected a temporary host for the installed Lua 5.4 library. npm run typecheck and git diff --check passed. node scripts/accept-workspace.mjs imported 354 of 414 files and passed the isolated TypeScript and Vite build with 413 files byte-identical. R locale, RubyGems permissions, line endings and bundler warnings persisted. No desktop executable was built.
+- The million-line measurement covers symbol indexing of parsed statements. Full grammar parsing, Blockly rendering and native execution at that size were not measured. Batches limit outstanding messages, not total project memory. A single large file, report or deeply nested statement can exceed a batch cost target. Files above the existing 500,000-character conversion limit remain text attachments. Fuzzy search scans distinct symbol names.
+
+## Phase 5 checkpoint 6 (integrated acceptance)
+
+- npm test with GRAFT_REQUIRE_NATIVE=1 and GRAFT_REQUIRE_GRAMMARS=1 passed 753 of 753 tests in 58 files in 33.53 seconds. GRAFT_LUA pointed at a temporary host for the installed Lua 5.4 library. Coverage includes C++ header compilation, overloads, Blockly round trips, lexical ownership and target persistence.
+- npm run typecheck and git diff --check passed. node scripts/accept-workspace.mjs imported 349 files from a 409-file workspace, built the isolated frontend and verified the other 408 files were byte-identical. No desktop executable was built.
+- A local Node/Vite experiment executed 1,000 distinct module functions, each calling its own helper of the same name. The entry printed all expected values from 0 through 999. Median over five measured runs after one warmup was 4.37 ms for resolution and 5.08 ms for simulation. Inputs were in-memory ASTs, excluding parsing, UI and disk time.
+- Nonblocking warnings included R locale, RubyGems permissions, Git line endings and frontend bundling. Same-arity type-based overload selection, multi-provider overload sets, nested namespaces and cross-file stateful namespaces remain unsupported. The simulator's lexical scopes do not model every language's declaration and closure semantics.
+- Phase 6 covers scale.
+
+## Phase 7 (single checkpoint, verified)
+
+- Local discovery reads bounded npm and Python metadata and recognizes versioned Cargo sources. Library selection retains compatible installed versions and warns on conflicting direct requirements. Autocomplete uses import names without version suffixes.
+- API blocks support selected Python, C, C++, JavaScript and TypeScript files. Static discovery handles literal Python `__all__`, C++ namespace functions, named ES exports, CommonJS exports and multiline TypeScript declarations. Generated CommonJS code returned 42 for the controlled fixture.
+- In headless Chrome, both CommonJS and TypeScript blocks registered without executing the source's global assignment. One warm browser extraction produced 100 blocks from 100 typed functions in 4.3 ms, excluding compiler loading and rendering.
+- `npm run typecheck` passed. With `GRAFT_REQUIRE_NATIVE=1`, `GRAFT_REQUIRE_GRAMMARS=1` and a temporary Lua 5.4 host via `GRAFT_LUA`, `npm test` passed 765 tests across 60 files in 34.22 s. `cargo check --manifest-path src-tauri/Cargo.toml --lib --offline` passed in 12.70 s. `cargo test --manifest-path src-tauri/Cargo.toml --lib --offline` passed all 29 tests in 3.91 s.
+- `node scripts/accept-workspace.mjs` passed the isolated frontend build with 417 unchanged files out of 418. No desktop executable was built. R locale, RubyGems permissions, Git line endings and bundling warnings were nonblocking.
+- Resolution is offline and direct. There is no installer, transitive solver or full ecosystem range support. API discovery requires selecting a source file. Dynamic exports, ambiguous overloads and complex signatures can be omitted. Native execution requires the actual library to be available.

@@ -17,6 +17,7 @@ export function argumentText(e: Expr): string {
     case 'len': return 'len(' + argumentText(e.a) + ')';
     case 'call': return e.name + '(' + e.args.map(argumentText).join(', ') + ')';
     case 'custom': {
+      if(e.block==='cpp.namespace_read')return e.fields.space+'::'+e.fields.field;
       const ref = customRef(e.block);
       const head = ref?.def.code.open.split('(')[0] ?? e.block;
       return head + '(' + Object.values(e.inputs).map(argumentText).join(', ') + ')';
