@@ -406,7 +406,7 @@
     "source": "src/{file}",
     "dependency": "{lib} = \"*\"",
     "files": {
-      "Cargo.toml": "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n{deps}"
+      "Cargo.toml": "[package]\nname = \"{name}\"\nversion = \"1.0.1\"\nedition = \"2021\"\n\n[dependencies]\n{deps}"
     },
     "std": [
       "std",
