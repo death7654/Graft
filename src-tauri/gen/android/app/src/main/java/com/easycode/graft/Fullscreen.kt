@@ -8,7 +8,11 @@ import android.view.WindowInsetsController
 
 @Suppress("DEPRECATION")
 internal fun enterFullscreen(window: Window) {
+  if (Build.VERSION.SDK_INT >= 29) {
+    window.isNavigationBarContrastEnforced = false
+  }
   if (Build.VERSION.SDK_INT >= 30) {
+    window.setDecorFitsSystemWindows(false)
     window.insetsController?.apply {
       systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
       hide(WindowInsets.Type.systemBars())
@@ -27,11 +31,14 @@ internal fun protectWorkspace(window: Window) {
   val content = window.decorView.findViewById<View>(android.R.id.content) ?: return
   if (Build.VERSION.SDK_INT >= 30) {
     content.setOnApplyWindowInsetsListener { view, insets ->
+      // The home gesture region persists even with navigation hidden. Draw
+      // through it and reserve space only for actual content obstructions.
       val safe = insets.getInsets(WindowInsets.Type.displayCutout() or
-        WindowInsets.Type.ime() or WindowInsets.Type.mandatorySystemGestures() or
-        WindowInsets.Type.captionBar())
+        WindowInsets.Type.ime() or WindowInsets.Type.captionBar())
       view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-      insets.inset(safe.left, safe.top, safe.right, safe.bottom)
+      // The parent already sized the WebView. Do not let its CSS safe area
+      // reserve the navigation strip again when the system bars slide in.
+      WindowInsets.CONSUMED
     }
     content.requestApplyInsets()
   }
