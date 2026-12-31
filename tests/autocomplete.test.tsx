@@ -60,3 +60,47 @@ it('opens on input and supports keyboard selection, dismissal and manual trigger
     expect(input.value).toBe('import numpy');
   }finally{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();}
 });
+import {position,serverSuggestions,hoverText} from '../src/languages/editorLsp';
+import * as bridge from '../src/services/tauriBridge';
+
+it('uses UTF-16 positions and refuses compound edits, snippets and unrelated ranges',()=>{
+  const text='a\n😀.co';
+  expect(position(text,text.length)).toEqual({line:1,character:5});
+  const range={start:{line:1,character:3},end:{line:1,character:5}};
+  const items=[{label:' count',textEdit:{range,newText:'count'}},{label:'count'},
+    {label:'other',textEdit:{range:{...range,start:range.end},newText:'other'}},
+    {label:'command',command:{}},{label:'complex',additionalTextEdits:[{}]},{label:'snippet',insertTextFormat:2}];
+  expect(serverSuggestions({items},text,5,7,7,[]).items.map(s=>s.insert)).toEqual(['count']);
+  expect(hoverText({contents:['symbol',{value:'int'}]})).toBe('symbol\nint');
+});
+it('inserts server names with Tab and ignores dismissed server results',async()=>{
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  vi.stubGlobal('matchMedia',()=>({addEventListener(){},removeEventListener(){}}));
+  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+  vi.spyOn(bridge,'editorServer').mockReturnValue('clangd');
+  let finish!:(value:unknown)=>void;
+  const query=vi.spyOn(bridge,'editorLsp').mockResolvedValueOnce([{label:'count'}])
+    .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  const host=document.createElement('div');
+  document.body.append(host);
+  const root=createRoot(host);
+  try{
+    await act(async()=>root.render(<CodeView lang={pack('cpp')} files={['test.cpp']} lines={[]} activeLine={-1}
+      warnings={[]} onApply={()=>{}} onSaveSource={()=>{}} onSelectFile={()=>{}}/>));
+    const input=host.querySelector('textarea')!;
+    const key=async(key:string)=>act(async()=>{
+      input.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,key,ctrlKey:key===' ',altKey:key===' '}));
+    });
+    await key(' ');
+    expect(query).toHaveBeenCalledWith('cpp','',0,0,false);
+    await key('Tab');
+    expect(input.value).toBe('count');
+    await key('F1');
+    await key('Escape');
+    await act(async()=>finish({contents:'obsolete'}));
+    expect(host.textContent).not.toContain('obsolete');
+  }finally{
+    await act(async()=>root.unmount());
+    host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();
+  }
+});

@@ -1,0 +1,12 @@
+dialog.git-dialog{width:min(1000px,96vw);max-width:96vw;max-height:90vh;overflow:auto;padding:24px;overflow-wrap:anywhere}
+.git-dialog header,.git-dialog nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.git-dialog header{justify-content:space-between;font-size:18px}
+.git-dialog p,.git-dialog small{line-height:1.55;color:var(--mute)}
+.git-dialog [role=alert],.git-dialog [role=status]{color:var(--acc)}
+.git-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:18px;margin-top:18px}
+.git-grid section{min-width:0;max-height:55vh;overflow:auto}
+.git-grid article{border-bottom:1px solid var(--line);padding:12px 0}
+.git-grid code{display:block;white-space:pre-wrap;margin-bottom:6px}
+.git-grid pre{font:13px/1.6 var(--mono);padding:14px;background:var(--side);border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:34vh;tab-size:4}
+.git-grid input{display:block;width:100%;margin:6px 0;padding:8px;border:1px solid var(--line);background:var(--side);color:inherit;border-radius:8px}
+@media(max-width:700px){.git-grid{grid-template-columns:minmax(0,1fr)}.git-grid section:first-child{max-height:25vh}}

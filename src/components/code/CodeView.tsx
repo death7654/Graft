@@ -3,7 +3,8 @@ import type {BlockPresenceReport} from '../../languages/contracts';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { suggest,type CompletionIndex } from '../../languages/complete';
 import { SyntaxSession } from '../../languages/syntax';
-import {validateBlockReport} from '../../services/tauriBridge';
+import {validateBlockReport,editorServer,editorLsp} from '../../services/tauriBridge';
+import {position,hoverText,serverSuggestions} from '../../languages/editorLsp';
 import {sourceIR,type SourceRecord} from '../../languages/sourceIR';
 import type { CodeLine, LanguageConfigJSON, Stmt } from '../../types';
 import { ICONS, Icon } from '../layout/Icons';
@@ -106,7 +107,35 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
     ? {prog:undefined,error:{line:1,msg:'Large file. Save as source to edit without block conversion.'}}
     : checked?.draft===draft&&checked?.lang===lang ? checked.result : undefined;
   const [composing,setComposing]=useState(false);
-  const {items,start,end:replaceEnd}=useMemo(()=>suggest(value,caret,lang,force,completions),[value,caret,lang,force,completions]);
+  const {items:local,start,end:replaceEnd}=useMemo(()=>suggest(value,caret,lang,force,completions),[value,caret,lang,force,completions]);
+  const server=editorServer(lang.id);
+  const requestId=useRef(0);
+  const [assist,setAssist]=useState<{message:string;items?:typeof local;busy?:boolean}>();
+  const items=assist?.items??local;
+  const clearAssist=()=>{requestId.current++;setAssist(undefined);};
+  useLayoutEffect(()=>{
+    clearAssist();
+    return ()=>{requestId.current++;};
+  },[value,caret,files[0],lang.id,composing]);
+  const lookup=async(hover:boolean)=>{
+    if(!server||composing||assist?.busy)return;
+    input.current?.focus();
+    setDismissed(true);
+    if(value.length>512000){setAssist({message:'Language tools support up to 512 KB'});return;}
+    const id=++requestId.current;
+    const {line,character}=position(value,caret);
+    setAssist({message:'Asking '+server+'…',busy:true});
+    try{
+      const reply=await editorLsp(lang.id,value,line,character,hover);
+      if(id!==requestId.current)return;
+      if(hover){setAssist({message:hoverText(reply)||'No symbol information here.'});return;}
+      const result=serverSuggestions(reply,value,start,caret,replaceEnd,suggest(value,caret,lang,true,completions).items);
+      setAssist({message:result.count?server+' · '+result.count+' suggestions':'No simple server suggestions. Try Ctrl+Space for local suggestions.',items:result.items});
+      setSel(0);setForce(true);setDismissed(false);
+    }catch(error){
+      if(id===requestId.current)setAssist({message:String(error)+' · Ctrl+Space for local suggestions'});
+    }
+  };
   const open = items.length > 0 && !dismissed && !composing && (draft!==null||force); const cur = Math.min(sel, Math.max(items.length - 1, 0));
   const rows=Array.from({length:end-first},(_,offset)=>{
     const i=first+offset;
@@ -117,8 +146,10 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
 
   useEffect(() => {
     const m = () => { if (!meas.current) return; const r = meas.current.getBoundingClientRect(); setCw(r.width / 10 || 7.8); setLH(r.height || 22); if (input.current) setGutter(parseFloat(getComputedStyle(input.current).paddingLeft) || 64); };
+    const observer=new ResizeObserver(m);
+    if(meas.current)observer.observe(meas.current);
     m(); document.fonts?.ready.then(m); const q = window.matchMedia('(pointer:coarse)'); q.addEventListener('change', m); window.addEventListener('resize', m);
-    return () => { q.removeEventListener('change', m); window.removeEventListener('resize', m); };
+    return () => { observer.disconnect();q.removeEventListener('change', m); window.removeEventListener('resize', m); };
   }, []);
   useEffect(() => { // keep the executing line in view
     const t = input.current; if (!t || draft !== null || activeLine < 0) return;
@@ -164,7 +195,11 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
     if(composing||e.nativeEvent.isComposing)return;
     const t = e.currentTarget; const a = t.selectionStart, b = t.selectionEnd;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); apply(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key === ' ') { e.preventDefault(); setForce(true); setDismissed(false); return; }
+    if(server&&(e.key==='F1'||((e.ctrlKey||e.metaKey)&&e.altKey&&e.key===' '))){
+      e.preventDefault();void lookup(e.key==='F1');return;
+    }
+    if(assist&&e.key==='Escape'){e.preventDefault();clearAssist();setDismissed(true);return;}
+    if ((e.ctrlKey || e.metaKey) && e.key === ' ') { e.preventDefault(); clearAssist();setForce(true); setDismissed(false); return; }
     if (open) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setSel((cur + 1) % items.length); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setSel((cur - 1 + items.length) % items.length); return; }
@@ -191,6 +226,10 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
         {draft !== null && <span className="badge hide-sm">{restored?'Restored draft':'Modified'}</span>}
         {warnings.length > 0 && <span className="badge warn" title={warnings.join('\n')}><Icon d={ICONS.warning} size={12} /> {warnings.length} unsupported</span>}
         <span className="spacer" />
+        {server&&<>
+          <button className="btn" disabled={assist?.busy} title={`Run local ${server} on this buffer for completions (Ctrl+Alt+Space)`} onClick={()=>void lookup(false)}>Complete</button>
+          <button className="btn" disabled={assist?.busy} title={`Run local ${server} for symbol information (F1)`} onClick={()=>void lookup(true)}>Inspect</button>
+        </>}
         <button className="touch-only" title="Insert indent" aria-label="Insert indent" onClick={indent}><Icon d={ICONS.tab} size={16} /></button>
         <button className="ibtn" title="Copy code" onClick={copy}><Icon d={copied ? ICONS.check : ICONS.copy} size={16} /><span>{copied ? 'Copied' : 'Copy'}</span></button>
         {draft===null&&appliedSource?.version===2&&appliedSource.language===lang.id&&
@@ -200,6 +239,8 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
           <button className="btn" title="Keep a separate editable file without converting to blocks" onClick={() => {if(onSaveSource(value)!==false)setDraft(null);}}>Save as source</button>
           <button className="primary ibtn" disabled={!res?.prog} title="Ctrl+Enter" onClick={apply}><Icon d={ICONS.apply} size={16} /><span>Apply to blocks</span></button></>}
       </div>
+      {assist&&<div className="contract-status"><span role="status" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{assist.message}</span>
+        <button className="btn" onClick={()=>{clearAssist();input.current?.focus();setDismissed(true);}}>Dismiss</button></div>}
       <div className="ed">
         <pre ref={back} className="ed-back" aria-hidden><div style={{height:first*LH}}/>{rows.map(r => <div key={r.i} className={`ln ${r.c}`}><span className="no">{r.i + 1}</span><code>{hl(r.t, lang)}{r.t === '' && ' '}</code></div>)}<div style={{height:(count-end)*LH}}/></pre>
         <textarea ref={input} className="ed-input" value={value} spellCheck={false} wrap="off" autoCapitalize="off" autoCorrect="off" aria-label="Code editor"
@@ -208,7 +249,7 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
           onChange={(e) => { setDraft(e.target.value,e.target.selectionStart); setSel(0);setCaret(e.target.selectionStart); setDismissed(false); setForce(false); }}
           onClick={e=>pickLine(e.currentTarget)} onSelect={e=>{const t=e.currentTarget;pickLine(t);if(t.selectionEnd!==t.selectionStart)setDismissed(true);setCaret(t.selectionStart);}} onKeyDown={keys}
           onScroll={(e) => { const t = e.currentTarget; if (back.current) { back.current.scrollTop = t.scrollTop; back.current.scrollLeft = t.scrollLeft; } setScroll({ x: t.scrollLeft, y: t.scrollTop }); }}
-          onBlur={() => setDismissed(true)} onFocus={() => setDismissed(false)} />
+          onBlur={() => {setDismissed(true);if(assist?.busy)clearAssist();}} onFocus={() => setDismissed(false)} />
         {open && <div className="ac" id="graft-ac" role="listbox" aria-label="Suggestions" style={{
           overflowY:'auto',maxHeight:Math.min(245,height*.48),
           left:Math.max(4,Math.min((input.current?.clientWidth??400)-366,GUTTER+col*cw-scroll.x)),

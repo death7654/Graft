@@ -15,14 +15,13 @@ beforeAll(()=>{
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
 });
 
-const flush=()=>new Promise(resolve=>setTimeout(resolve,40));
 async function edit(id:string,run:(host:HTMLElement,block:Blockly.Block,close:()=>void)=>Promise<void>){
   const ws=new Blockly.Workspace();
   const host=document.createElement('div');
   const root=createRoot(host);
   try{
     const block=ws.newBlock('cb_'+id+'__nested_array');
-    await flush();
+    await vi.waitFor(()=>expect(ws.getUndoStack().some(event=>event.type===Blockly.Events.BLOCK_CREATE)).toBe(true));
     ws.clearUndo();
     const close=vi.fn();
     act(()=>root.render(<ArrayEditor block={block} current={()=>true} close={close}/>));
@@ -47,7 +46,7 @@ it('commits multiple cells as one undoable change and reloads the program',()=>e
   expect(b.getFieldValue('items')).toBe('[[1,2],[3,4]]');
   act(()=>host.querySelector<HTMLButtonElement>('footer button:last-child')!.click());
   expect(close).toHaveBeenCalledOnce();
-  await flush();
+  await vi.waitFor(()=>expect(ws.getUndoStack().some(event=>event.type===Blockly.Events.BLOCK_CHANGE)).toBe(true));
   ws.undo(false);
   expect(b.getFieldValue('items')).toBe('[[1,2],[3,4]]');
   ws.undo(true);

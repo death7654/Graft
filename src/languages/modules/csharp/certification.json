@@ -1,0 +1,3 @@
+[
+  "using System;\nusing System.Collections.Generic;\nusing System.Threading.Tasks;\n[Serializable] class Box<T> {\n  public Box() {}\n  ~Box() {}\n  public int this[int i] { get { return i; } }\n  public async Task<int> Read() { await Task.Yield(); return 1; }\n  public IEnumerable<int> Items(int[] xs) {\n    var ys = from x in xs where x > 0 select x;\n    lock(this) { Console.WriteLine(1); }\n    yield return 2;\n  }\n}\nstruct Pair { public int x; }\nenum State { On }\ndelegate int ReadValue();"
+]

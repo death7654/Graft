@@ -28,7 +28,11 @@ const regexFor = (l: LanguageConfigJSON): RegExp => {
   if (h.blockComment) parts.push(`(?<c2>${esc(h.blockComment[0])}.*?(?:${esc(h.blockComment[1])}|$))`);
   if (h.strings.length) parts.push(`(?<s>${h.strings.map((q) => `${esc(q)}(?:[^${esc(q)}\\\\]|\\\\.)*(?:${esc(q)}|$)`).join('|')})`);
   parts.push('(?<n>\\b\\d+(?:\\.\\d+)?\\b)');
-  if (h.keywords.length) parts.push(`(?<k>\\b(?:${h.keywords.map(esc).join('|')})\\b)`);
+  if (h.keywords.length) {
+    // Prefer the full token for Rust macro_rules! and Ruby defined?.
+    const words=h.keywords.slice().sort((a,b)=>b.length-a.length).map(esc);
+    parts.push('(?<k>(?<![\\w])(?:'+words.join('|')+')(?![\\w]))');
+  }
   parts.push('(?<f>\\b[A-Za-z_]\\w*(?=\\())');
   const re = new RegExp(parts.join('|'), 'g'); cache.set(l, re); return re;
 };

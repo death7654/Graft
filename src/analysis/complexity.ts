@@ -54,7 +54,7 @@ function whileCost(cond: Expr, body: Stmt[], fixed: Set<string>): Cost {
   const closed = fixedExpr(cond, fixed);
   let result: Cost = UNKNOWN;
   const mids = new Set<string>();
-  walkStmts(body, s => {
+  body.forEach(s => {
     if (s.kind !== 'set' && s.kind !== 'change') return;
     const e = s.value;
     if (factor(e) && vars(e).filter(x => watched.has(x)).length >= 2) mids.add(s.name);
@@ -80,7 +80,7 @@ function whileCost(cond: Expr, body: Stmt[], fixed: Set<string>): Cost {
   return result;
 }
 
-export function analyzeComplexity(prog: Stmt[]): Complexity {
+export function analyzeComplexity(prog: Stmt[], varyingIndex?: number): Complexity {
   const fns = new Map<string, Extract<Stmt, { kind: 'function' }>>();
   walkStmts(prog, (s) => { if (s.kind === 'function') fns.set(s.name, s); });
   const memo = new Map<string, { time: Cost; space: Cost }>(); const active = new Set<string>();
@@ -94,7 +94,7 @@ export function analyzeComplexity(prog: Stmt[]): Complexity {
     fixed = new Set(fixed);
     for (const s of ss) {
       if (s.kind === 'set' || s.kind === 'change') {
-        if (fixedExpr(s.value, fixed) && (s.kind === 'set' || fixed.has(s.name))) fixed.add(s.name);
+        if ((varyingIndex === undefined || prog[varyingIndex] !== s) && fixedExpr(s.value, fixed) && (s.kind === 'set' || fixed.has(s.name))) fixed.add(s.name);
         else fixed.delete(s.name);
       }
       if (s.kind === 'custom') {
@@ -138,12 +138,12 @@ export function analyzeComplexity(prog: Stmt[]): Complexity {
   };
 
   /** Most self-calls made on any one path, and whether one sits inside a loop. */
-  const selfCalls = (ss: Stmt[], name: string): { k: number; looped: boolean; args: Expr[] } => {
-    let k = 0; let looped = false; const args: Expr[] = [];
+  const selfCalls = (ss: Stmt[], name: string): { k: number; looped: boolean; args: Expr[][] } => {
+    let k = 0; let looped = false; const args: Expr[][] = [];
     for (let i = 0; i < ss.length; i++) {
       const s = ss[i];
-      if (s.kind === 'invoke' && s.name === name) { k++; args.push(...s.args); }
-      exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'call' && x.name === name) { k++; args.push(...x.args); } }));
+      if (s.kind === 'invoke' && s.name === name) { k++; args.push(s.args); }
+      exprsOf(s).forEach((e) => walkExpr(e, (x) => { if (x.k === 'call' && x.name === name) { k++; args.push(x.args); } }));
       if (s.kind === 'if') {
         const a = selfCalls(s.body, name); const b = selfCalls(s.orelse ?? [], name);
         looped ||= a.looped || b.looped; args.push(...a.args, ...b.args);
@@ -169,13 +169,23 @@ export function analyzeComplexity(prog: Stmt[]): Complexity {
     const { k, looped, args } = selfCalls(fn.body, name);
     let out = body;
     if (k) {
-      const halves = new Map<string, number>();
-      walkStmts(fn.body, (s) => { if (s.kind === 'set' && factor(s.value)) halves.set(s.name, factor(s.value)); });
+      // Every recursive path must shrink the same parameter in the same way.
       let b = 0;
-      args.forEach((a) => { b ||= factor(a) || vars(a).map((v) => halves.get(v) ?? 0).find(Boolean) || 0; });
+      let guarded = false;
+      for (const [i, param] of fn.params.entries()) {
+        if (!fn.body.some(s => s.kind === 'if' && vars(s.cond).includes(param))) continue;
+        const changes = args.map(values => values[i]).map(a => {
+          if (a?.k !== 'bin' || a.a.k !== 'var' || a.a.n !== param || a.b.k !== 'num') return 0;
+          return a.op === '-' && a.b.v > 0 ? -1 : factor(a);
+        });
+        if (changes[0] && changes.every(v => v === changes[0])) {
+          guarded = true;
+          b = changes[0] === -1 ? 0 : changes[0];
+          break;
+        }
+      }
       let time: Cost; let depth: Cost;
-      const decreases = args.some(a => a.k === 'bin' && a.op === '-' && a.a.k === 'var' && fn.params.includes(a.a.n) && a.b.k === 'num' && a.b.v > 0);
-      if (looped || (!b && !decreases)) { time = UNKNOWN; depth = UNKNOWN; }
+      if (looped || !guarded) { time = UNKNOWN; depth = UNKNOWN; }
       else if (!b) { depth = N; time = k === 1 ? times(N, body.time) : { ...ONE, e: k }; }
       else {
         depth = LOG; const crit = Math.round((Math.log(k) / Math.log(b)) * 100) / 100; const d = body.time.p;

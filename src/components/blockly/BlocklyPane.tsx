@@ -422,9 +422,9 @@ function BinPreview({ items, themeId, dark, onPick }: { items: Bin[]; themeId?:s
   return <div ref={el} className="bk-bin-view" style={{ height: h }} title="Tap a block to restore it" />;
 }
 
-interface Props { onPickBlock?:(id:string)=>void; onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
+interface Props { blockScale?:number;onPickBlock?:(id:string)=>void; onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
 
-export function BlocklyPane({ onPickBlock,onClear,fileIndex=0,commands,focusRequest,packages,addPackage,library, lang, packs, themeId, dark, activeId, load, onProgram }: Props) {
+export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,commands,focusRequest,packages,addPackage,library, lang, packs, themeId, dark, activeId, load, onProgram }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const ws = useRef<Blockly.WorkspaceSvg | null>(null);
   const needsFrame=useRef(false);
@@ -453,7 +453,7 @@ export function BlocklyPane({ onPickBlock,onClear,fileIndex=0,commands,focusRequ
     const prev = ws.current ? Blockly.serialization.workspaces.save(ws.current) : null;
     const w = Blockly.inject(host.current!, { plugins:{connectionChecker:TypeChecker,flyoutsVerticalToolbox:ToolboxFlyout},toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current,themeId), sounds: false,
       grid: { spacing: 24, length: 2, colour: 'rgba(128,128,128,.18)', snap: true },
-      zoom: { controls: false, wheel: !compact, pinch: true, startScale: initialZoom(compact), minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
+      zoom: { controls: false, wheel: !compact, pinch: true, startScale: initialZoom(compact)*blockScale/100, minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });
     const pageSize=25;
     w.registerToolboxCategoryCallback('LOCAL_PACKAGES',()=>{
@@ -591,7 +591,17 @@ export function BlocklyPane({ onPickBlock,onClear,fileIndex=0,commands,focusRequ
   useEffect(() => { if (!confirmClear) return; const t = window.setTimeout(() => setConfirmClear(false), 3000); return () => window.clearTimeout(t); }, [confirmClear]);
 
   const zoom = useCallback((d: number) => { const w = ws.current; if (w) w.zoomCenter(d); }, []);
-  const fit = useCallback(() => { const w = ws.current; if (!w) return; w.setScale(initialZoom(compact)); w.scrollCenter(); }, [compact]);
+  const fit = useCallback(() => {
+    const w=ws.current;
+    if(!w)return;
+    w.setScale(initialZoom(compact)*blockScale/100);
+    w.scrollCenter();
+  },[compact,blockScale]);
+  const priorScale=useRef(blockScale);
+  useEffect(()=>{
+    if(priorScale.current!==blockScale)fit();
+    priorScale.current=blockScale;
+  },[blockScale,fit]);
   const del = () => { const b = selected.current ? ws.current?.getBlockById(selected.current) : null; if (b) { b.dispose(true); selected.current = null; } };
   const clear = () => { if (!confirmClear) { setConfirmClear(true); return; } const w = ws.current; if (w) {
       // The entry marker belongs to file metadata. Only its statements can

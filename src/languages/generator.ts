@@ -1,3 +1,4 @@
+import {lowerAssignments} from './lowering';
 import type { CodeLine, CustomBlockDef, Expr, LanguageConfigJSON, Stmt, VarType } from '../types';
 import { exprsOf, walkExpr, walkStmts } from '../types/ast';
 import {renderRows} from './nestedArray';
@@ -30,6 +31,7 @@ const fieldVal = (def: CustomBlockDef, fields: Record<string, string>, n: string
 
 /** Regenerates code from the language-neutral program; the block program is never touched on hot-swap. */
 export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: Stmt[]; callers?: Stmt[]; argumentsByName?: Map<string, Expr[]>; module?: boolean;hasMain?:boolean;namespaceDeclarations?:CodeLine[] } = {}): { lines: CodeLine[]; warnings: string[] } {
+  prog=lowerAssignments(prog,l.id);
   const native=prog.filter(s=>s.kind==='custom'&&s.block===l.id+'.native_unit');
   const mixedConstants=native.length>0&&native.length<prog.length&&l.id==='typescript'&&
     l.syntax?.templateReader&&prog.every(s=>s.kind==='set'&&s.sourceScope==='file'||
@@ -174,7 +176,8 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         }
         const o = ta === 'float' || tb === 'float' ? undefined : l.opTemplates?.[e.op];
         if (o) return fill(o, { a: arg(e.a, e.op, p, false), b: arg(e.b, e.op, p, true) });
-        const text = fill(l.binary, { a: arg(e.a, e.op, p, false), b: arg(e.b, e.op, p, true), op: l.ops?.[e.op] ?? e.op });
+        const operator = l.id==='r' && e.op==='/' && (ta==='float'||tb==='float') ? '/' : l.ops?.[e.op] ?? e.op;
+        const text = fill(l.binary, { a: arg(e.a, e.op, p, false), b: arg(e.b, e.op, p, true), op: operator });
         if (always) return text;
         return p < P || (p === P && (right || p === 3 || p === 4)) ? `(${text})` : text;
       }
@@ -328,7 +331,7 @@ export function generate(prog: Stmt[], l: LanguageConfigJSON, opts: { externs?: 
         case 'repeat': { const it = pickIter(); put(d, fill(t.open, { times: ex(s.times), iter: it }), s.id); active.push(it); walk(s.body, d + 1); active.pop(); if (t.close) put(d, t.close, s.id); break; }
         case 'for':
           if(s.iterable){
-            if(l.id!=='python')warnings.push('Iterable loop requires Python');
+            if(l.id!=='python'){unsupported(d,'Iterable loop requires Python',s.id);break;}
             put(d,'for '+s.name+' in '+ex(s.to)+':',s.id);walk(s.body,d+1);break;
           }
           put(d, fill(t.open, { name: s.name, from: ex(s.from), to: ex(s.to) }), s.id); walk(s.body, d + 1); if (t.close) put(d, t.close, s.id); break;

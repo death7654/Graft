@@ -246,6 +246,14 @@
     {
       "id": "type_assertion",
       "node_kinds": [
+        "AsExpression",
+        "TypeAssertionExpression"
+      ],
+      "min_count": 0
+    },
+    {
+      "id": "satisfies",
+      "node_kinds": [
         "SatisfiesExpression"
       ],
       "min_count": 0

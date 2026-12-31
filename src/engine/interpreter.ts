@@ -1,3 +1,4 @@
+import {floorRemainder} from '../languages/numericPolicy';
 import {LexicalScope} from './lexicalScope';
 import type {FunctionModule,FunctionOwners} from '../languages/project';
 import {objectLayout,type Instance,type Block,type Method} from './objects';
@@ -18,8 +19,10 @@ export type CustomLookup = (block: string) => CustomSim | undefined;
 
 /** Deterministic interpreter: records one ExecutionStep (with a memory snapshot) per executed block. */
 export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () => undefined, inputs: string[] = [], external: Set<string> | boolean = false, files:ReadonlyMap<string,string>=new Map(),rootLabel="main()",policy:CollectionPolicy={assignment:'share'},
-  modules?:{owners:FunctionOwners;entryModule:FunctionModule}): ExecutionStep[] {
+  modules?:{owners:FunctionOwners;entryModule:FunctionModule},language?:string): ExecutionStep[] {
   let nextInput = 0,randomState=1;
+  let callId=0;
+  let activeCall:ExecutionStep['call'];
   let concatenated=0;
   const add=(a:Scalar,b:Scalar):Scalar=>{
     if(typeof a==='number'&&typeof b==='number')return a+b;
@@ -211,6 +214,9 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         const caller=vars;
         vars=new LexicalScope(e.name,definingScope(fn,scope),fn.body);
         fn.params.forEach((p,i)=>vars.set(p,args[i]));
+        const outerCall=activeCall;
+        activeCall={id:++callId,name:e.name,parent:outerCall?.id,depth:(outerCall?.depth??-1)+1,
+          arguments:args.slice(0,8).map(a=>typeof a==='object'?a.ref:String(a).slice(0,40)).join(', ')+(args.length>8?', …':'')};
         stack.push(e.name+'()');
         scopes.push(e.name);
         try{
@@ -220,6 +226,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           if(error instanceof ReturnSignal)return error.value;
           throw error;
         }finally{
+          activeCall=outerCall;
           scopes.pop();
           stack.pop();
           vars=caller;
@@ -233,7 +240,16 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         switch (e.op) {
           case '+': return add(a,b);
           case '-': return num(a) - num(b); case '*': return num(a) * num(b);
-          case '/': return !num(b) ? 0 : Number.isInteger(a) && Number.isInteger(b) ? Math.trunc(num(a) / num(b)) : num(a) / num(b); case '%': return num(b) ? num(a) % num(b) : 0;
+          case '/':
+            if(!num(b))throw Error('Division by zero. Check the divisor or use Native Run for runtime-specific behavior.');
+            return Number.isInteger(a)&&Number.isInteger(b)?Math.trunc(num(a)/num(b)):num(a)/num(b);
+          case '%': {
+            const divisor=num(b);
+            if(!divisor)throw Error('Modulo by zero. Check the divisor.');
+            const remainder=num(a)%divisor;
+            const floorModulo=floorRemainder(language);
+            return floorModulo&&remainder!==0&&Math.sign(remainder)!==Math.sign(divisor)?remainder+divisor:remainder;
+          }
           case '<': return +(a < b); case '>': return +(a > b); case '<=': return +(a <= b); case '>=': return +(a >= b);
           case '!=': return +(a !== b); case 'and': return +(truthy(a) && truthy(b)); case 'or': return +(truthy(a) || truthy(b));
           default: return +(a === b);
@@ -268,6 +284,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     const variables: VariableEntry[] = [...vars.visible()].map(([name,v,scope]) => ({name,scope, changed: changed.includes(name),
       type: typeof v === 'number' ? (Number.isInteger(v) ? 'int' : 'float') : typeof v === 'string' ? 'str' : 'list',
       value:typeof v==='object'&&moved.has(v)?'moved':show(v),
+      ...(pointers.has(name)&&v==='&'+pointers.get(name)?{pointerTarget:pointers.get(name)}:{}),
       ref:typeof v==='object'&&!moved.has(v)?v.ref:undefined }));
     const h:HeapObject[]=[];
     for(const [id,items] of heap){
@@ -281,18 +298,20 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     return { variables, heap: h, slotsUsed: variables.length + h.reduce((n, o) => n + o.items.length, 0) };
   };
   let lastOutput: string[] = [];
+  let loopDepth=0;
   const emit = (s: Stmt, label: string, changed: string[] = []) => {
     if (steps.length >= limit) throw new StepLimit('step limit');
     // Output is append-only. Share unchanged prefixes between adjacent steps.
     if (out.length !== lastOutput.length) lastOutput = [...out];
-    steps.push({ plot,index: steps.length, blockId: s.id, label, stack: [...stack], memory: snap(changed), output: lastOutput });
+    steps.push({ ...(activeCall?{call:activeCall}:{}),...(loopDepth?{inLoop:true}:{}),plot,index: steps.length, blockId: s.id, label, stack: [...stack], memory: snap(changed), output: lastOutput });
   };
   /** Runs a loop body; `break` leaves the loop, `continue` skips to the next round. Returns true when the loop should stop. */
   const body = (ss: Stmt[], frame: string): boolean => {
+    loopDepth++;
     stack.push(frame);
     try { exec(ss); return false; }
     catch (e) { if (e instanceof Signal) return e.kind === 'break'; throw e; }
-    finally { stack.pop(); }
+    finally { stack.pop();loopDepth--; }
   };
   // A loop can run without emitting a step (e.g. nested empty repeats).
   let budget = Math.max(10000, limit * 100);

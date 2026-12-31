@@ -24,7 +24,7 @@ export function Coach({ steps, index, onSeek, onView, onSample, explanation, com
   return <section className="coach">
     <div className="lesson">
       <div className="eyebrow">Guided trace <span>{index + 1} / {steps.length}</span></div>
-      <progress value={index + 1} max={steps.length || 1}/>
+      <progress aria-label="Trace position" value={index + 1} max={steps.length || 1}/>
       <h2>{current ? current.label : 'Follow the program'}</h2>
       <p>{explanation ?? (next ? 'Step through the blocks and watch each line change the program.' : 'Build a program or try a sample below.')}</p>
       <div className="coach-actions">

@@ -11,6 +11,8 @@ export interface Menu { label: string; items: MenuItem[] }
 export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [pos, setPos] = useState({ left: 0, top: 0 });
+  const triggers=useRef<(HTMLButtonElement|null)[]>([]);
+  const last=useRef(false);
   const panel=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLElement|null>(null);
   useLayoutEffect(()=>{
@@ -22,11 +24,34 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
     const overlays=document.querySelectorAll<HTMLElement>('.blocklyWidgetDiv,.blocklyDropDownDiv,.blocklyTooltipDiv,.blocklyFlyout,.blocklyContextMenu');
     const muted=Array.from(overlays).filter(el=>!el.hasAttribute('inert'));
     for(const el of muted)el.setAttribute('inert','');
-    const items=Array.from(panel.current!.querySelectorAll<HTMLElement>('[role=menuitem]'));
-    items[0]?.focus();
+    const items=Array.from(panel.current!.querySelectorAll<HTMLElement>('[role=menuitem],[role=menuitemcheckbox]'));
+    items[last.current?items.length-1:0]?.focus();
+    last.current=false;
+    const reposition=()=>{
+      if(compact||!trigger.current||!panel.current)return;
+      const r=trigger.current.getBoundingClientRect();
+      setPos({left:Math.max(4,Math.min(r.left,window.innerWidth-panel.current.offsetWidth-6)),top:r.bottom+2});
+      panel.current.style.maxHeight=Math.max(60,window.innerHeight-r.bottom-10)+'px';
+    };
+    reposition();
+    window.addEventListener('resize',reposition);
     const key=(e:KeyboardEvent)=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(null);trigger.current?.focus();}
-      if(e.key==='Tab')setOpen(null);
+      if(e.key==='Tab'){
+        if(compact){
+          const controls=Array.from(panel.current!.querySelectorAll('button'));
+          const index=controls.indexOf(document.activeElement as HTMLButtonElement);
+          e.preventDefault();
+          controls[(index+(e.shiftKey?-1:1)+controls.length)%controls.length].focus();
+        }else{trigger.current?.focus();setOpen(null);}
+        return;
+      }
+      if(!compact&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){
+        e.preventDefault();e.stopPropagation();
+        const index=(open+(e.key==='ArrowRight'?1:-1)+menus.length)%menus.length;
+        const el=triggers.current[index];if(el)show(index,el);
+        return;
+      }
       if(items.length&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
         e.preventDefault();
         const index=items.indexOf(document.activeElement as HTMLElement);
@@ -35,15 +60,16 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
     };
     window.addEventListener('keydown',key,true);
     return ()=>{
+      window.removeEventListener('resize',reposition);
       window.removeEventListener('keydown',key,true);
       document.body.classList.remove('graft-menu-open');
       for(const el of muted)el.removeAttribute('inert');
     };
   },[open,compact]);
   const show = (i: number, el: HTMLElement) => { trigger.current=el; const r = el.getBoundingClientRect(); setPos({ left: Math.max(4, Math.min(r.left, window.innerWidth - 260)), top: r.bottom + 2 }); setOpen(i); };
-  const run = (it: MenuItem) => { setOpen(null); it.onClick(); };
+  const run = (it: MenuItem) => { setOpen(null);trigger.current?.focus(); it.onClick(); };
   const item = (it: MenuItem) => (
-    <button key={it.label} role="menuitem" onClick={() => run(it)}>
+    <button key={it.label} role={it.checked===undefined?'menuitem':'menuitemcheckbox'} aria-checked={it.checked} onClick={() => run(it)}>
       <span className="mi">{it.icon ? <Icon d={ICONS[it.icon]} size={16} /> : <i className="mi-gap" />}{it.label}</span>
       {it.checked !== undefined ? (it.checked ? <Icon d={ICONS.check} size={14} /> : null) : it.kbd && <kbd>{it.kbd}</kbd>}
     </button>);
@@ -54,8 +80,8 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
       <strong className="brand">Graft</strong>
       {open !== null && createPortal(<div className="graft-menu-layer">
         <div className="backdrop" onClick={() => setOpen(null)} />
-        <div className="msheet" ref={panel} role="menu">
-          <div className="msheet-head"><b>Menu</b><button aria-label="Close menu" onClick={() => setOpen(null)}><Icon d={ICONS.close} size={18} /></button></div>
+        <div className="msheet" ref={panel} role="menu" aria-label="Main menu">
+          <div className="msheet-head"><b>Menu</b><button aria-label="Close menu" onClick={() => {setOpen(null);trigger.current?.focus();}}><Icon d={ICONS.close} size={18} /></button></div>
           {menus.map((m) => <div key={m.label} className="msheet-group"><div className="lbl">{m.label}</div>{m.items.map(item)}</div>)}
         </div></div>,document.body)}
     </nav>);
@@ -69,11 +95,15 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
       </svg>Graft</strong>
       {menus.map((m, i) => (
         <div key={m.label} className="menu">
-          <button className={open === i ? 'on' : ''} aria-haspopup="menu" aria-expanded={open === i}
+          <button ref={el=>{triggers.current[i]=el;}} onKeyDown={e=>{
+            if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+              e.preventDefault();last.current=e.key==='ArrowUp';show(i,e.currentTarget);
+            }
+          }} className={open === i ? 'on' : ''} aria-haspopup="menu" aria-expanded={open === i}
             onClick={(e) => (open === i ? setOpen(null) : show(i, e.currentTarget))} onMouseEnter={(e) => open !== null && show(i, e.currentTarget)}>{m.label}</button>
         </div>))}
       {open !== null && createPortal(<div className="graft-menu-layer">
         <div className="backdrop clear" onClick={() => setOpen(null)} />
-        <div className="dropdown" ref={panel} role="menu" style={{ left: pos.left, top: pos.top }}>{menus[open].items.map(item)}</div></div>,document.body)}
+        <div className="dropdown" ref={panel} role="menu" aria-label={menus[open].label} style={{ left: pos.left, top: pos.top }}>{menus[open].items.map(item)}</div></div>,document.body)}
     </nav>);
 }

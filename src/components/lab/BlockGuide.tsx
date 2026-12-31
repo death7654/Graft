@@ -10,7 +10,7 @@ function simulate(source:string,lang:LanguageConfigJSON){
   try{
     const {prog,error}=parseCode(source,lang);
     if(!prog) return {error:error?.msg||'Could not parse the example.'};
-    const trace=runProgram(prog,400,simLookup,[],false,undefined,undefined,lang.collections);
+    const trace=runProgram(prog,400,simLookup,[],false,undefined,undefined,lang.collections,undefined,lang.id);
     const output=trace[trace.length-1]?.output;
     if(trace.length>=400||trace.some(s=>/Skipped |not simulated/.test(s.label))||!output?.length)
       return {error:'This example needs a complete simulation with printed output.'};

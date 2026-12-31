@@ -1,0 +1,3 @@
+[
+  "@tracked\nclass Store {\n  static { this.ready = true; }\n  get size() { return 1; }\n}"
+]

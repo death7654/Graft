@@ -55,6 +55,8 @@ for(const {id} of BUILTIN){
 }
 afterAll(()=>rmSync(dir,{recursive:true,force:true,maxRetries:3}));
 const programs: Record<string, Stmt[]> = {
+  signedRemainder: [set('dividend', n(-5)), set('divisor', n(3)), print(bin('%', v('dividend'), v('divisor')))],
+
   sample: [set('total', n(0)), rep(n(4), [set('total', bin('+', v('total'), n(2))), push('nums', v('total'))]), iff(bin('>', v('total'), n(5)), [print(v('total'))]),
     print({ k: 'len', a: v('nums') }), print({ k: 'idx', a: v('nums'), b: n(2) })],
   nested: [set('count', n(0)), loopFor('a', n(0), n(5), [iff(bin('==', bin('%', v('a'), n(2)), n(0)), [cont()]), loopFor('b', n(0), n(4), [iff(bin('>', v('b'), n(2)), [brk()]), chg('count', n(1)), set('last', v('b'))])]),
@@ -91,8 +93,38 @@ const run = (lang: string, code: string): string => {
   return execFileSync(exe).toString().replace(/\r\n/g, '\n');
 };
 
+import {lessons,evaluateLesson} from '../src/components/learn/curriculum';
+
+it.skipIf(!TOOL.r)('preserves fractional division in R',{timeout:30000},()=>{
+  const code=generate([print(bin('/',n(5.5),n(2)))],BUILTIN.find(l=>l.id==='r')!).lines.map(l=>l.text).join('\n');
+  expect(run('r',code+'\n').trimEnd()).toBe('2.75');
+});
+
 describe('generated code behaves like the simulator', () => {
   for(const lang of BUILTIN){
+    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('guided examples in '+lang.id,{timeout:120000},()=>{
+      for(const lesson of lessons(lang).filter(l=>l.build)){
+        const result=evaluateLesson(lesson,lang,4);
+        expect(result.error,lesson.title).toBeUndefined();
+        try{
+          expect(run(lang.id,result.source!).trimEnd(),lesson.title).toBe(result.output!.join('\n'));
+        }catch(e){throw Error(lesson.title+'\n'+result.source+'\n'+String(e));}
+      }
+    });
+    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('translation from Python and R into '+lang.id,{timeout:60000},()=>{
+      const python=parseCode('total = 0\nfor i in range(5):\n    total = total + i\nprint(total)',BUILTIN.find(l=>l.id==='python')!);
+      expect(python.error).toBeUndefined();
+      const original:Stmt[]=[
+        ...python.prog!,
+        {kind:'custom',block:'r.right_assign',id:I(),fields:{name:'dividend'},inputs:{value:n(-5)},bodies:{}},
+        print(bin('%',v('dividend'),n(3)))
+      ];
+      const result=generate(original,lang,{hasMain:true});
+      const code=result.lines.map(line=>line.text).join('\n')+'\n';
+      const floor=['python','ruby','lua','r'].includes(lang.id);
+      expect(run(lang.id,code).trimEnd(),code).toBe(floor?'10\n1':'10\n-2');
+      expect(original.at(-2)?.kind).toBe('custom');
+    });
     it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('nested cell in '+lang.id,{timeout:60000},()=>{
       const program:Stmt[]=[
         {kind:'custom',block:lang.id+'.nested_array',id:I(),fields:{name:'grid',items:'[[1,-2],[3,4]]'},inputs:{},bodies:{}},
@@ -104,7 +136,7 @@ describe('generated code behaves like the simulator', () => {
   }
   for (const [name, prog] of Object.entries(programs)) for (const lang of BUILTIN) {
     it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])(`${name} in ${lang.id}`, {timeout:60000}, () => {
-      const want = (runProgram(prog, 5000).at(-1)?.output ?? []).join('\n');
+      const want = (runProgram(prog,5000,undefined,[],false,undefined,undefined,lang.collections,undefined,lang.id).at(-1)?.output ?? []).join('\n');
       const g = generate(prog, lang);
       if (name === 'text' && lang.id === 'c' && g.warnings.length) { /* C cannot join text; this program only compares/prints it */ }
       const code = g.lines.map((l) => l.text).join('\n') + '\n';

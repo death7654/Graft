@@ -1,0 +1,4 @@
+[
+  "@interface Mark {}\n@Mark sealed class Base permits Child {\n    static { System.out.println(0); }\n    Base() {}\n    void read() throws Exception { synchronized(this) { System.out.println(1); } }\n}\nfinal class Child extends Base {}",
+  "module sample { requires java.base; }"
+]

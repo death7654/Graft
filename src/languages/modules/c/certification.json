@@ -1,0 +1,3 @@
+[
+  "#define STEP(x) ((x)+1)\n#ifdef STEP\n_Alignas(16) int buffer[4];\n#endif\nstruct Pair { int x; };\nint sum(int *p, ...) { struct Pair a = { .x = 2 }; return STEP(*p) + a.x; }"
+]

@@ -4,23 +4,24 @@ import type { Complexity } from '../../analysis/complexity';
 import type { Concept, Line } from '../../analysis/explain';
 import type { Issue } from '../../analysis/lint';
 
-export function ComplexityPanel({ c, steps }: { c: Complexity; steps: number }) {
+export function ComplexityPanel({ c, steps, open }: { open?:()=>void; c: Complexity; steps: number }) {
   const [size, setSize] = useState(8);
   const end = growth(c, size * 2);
   const mid = growth(c, size);
   const chart = end && Number.isFinite(end) ? Array.from({ length: 81 }, (_, i) => {
     const work = growth(c, Math.max(1, size * i / 40)) ?? 0;
-    return (i * 3 + 8) + ',' + (108 - 96 * work / end);
+    return (i * 3 + 8) + ',' + (108 - 96 * (work / end));
   }).join(' ') : '';
   return <div>
     <div className="chips"><div><span>Time</span><b>{c.time}</b></div><div><span>Space</span><b>{c.space}</b></div></div>
+    {open&&<button className="btn" onClick={open}>Measure growth and inspect hotspots</button>}
     <div className="lbl">What if the input doubles?</div>
     {chart && mid && end ? <>
       <svg viewBox="0 0 256 132" className="chart" role="img" aria-label={'Estimated work for ' + c.time}>
         {[12, 44, 76, 108].map(y => <path key={y} d={'M8 ' + y + ' H248'} stroke="var(--line)"/>)}
         <path d="M128 12V108" stroke="var(--mute)" strokeDasharray="3 4"/>
         <polyline points={chart} fill="none" stroke="var(--acc)" strokeWidth="2.5"/>
-        <circle cx={128} cy={108 - 96 * mid / end} r="4" fill="var(--acc)"/>
+        <circle cx={128} cy={108 - 96 * (mid / end)} r="4" fill="var(--acc)"/>
         <g fill="var(--mute)" fontSize="10"><text x="8" y="124">1</text><text x="128" y="124" textAnchor="middle">{size}</text><text x="248" y="124" textAnchor="end">{2 * size}</text></g>
       </svg>
       <label className="scale">Input n = {size}<input type="range" min="2" max="32" value={size} onChange={e => setSize(+e.target.value)} /></label>

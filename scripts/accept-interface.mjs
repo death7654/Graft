@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'vite';
+import {chromium} from 'playwright-core';
+
+const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0,strictPort:false,hmr:false,open:false},
+  define:{'import.meta.env.VITE_MIN_LOADING_DURATION_MS':'"0"'}});
+let browser;
+try{
+  await server.listen();
+  browser=await chromium.launch({channel:process.env.GRAFT_BROWSER??'chrome'});
+  const page=await browser.newPage({viewport:{width:1440,height:960}});
+  const errors=[];
+  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+  page.setDefaultTimeout(15000);
+  const base=server.resolvedUrls.local[0];
+  const button=(name)=>page.getByRole('button',{name,exact:true});
+  const theme=async id=>page.waitForFunction(id=>document.documentElement.dataset.theme===id,id);
+  await page.goto(base);
+  await page.locator('.blockly-host .blocklySvg').first().waitFor();
+  const menu=page.locator('.menubar .menu button');
+  await menu.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await page.locator('.dropdown').waitFor();
+  assert(await page.evaluate(()=>document.activeElement.closest('[role=menu]')!==null));
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await menu.nth(1).getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Escape');
+  assert(await menu.nth(1).evaluate(el=>document.activeElement===el));
+  await page.evaluate(()=>{
+    const overlay=document.createElement('button');
+    overlay.id='overlay-probe';
+    overlay.className='blocklyWidgetDiv';
+    overlay.style.cssText='position:fixed;inset:0;display:block;z-index:999999;pointer-events:none';
+    document.body.append(overlay);
+  });
+  await button('View').click();
+  const appearance=page.getByRole('menuitem',{name:'Appearance',exact:true});
+  assert(await appearance.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    const overlay=document.getElementById('overlay-probe');
+    return overlay.inert&&getComputedStyle(overlay).visibility==='hidden'&&el.contains(document.elementFromPoint(r.left+10,r.top+10));
+  }));
+  await appearance.click();
+  await page.evaluate(()=>document.getElementById('overlay-probe').remove());
+  for(const [name,id] of Object.entries({Dark:'dark-plus',Light:'light-plus',Midnight:'midnight',Paper:'paper',Contrast:'contrast'})){
+    await page.locator('.palette-grid').getByRole('button',{name,exact:true}).click();
+    await theme(id);
+    const ratio=await page.evaluate(()=>{
+      const lum=rgb=>{
+        const channels=rgb.match(/\d+/g).slice(0,3).map(v=>v/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+        return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
+      };
+      const css=getComputedStyle(document.body);
+      const a=lum(css.color),b=lum(css.backgroundColor);
+      return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    });
+    assert(ratio>=4.5,name+' body contrast '+ratio);
+    console.log(name,'body contrast',ratio.toFixed(2));
+  }
+  await button('System').click();
+  await page.emulateMedia({colorScheme:'dark'});await theme('dark-plus');
+  await page.emulateMedia({colorScheme:'light'});await theme('light-plus');
+  await button('Paper').click();await theme('paper');
+  const sliders=page.locator('.appearance input[type=range]');
+  for(const slider of [sliders.first(),sliders.last()])await slider.press('ArrowRight');
+  await page.getByLabel('Reduce motion').check();
+  await page.getByLabel('Compact navigation').check();
+  await page.getByRole('separator',{name:'Resize side panel'}).press('ArrowRight');
+  await page.waitForFunction(()=>document.querySelector('.sidebar')?.offsetWidth===294);
+  await page.locator('.divider').press('ArrowLeft');
+  await page.keyboard.press('Control+Shift+f');
+  await page.locator('.navbar').waitFor({state:'hidden'});
+  await button('Exit focus mode').click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('graft-layout-v1')||'{}').width===294);
+  await page.reload();
+  await page.locator('.blockly-host .blocklySvg').first().waitFor();
+  await theme('paper');
+  assert.equal(await page.locator('.ed-input').first().evaluate(e=>getComputedStyle(e).fontSize),'16px');
+  assert.equal(await page.locator('.divider').getAttribute('aria-valuenow'),'56');
+  assert.equal(await page.locator('.app').getAttribute('data-compact'),'true');
+  await page.locator('.navbar').getByRole('button',{name:'Learn',exact:true}).click();
+  await button('Lessons').click();
+  const study=page.locator('.study');
+  await study.getByRole('button',{name:'Show solution'}).click();
+  assert.match(await study.innerText(),/0 \/ 8 solved/);
+  await button('Try again').click();
+  await study.locator('textarea').fill('6');
+  await button('Check prediction').click();
+  assert.match(await study.innerText(),/1 \/ 8 solved/);
+  await study.getByLabel('Choose lesson').selectOption({label:'6. Unwind a factorial'});
+  await study.locator('textarea').fill('24');
+  await button('Check prediction').click();
+  assert.equal(await study.locator('.call-tree button').count(),4);
+  await study.locator('.call-tree button').last().click();
+  assert.equal(await study.locator('.call-tree button').last().getAttribute('aria-current'),'step');
+  await button('Next lesson →').click();
+  await button('Check repair').click();
+  assert.match(await study.innerText(),/Input 1 printed 2/);
+  await study.getByLabel('Loop comparison').selectOption('<');
+  await button('Check repair').click();
+  assert.match(await study.innerText(),/3 \/ 8 solved/);
+  await page.reload();
+  await page.locator('.navbar').getByRole('button',{name:'Learn',exact:true}).click();
+  await button('Lessons').click();
+  assert.match(await study.innerText(),/3 \/ 8 solved/);
+  console.log('PASS prediction, replay, recursion, repair and persisted progress');
+  await page.goto(base+'splash.html');
+  await theme('paper');
+  assert.equal(await page.locator('.loading-track').evaluate(e=>getComputedStyle(e,'::after').animationName),'none');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base);
+  await button('Menu').click();
+  await page.getByRole('menuitem',{name:'Appearance',exact:true}).click();
+  await page.locator('.appearance').waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await button('Close panel').click();
+  await page.locator('.appearance').waitFor({state:'hidden'});
+  assert.deepEqual(errors,[]);
+  console.log('PASS desktop and mobile browser layouts, keyboard navigation, overlays, preferences and splash');
+}finally{
+  await browser?.close();
+  await server.close();
+}

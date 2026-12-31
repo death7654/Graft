@@ -1,0 +1,3 @@
+[
+  "class Box\n  include Enumerable\n  def each(&block)\n    block.call(1)\n  end\n  alias visit each\n  class << self\n    def size\n      1\n    end\n  end\nend\ncase [1]\nin [x]\n  puts x\nend"
+]

@@ -1,3 +1,6 @@
+mod protocol;
+mod debugger;
+mod editor_lsp;
 mod packages;
 mod pack_transaction;
 mod contracts;
@@ -5,6 +8,7 @@ mod parser;
 mod runner;
 mod runtime_tools;
 mod workspace;
+mod git;
 #[cfg(windows)]
 mod job;
 
@@ -240,11 +244,13 @@ async fn run_native(app: AppHandle, request: runner::RunRequest) -> Result<runne
     let stamp = std::time::UNIX_EPOCH.elapsed().map_err(|e| e.to_string())?.as_nanos();
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join(format!("run-{stamp}"));
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let handle=app.clone();
+    let paused: debugger::Notify=Box::new(move |snapshot|handle.emit("debug-paused",snapshot).map_err(|e|e.to_string()));
     let live: runner::Live = std::sync::Arc::new(move |chunk: &str| {
         let _ = app.emit("run-output", chunk);
     });
     tauri::async_runtime::spawn_blocking(move || {
-        let result = runner::run(&request, &dir, live);
+        let result = runner::run(&request, &dir, live, paused);
         let _ = fs::remove_dir_all(&dir);
         result
     })
@@ -347,6 +353,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             workspace_ready,
             packages::installed_packages,
+            editor_lsp::editor_lsp,
             runtime_tools::installed_runtime_tools,
             contracts::language_block_modules,
             contracts::validate_block_report,
@@ -359,11 +366,13 @@ pub fn run() {
             save_text,
             save_project,
             pick_folder,
+            git::git_pick, git::git_action,
             list_projects,
             load_project, previous_project,
             remove_project,
             run_native,
             stop_native,
+            debugger::debug_step,
             check_syntax
         ])
         .run(tauri::generate_context!())

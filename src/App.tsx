@@ -1,3 +1,4 @@
+import {translationIssues} from './languages/translation';
 import {ProjectSession} from './services/projectSession';
 import type {OpenedProject} from './services/tauriBridge';
 import {archiveEntries,type ProjectEntry} from './services/sourceBytes';
@@ -38,6 +39,9 @@ import { runProgram } from './engine/interpreter';
 import { useLanguagePacks } from './hooks/useLanguagePacks';
 import { setCustomIndex, simLookup } from './languages/customInfo';
 import { openTextFiles, openFolder, packStore, saveText, workspace } from './services/tauriBridge';
+import {Course} from './components/learn/Course';
+import {History} from './components/learn/History';
+import {incomplete} from './components/learn/curriculum';
 import { ChallengePanel } from './components/learn/ChallengePanel';
 import { DebugExtras } from './components/debug/DebugExtras';
 import { breakpoints, registerBreakpointMenu } from './components/debug/breakpoints';
@@ -59,7 +63,8 @@ import { walkStmts, walkExpr, exprsOf } from './types/ast';
 import { buildProject, resolveModules, entryOf, type ImportMode, type SourceFile } from './languages/project';
 import { RunnerPanel } from './components/runner/RunnerPanel';
 import { Coach } from './components/learn/Coach';
-import { THEMES } from './themes';
+import {Appearance,useAppearance} from './components/layout/Appearance';
+import {initial as defaultGeometry,SidebarDivider,useGeometry} from './components/layout/Geometry';
 import { analyzeComplexity } from './analysis/complexity';
 import { explain } from './analysis/explain';
 import { lint } from './analysis/lint';
@@ -67,8 +72,7 @@ import { ComplexityPanel, LearnPanel, QualityPanel } from './components/analysis
 import type { PanelId, Stmt, WorkspaceLayout } from './types';
 
 const DEFAULT_LAYOUT: WorkspaceLayout = { swapped: false, split: 0.58, dock: ['learn', 'files', 'exec', 'tasks', 'bigo', 'mem', 'console', 'quality', 'native', 'projects', 'udf', 'lang', 'theme'] };
-const TITLES: Record<PanelId, string> = { exec: 'Run & Debug', native: 'Native Run', tasks: 'Challenges', udf: 'My Functions', projects: 'Projects', files: 'Explorer', mem: 'Memory', console: 'Console', learn: 'Learn', quality: 'Code Quality', bigo: 'Big-O', lang: 'Language', theme: 'Theme' };
-const stored = () => { try { return localStorage.getItem('theme') ?? 'light-plus'; } catch { return 'light-plus'; } };
+const TITLES: Record<PanelId, string> = { exec: 'Run & Debug', native: 'Native Run', tasks: 'Challenges', udf: 'My Functions', projects: 'Projects', files: 'Explorer', mem: 'Memory', console: 'Console', learn: 'Learn', quality: 'Code Quality', bigo: 'Big-O', lang: 'Language', theme: 'Appearance' };
 const storedLang = () => { try { return localStorage.getItem('graft-lang') ?? 'python'; } catch { return 'python'; } };
 registerBreakpointMenu();
 const storedFiles = (): { files: SourceFile[]; active: number } => {
@@ -96,11 +100,14 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     return () => window.clearTimeout(timer);
   }, [ready]);
   const [langId, setLangId] = useState(() => draft?.language ?? storedLang());
-  const [themeId, setThemeId] = useState(stored);
-  const [layout, setLayout] = useState<WorkspaceLayout>(DEFAULT_LAYOUT);
+  const {prefs,setPrefs,theme}=useAppearance();
+  const [geometry,setGeometry]=useGeometry();
+  const layout={...DEFAULT_LAYOUT,split:geometry.split,swapped:geometry.swapped};
   const [view, setView] = useState<PanelId | null>(null);
-  const [outputOpen,setOutputOpen]=useState(true);
-  const [display, setDisplay] = useState<'blocks' | 'split' | 'code'>('split');
+  const [focusMode,setFocusMode]=useState(false);
+  useEffect(()=>{if(view||mobile)setFocusMode(false);},[view,mobile]);
+  const {display,output:outputOpen}=geometry;
+  const setDisplay=useCallback((display:typeof geometry.display)=>setGeometry(g=>({...g,display})),[setGeometry]);
   const [tab, setTab] = useState<'blocks' | 'code'>('blocks');
   const [initial] = useState(() => {
     const data=draft??storedFiles();
@@ -125,7 +132,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const [focus, setFocus] = useState<string>();
   const [focusRequest,requestFocus]=useState(0);
 
-  const theme = THEMES.find((t) => t.id === themeId) ?? THEMES[0];
+
   const suffixes = useMemo(() => languageIndex(langs), [langs]);
   const [folderCatalog,setFolderCatalog]=useState<Record<string,string[]>>({});
   const [catalog,setCatalog]=useState<{lang:string;items:string[]}>({lang:'',items:[]});
@@ -179,7 +186,17 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const changeRoot = (r: string) => { setRoot(r); try { localStorage.setItem('graft-root', r); } catch { /* storage unavailable */ } };
   const [mode, setMode] = useState<ImportMode>(draft?.mode ?? 'import');
   const [shown, setShown] = useState(0);
-  const { outputs, warnings } = useMemo(() => buildProject(saved, active, lang, mode, projectName, graph), [saved, active, lang, mode, projectName, graph]);
+  const { outputs, warnings } = useMemo(() => {
+    const built=buildProject(saved,active,lang,mode,projectName,graph);
+    for(const file of graph.queue){
+      const source=langs.find(l=>l.id===file.appliedSource?.language);
+      if(source && source.id!==lang.id){
+        for(const issue of translationIssues(file.program,source,lang))
+          built.warnings.push(file.name+' ['+issue.severity+'] '+issue.message);
+      }
+    }
+    return built;
+  },[saved,active,lang,mode,projectName,graph,langs]);
   const entry = entryOf(saved, active, requiresStart(lang.id));
   const built = () => entry === active ? outputs : buildProject(saved, entry, lang, mode, projectName).outputs;
   const nativeFiles = useMemo(() => view === 'native' ? built() : outputs, [view, entry, outputs]);
@@ -197,7 +214,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       if (!external) walkStmts(full,s=>{ if (s.kind==='custom' && /\.(code|wrap)$/.test(s.block)) external=true; });
       return { steps: runProgram(full, 400, simLookup, simInput.split(/\s+/).filter(Boolean), external,
         new Map(other.map(f=>[f.path,f.text])),saved[active].hasMain&&requiresStart(lang.id)?'main()':'module',lang.collections,
-        mode==='import'&&lang.modules?graph:undefined), error: '' }; }
+        mode==='import'&&lang.modules?graph:undefined,lang.id), error: '' }; }
     catch (error) {
       // A malformed or unsupported program must not crash the React render tree.
       return { steps: [] as ReturnType<typeof runProgram>, error: error instanceof Error ? error.message : 'Program execution failed' };
@@ -206,12 +223,8 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const steps = execution.steps;
   useEffect(() => { if (execution.error) setToast(`Execution error: ${execution.error}`); }, [execution.error]);
   const cur = steps[idx];
-  const hasLoop = useMemo(() => {
-    let found = false;
-    walkStmts(full, s => { if (s.kind === 'for' || s.kind === 'while' || s.kind === 'repeat' ||
-      (s.kind === 'custom' && s.block.endsWith('.arr_each'))) found = true; });
-    return found;
-  }, [full]);
+  const [course,setCourse]=useState(false);
+  const hasLoop=steps.some(s=>s.inLoop);
   const cx = useMemo(() => analyzeComplexity(full), [full]);
   const q = useMemo(() => lint(full), [full, langs]);
   const ex = useMemo(() => explain(full), [full, langs]);
@@ -239,11 +252,6 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   useEffect(() => { try { localStorage.setItem('graft-lang', lang.id); } catch { /* storage unavailable */ } }, [lang.id]);
   useEffect(() => { void packStore.folder().then(setFolder); }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4500); return () => clearTimeout(t); }, [toast]);
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme.id; try { localStorage.setItem('theme', theme.id); } catch { /* storage unavailable */ }
-    let m = document.querySelector<HTMLMetaElement>('meta[name=theme-color]'); if (!m) { m = document.createElement('meta'); m.name = 'theme-color'; document.head.appendChild(m); }
-    m.content = theme.swatch[0];
-  }, [theme]);
   useEffect(() => { // phones need viewport-fit=cover for the safe-area padding used in the CSS
     let m = document.querySelector<HTMLMetaElement>('meta[name=viewport]'); if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); }
     if (!m.content) m.content = 'width=device-width, initial-scale=1'; if (!m.content.includes('viewport-fit')) m.content += ', viewport-fit=cover';
@@ -254,11 +262,12 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     return () => clearInterval(t);
   }, [playing, speed, steps]);
 
+  const [baseline,pin]=useState<import('./analysis/performance').Baseline>();
   const [lab,setLab]=useState<Mode|null>(null);
   const [navigate,setNavigate]=useState(false);
   const [symbolSearch]=useState(()=>new SymbolSearch());
   useEffect(()=>()=>symbolSearch.dispose(),[symbolSearch]);
-  const swap = useCallback(() => setLayout((l) => ({ ...l, swapped: !l.swapped })), []);
+  const swap = useCallback(() => setGeometry(l=>({...l,swapped:!l.swapped})), []);
   const step = useCallback(() => {
     if(needsStart)return startDialog.current?.showModal();
     setIdx(i=>Math.min(i+1,steps.length-1));
@@ -269,7 +278,10 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const seek = (i: number) => { setPlaying(false); setIdx(Math.max(-1, Math.min(i, steps.length - 1))); };
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (e.defaultPrevented||document.querySelector('dialog[open]')) return;
+      if ((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='f'&&!isMobile()){
+        e.preventDefault();setFocusMode(value=>!value);return;
+      }
       if ((e.ctrlKey||e.metaKey) && e.shiftKey && e.key.toLowerCase()==='l') {e.preventDefault();setPlaying(false);setLab('Architecture');return;}
       if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k') { e.preventDefault(); setNavigate(true); return; }
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); swap(); }
@@ -443,6 +455,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     setToast(String(error));return [];
   });
   const [projectEpoch,setProjectEpoch]=useState(0);
+  useEffect(()=>pin(undefined),[projectEpoch]);
   // File selection and parsing may outlive the originating workspace.
   const pendingTarget=useRef({projectEpoch,saved,other,lang,editProject});
   pendingTarget.current={projectEpoch,saved,other,lang,editProject};
@@ -818,17 +831,29 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     { label:'Lab',items:modes.map(mode=>({label:mode,onClick:()=>{setPlaying(false);setLab(mode);}})) },
     { label: 'View', items: [
       { label:'Navigate project',kbd:'Ctrl+K',onClick:()=>setNavigate(true) },
-      { label: 'Swap blocks & code', icon: 'swap', kbd: 'Ctrl+\\', onClick: swap }, { label: 'Reset layout', icon: 'reset', onClick: () => setLayout(DEFAULT_LAYOUT) },
-      { label: 'Side panel', icon: 'panel', checked: view !== null, onClick: () => setView((v) => (v ? null : 'exec')) } ] },
+      {label:'Appearance',icon:'theme',onClick:()=>{setFocusMode(false);setView('theme');}},
+      ...(!mobile?[{label:'Focus mode',kbd:'Ctrl+Shift+F',checked:focusMode,onClick:()=>setFocusMode(v=>!v)}]:[]),
+      { label: 'Swap blocks & code', icon: 'swap', kbd: 'Ctrl+\\', onClick: swap }, { label: 'Reset layout', icon: 'reset', onClick: () => {setGeometry(defaultGeometry);setFocusMode(false);setPrefs({...prefs,compact:false});} },
+      { label: 'Side panel', icon: 'panel', checked: view !== null, onClick: () => {setFocusMode(false);setView(v=>v?null:'exec');} } ] },
     { label: 'Run', items: [{ label: 'Run', icon: 'play', kbd: 'F5', onClick: play }, { label: 'Step', icon: 'step', kbd: 'F10', onClick: step }, { label: 'Step back', icon: 'stepBack', onClick: back },
       { label: 'Pause', icon: 'pause', onClick: () => setPlaying(false) }, { label: 'Reset', icon: 'reset', kbd: 'Shift+F5', onClick: reset }] },
   ];
 
+  const practice=(program:Stmt[])=>{
+    const names=new Set(saved.map(f=>f.name.toLowerCase()));
+    let i=1;
+    while(names.has('practice_'+i))i++;
+    if(!insertFile({name:'practice_'+i,program:structuredClone(program),hasMain:requiresStart(lang.id)})){
+      setToast('Could not add the practice file.');
+      return;
+    }
+    setLab(null);reset();setDisplay('split');setTab('blocks');setView(null);
+  };
   const side: Record<PanelId, React.ReactNode> = {
     exec: <><ExecutionVisualizer steps={steps} idx={idx} speed={speed} onSpeed={setSpeed} onSeek={seek} />
       <TraceTools steps={steps} idx={idx} seek={seek} />
       <DebugExtras mem={cur?.memory} input={simInput} onInput={setSimInput} /> </>,
-    native: requiresStart(lang.id)&&!saved[entry].hasMain ? <button onClick={()=>{if(active!==entry)show(saved,entry);startDialog.current?.showModal();}}>Choose start point</button> : <><p className="hint">Build entry &middot; {saved[entry].name}</p><RunnerPanel original={saved[entry].original?.path} sources={sources} extra={extra} stdin={simInput} onStdin={setSimInput} key={lang.id} langId={lang.id} entry={nativeFiles[0].name} lines={nativeFiles[0].lines} expected={entry !== active || execution.error ? undefined : (steps[steps.length - 1]?.output ?? []).join('\n')} onError={(id) => { reset(); if (entry !== active) show(saved, entry); setFocus(id); }} /></>,
+    native: requiresStart(lang.id)&&!saved[entry].hasMain ? <button onClick={()=>{if(active!==entry)show(saved,entry);startDialog.current?.showModal();}}>Choose start point</button> : <><p className="hint">Build entry &middot; {saved[entry].name}</p><RunnerPanel original={saved[entry].original?.path} sources={sources} extra={extra} stdin={simInput} onStdin={setSimInput} key={lang.id} langId={lang.id} entry={nativeFiles[0].name} lines={nativeFiles[0].lines} expected={entry !== active || execution.error || steps.length>=400 || steps.some(s=>/Skipped |not simulated|Native Run/.test(s.label)) ? undefined : (steps[steps.length - 1]?.output ?? []).join('\n')} onError={(id) => { reset(); if (entry !== active) show(saved, entry); setFocus(id); }} /></>,
     projects: <><div className="form entry-settings">
       <label>Build and run from
         <select value={saved.findIndex(f => f.entry)} onChange={e => {
@@ -866,14 +891,21 @@ export default function App({ draft }: { draft?: Draft } = {}) {
         }}/></label>
       </div></>,
     udf: <UdfPanel api={udfs} onUse={useFunction} />,
-    tasks: <ChallengePanel looped={hasLoop} output={(steps[steps.length - 1]?.output ?? []).join('\n')} />,
-    mem: <MemoryVisualizer mem={cur?.memory} prev={steps[idx - 1]?.memory} />,
+    tasks: <ChallengePanel key={lang.id} language={lang.id} problem={execution.error||incomplete(steps)} looped={hasLoop} output={(steps[steps.length - 1]?.output ?? []).join('\n')} />,
+    mem: <><History steps={steps} index={idx} seek={i=>{setPlaying(false);seek(i);}}/>
+      <MemoryVisualizer mem={cur?.memory} prev={steps[idx - 1]?.memory} /></>,
     console: <>{cur?.plot&&<VectorPlot values={cur.plot}/>}<pre className="console">{(cur?.output ?? []).join('\n') || 'Output appears here when your program prints.'}</pre></>,
-    learn: <><button className="btn" onClick={()=>{setPlaying(false);setLab('Block guide');}}>{lang.name} block guide</button><Coach key={active + '-' + load.n} steps={steps} index={idx} onSeek={seek} onView={setView} onSample={sample}
-      complexity={cx.time} explanation={ex.items.find(x => x.id === cur?.blockId)?.text}/>
-      <details className="walkthrough"><summary>Full walkthrough</summary><LearnPanel items={ex.items} concepts={ex.concepts} active={cur?.blockId} label={cur?.label} onFocus={setFocus} /></details></>,
+    learn: <>
+      <div className="learn-switch" role="group" aria-label="Learning mode">
+        <button aria-pressed={!course} onClick={()=>setCourse(false)}>My program</button>
+        <button aria-pressed={course} onClick={()=>{setPlaying(false);setCourse(true);}}>Lessons</button>
+      </div>
+      {course?<Course key={lang.id} lang={lang} packs={langs} practice={practice}/>:<>
+      <button className="btn"  onClick={()=>{setPlaying(false);setLab('Block guide');}}>{lang.name} block guide</button><Coach key={active + '-' + load.n} steps={steps} index={idx} onSeek={seek} onView={setView} onSample={sample}
+      complexity={cx.time} explanation={ex.items.find(x => x.id === (cur?.blockId??focus))?.text}/>
+      <details className="walkthrough"><summary>Full walkthrough</summary><LearnPanel items={ex.items} concepts={ex.concepts} active={cur?.blockId} label={cur?.label} onFocus={setFocus} /></details></>}</>,
     quality: <QualityPanel q={q} onFocus={setFocus} />,
-    bigo: <ComplexityPanel c={cx} steps={steps.length} />,
+    bigo: <ComplexityPanel open={()=>{setPlaying(false);setLab('Experiments');}} c={cx} steps={steps.length} />,
     lang: <div className="list">
       {langs.map((l) => <button key={l.id} className={`item ${l.id === lang.id ? 'on' : ''}`} onClick={() => switchLanguage(l.id)}>{l.name}<small>.{l.fileExtension}</small>{isUser(l.id) && <em className="tag">{isBuiltin(l.id) ? 'edited' : 'pack'}</em>}</button>)}
       <div className="packinfo">
@@ -893,9 +925,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       <button className="item link" onClick={exportPack}><Icon d={ICONS.download} size={16} />Export this packÃ¢â‚¬Â¦</button>
       <p className="hint">Drop .json packs anywhere on the window.{folder ? ` Desktop packs are stored in ${folder}.` : ''}</p>
       {problems.map((x) => <p key={x} className="err small">{x}</p>)}</div>,
-    theme: <div className="list">{THEMES.map((t) => (
-      <button key={t.id} aria-pressed={t.id===theme.id} className={`item ${t.id === theme.id ? 'on' : ''}`} onClick={() => setThemeId(t.id)}>
-        <i className="sw" style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }} />{t.name}</button>))}</div>,
+    theme: <Appearance value={prefs} change={setPrefs}/>,
   };
 
   const startAt=(index:number,name?:string)=>{
@@ -924,7 +954,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   ];
 
   return (
-    <div className="app" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void dropFiles(e.dataTransfer.files); } }}>
+    <div className="app" data-compact={prefs.compact} data-focus={!mobile&&focusMode} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void dropFiles(e.dataTransfer.files); } }}>
       <div className="titlebar">
         <div className="masthead" data-tauri-drag-region>
           {hasWindowControls && isMac && <WindowControls />}
@@ -966,11 +996,12 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       </div></div>
       {!mobile && <StartHere canRun={!!steps.length} onExample={() => sample()} onRun={play} onStep={step} onGuide={() => { setPlaying(false); setLab('Block guide'); }} />}
       <div className="shell">
-        {!mobile && <ActivityBar order={layout.dock} active={view} titles={TITLES} onSelect={select} onReorder={(dock) => setLayout((l) => ({ ...l, dock }))} />}
-        {!mobile && view && <div className="sidebar"><div className="sidehead"><Icon d={ICONS[view]} size={14} />{TITLES[view]}<span className="spacer" />
-          <button aria-label="Close panel" title="Close panel" onClick={() => setView(null)}><Icon d={ICONS.close} size={14} /></button></div><div className="sidebody">{side[view]}</div></div>}
-        <div className="editor">
-          <SplitView swapped={layout.swapped} split={layout.split} onSplit={(split) => setLayout((l) => ({ ...l, split }))} single={mobile ? tab : display === 'split' ? null : display}
+        {!mobile && <ActivityBar order={layout.dock} active={view} titles={TITLES} onSelect={select} />}
+        {!mobile && view && <aside aria-label={TITLES[view]} className="sidebar" style={{flexBasis:"min("+geometry.width+"px,42vw)"}}><div className="sidehead"><Icon d={ICONS[view]} size={14} />{TITLES[view]}<span className="spacer" />
+          <button aria-label="Close panel" title="Close panel" onClick={() => setView(null)}><Icon d={ICONS.close} size={14} /></button></div><div className="sidebody">{side[view]}</div>
+          <SidebarDivider width={geometry.width} resize={width=>setGeometry(g=>({...g,width}))}/></aside>}
+        <div className="editor" role="main" aria-label="Workspace">
+          <SplitView swapped={layout.swapped} split={layout.split} onSplit={split=>setGeometry(g=>({...g,split}))} single={mobile ? tab : display === 'split' ? null : display}
             blocks={<div className="col"><div className="tabstrip codebar"><b className="pane-label">Blocks</b>{saved.map((f, i) => Math.abs(active - i) <= 12 && (i === active
               ? <span key={i} className="tab"><input aria-label="File name" value={f.name} size={Math.max(f.name.length, 4)} onChange={(e) => rename(e.target.value)} style={{ background: 'transparent', border: 0, color: 'inherit', font: 'inherit' }} />{saved.length > 1 && <button className="ibtn" title="Delete file (kept in Recent)" onClick={closeFile}>Ãƒâ€”</button>}</span>
               : <button key={i} className="ibtn" onClick={() => show(saved, i)}>{f.name}</button>))}<button className="ibtn" title="New file" onClick={addFile}>+</button><span className="spacer" />{editorCount>0&&<select className="output-choice" aria-label="Local code drafts" value=""
@@ -985,7 +1016,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
               </select>}{slot!=='current'&&<button className="ibtn" title="Another window saved first. This workspace has a separate local draft." onClick={browseWindows}>Window copy</button>}{storageError?<span role="alert">Autosave unavailable</span>:historySkipped&&
                 <span role="status">Draft saved without undo history. Local storage is full.</span>}
               <button className="ibtn" title="Open learning guide" onClick={() => select('learn')}><Icon d={ICONS.learn} size={16} /><span>Learn</span></button></div>
-              <div className="fill">{ready ? <BlocklyPane onPickBlock={id=>pickStatement(id)} onClear={()=>tryFile({kind:'clear'})} fileIndex={active} commands={commands} focusRequest={focusRequest} packages={packages} addPackage={name=>{const error=addLibrary(name);setToast(error??'Added '+name+' to '+saved[active].name);}} library={graph} lang={lang} packs={langs} themeId={theme.id} dark={theme.dark} activeId={cur?.blockId ?? focus} load={load} onProgram={setProgram} /> : <p className="hint">Loading languagesÃ¢â‚¬Â¦</p>}</div></div>}
+              <div className="fill">{ready ? <BlocklyPane onPickBlock={id=>pickStatement(id)} onClear={()=>tryFile({kind:'clear'})} fileIndex={active} commands={commands} focusRequest={focusRequest} packages={packages} addPackage={name=>{const error=addLibrary(name);setToast(error??'Added '+name+' to '+saved[active].name);}} library={graph} lang={lang} packs={langs} blockScale={prefs.blockScale} themeId={theme.id} dark={theme.dark} activeId={cur?.blockId ?? focus} load={load} onProgram={setProgram} /> : <p className="hint">Loading languages...</p>}</div></div>}
             code={<div className="col">
               {(viewing !== null || output !== outputs[0]) && <div className="tabstrip"><button onClick={() => { setViewing(null); setShown(0); }}>&larr; Editor</button>
                 <b>{viewing !== null ? other[viewing]?.path : output.name}</b></div>}
@@ -1000,7 +1031,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
                     if(mobile)setTab('blocks');
                   }} /> : <pre className="console">{output.lines.map((l) => l.text).join('\n')}</pre>}</div>
               {!mobile && <section className="live-output" data-open={outputOpen}>
-                <header><button className="output-toggle" aria-expanded={outputOpen} onClick={()=>setOutputOpen(v=>!v)}>
+                <header><button className="output-toggle" aria-expanded={outputOpen} onClick={()=>setGeometry(g=>({...g,output:!g.output}))}>
                   <Icon d={ICONS.foldOutput} size={15}/>Output</button><span>{cur ? 'Step ' + (idx + 1) : 'Press Run to watch your code work'}</span><button onClick={() => setView('console')}>{cur?.plot?'Plot in console':'Console'} {'\u2197'}</button></header>
                 {outputOpen&&<><pre aria-live="polite" data-empty={!cur?.output.length}>{cur?.output.length ? cur.output.slice(-4).join('\n') : 'Run the program to see its output here.'}</pre>
                 {!!cur?.memory.variables.length && <div className="values">{cur.memory.variables.slice(-8).map((v, i) => <button key={i} onClick={() => setView('mem')} className={v.changed ? 'changed' : ''}>{v.name} = {v.value}</button>)}</div>}
@@ -1009,18 +1040,19 @@ export default function App({ draft }: { draft?: Draft } = {}) {
             </div>} />
         </div>
         {mobile && view && <div className="msheet-panel">
-          <div className="grab" />
-          <div className="chips-row" role="tablist">{layout.dock.map((id) => <button key={id} role="tab" aria-selected={id === view} className={id === view ? 'on' : ''} onClick={() => setView(id)}><Icon d={ICONS[id]} size={15} />{TITLES[id]}</button>)}</div>
+          <button className="sheet-close" aria-label="Close panel" onClick={()=>setView(null)}>Close panel</button>
+          <div className="chips-row" role="group" aria-label="Panel">{layout.dock.map((id) => <button key={id} aria-pressed={id === view} className={id === view ? 'on' : ''} onClick={() => setView(id)}><Icon d={ICONS[id]} size={15} />{TITLES[id]}</button>)}</div>
           <div className="sidebody">{side[view]}</div></div>}
       </div>
       {mobile
         ? <nav className="bottomnav" aria-label="Main">{nav.map((n) => <button key={n.id} className={n.on ? 'on' : ''} aria-pressed={n.on} onClick={n.go}><Icon d={ICONS[n.icon]} size={20} /><span>{n.label}</span></button>)}</nav>
         : <footer className="statusbar">
           <span className="execution-state" data-running={playing}>{steps.length ? `Step ${Math.max(idx + 1, 0)}/${steps.length}` : 'Ready'}</span><span className="spacer" />
-          <button onClick={() => setView('bigo')}><Icon d={ICONS.bigo} size={13} />Speed {cx.time}</button>
+          <button onClick={() => {setFocusMode(false);setView('bigo');}}><Icon d={ICONS.bigo} size={13} />Speed {cx.time}</button>
           <button onClick={() => setView('quality')}><Icon d={ICONS.quality} size={13} />Code tips {q.score}</button>
           <button onClick={swap}><Icon d={ICONS.swap} size={13} />Swap panes</button>
-          <button onClick={() => setView('theme')}><Icon d={ICONS.theme} size={13} />{theme.name}</button>
+          {focusMode&&<button onClick={()=>setFocusMode(false)}>Exit focus mode</button>}
+          <button title="Appearance" onClick={() => {setFocusMode(false);setView('theme');}}><Icon d={ICONS.theme} size={13} />{theme.name}</button>
 
         </footer>}
       {editor !== null && (
@@ -1039,13 +1071,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           <div className="row"><button className="primary" onClick={() => setReport(null)}>OK</button></div>
         </div></div>
       )}
-      {lab && <StudioLab mode={lab} practice={program=>{
-        const names=new Set(saved.map(f=>f.name.toLowerCase()));
-        let i=1;
-        while(names.has('practice_'+i))i++;
-        addNamed('practice_'+i,program);
-        setLab(null);reset();setDisplay('split');
-      }} files={saved} active={active} graph={graph} program={full} langs={langs} lang={lang}
+      {lab && <StudioLab baseline={baseline} pin={pin} mode={lab} practice={practice} files={saved} active={active} graph={graph} program={full} langs={langs} lang={lang}
         steps={steps} index={idx} input={simInput} close={()=>setLab(null)} seek={i=>{seek(i);setView('exec');}}
         jump={(file,id)=>{
           setLab(null); reset();setViewing(null);setShown(0);

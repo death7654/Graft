@@ -8,7 +8,7 @@ const tasks = [
   { title: 'Powers of two', goal: 'Start with 1 and print six values, doubling each time.', hint: 'Set the value to twice itself after printing it.', out: '1\n2\n4\n8\n16\n32' },
   { title: 'Fibonacci', goal: 'Print the first eight Fibonacci numbers, starting with 0 and 1.', hint: 'Keep the previous two numbers. Save their sum before updating either one.', out: '0\n1\n1\n2\n3\n5\n8\n13' },
 ];
-const key = 'graft-practice-v1';
+const legacy = 'graft-practice-v1';
 
 export function feedback(expected: string, actual: string, looped: boolean) {
   if (!looped) return 'Add a loop to practice repetition.';
@@ -21,19 +21,22 @@ export function feedback(expected: string, actual: string, looped: boolean) {
   return '';
 }
 
-export function ChallengePanel({ output, looped }: { output: string; looped: boolean }) {
+export function ChallengePanel({output,looped,problem='',language}:{
+  output:string;looped:boolean;problem?:string;language:string
+}) {
+  const key='graft-practice-v2:'+language;
   const [i, select] = useState(0);
   const [completed, setCompleted] = useState<number[]>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
+      const saved = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(legacy) ?? '[]');
       return Array.isArray(saved) ? tasks.map((_, n) => n).filter(n => saved.includes(n)) : [];
     } catch { return []; }
   });
-  const [checked, setChecked] = useState<{ output: string; looped: boolean }>();
-  const result = feedback(tasks[i].out, output, looped);
+  const [checked, setChecked] = useState<{output:string;looped:boolean;problem:string}>();
+  const result = problem||feedback(tasks[i].out, output, looped);
   const choose = (n: number) => { select(n); setChecked(undefined); };
   const check = () => {
-    setChecked({ output, looped });
+    setChecked({output,looped,problem});
     if (result || completed.includes(i)) return;
     const next = [...completed, i];
     setCompleted(next);
@@ -42,12 +45,12 @@ export function ChallengePanel({ output, looped }: { output: string; looped: boo
   return <section className="practice">
     <div className="lesson">
       <div className="eyebrow">Loop practice <span>{completed.length} / {tasks.length}</span></div>
-      <progress max={tasks.length} value={completed.length}/>
+      <progress aria-label="Completed exercises" max={tasks.length} value={completed.length}/>
       <h2>{tasks[i].title}</h2><p>{tasks[i].goal}</p>
       <details key={i}><summary>Show a hint</summary><p>{tasks[i].hint}</p></details>
       <button className="primary" onClick={check}>Check my blocks</button>
     </div>
-    {checked?.output === output && checked.looped === looped && <div role="status" className="now">
+    {checked?.output === output && checked.looped === looped && checked.problem===problem && <div role="status" className="now">
       {result || 'Correct! Your loop produced the expected output.'}
       {!result && i + 1 < tasks.length && <button className="btn" onClick={() => choose(i + 1)}>Next exercise &rarr;</button>}
     </div>}

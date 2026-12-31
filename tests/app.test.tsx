@@ -49,8 +49,13 @@ it('mounts the studio with the Blockly canvas, switches languages and opens Big 
     expect(host.querySelector('.ln.active code')?.textContent).toBe(line);
     const first=workspace.getTopBlocks(true)[0];
     await act(async()=>{
-      Blockly.common.setSelected(first);
-      await new Promise(resolve=>setTimeout(resolve,50));
+      const selected=vi.fn((event:Blockly.Events.Abstract)=>event.type===Blockly.Events.SELECTED&&
+        (event as Blockly.Events.Selected).newElementId===first.id);
+      workspace.addChangeListener(selected);
+      try{
+        Blockly.common.setSelected(first);
+        await vi.waitFor(()=>expect(selected).toHaveReturnedWith(true));
+      }finally{workspace.removeChangeListener(selected);}
     });
     expect(host.querySelector('.ln.active code')?.textContent).toBe(code.value.split('\n')[0]);
     highlight.mockRestore();

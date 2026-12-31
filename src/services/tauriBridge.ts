@@ -11,7 +11,7 @@ const download = (filename: string, content: BlobPart) => {
   a.download = filename; a.click(); URL.revokeObjectURL(a.href);
 };
 
-export interface RunRequest { code: string; entry: string; project: boolean; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
+export interface RunRequest { debug?:DebugSettings; code: string; entry: string; project: boolean; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
 export interface RunResult { stage: 'compile' | 'run'; code: number | null; stdout: string; stderr: string }
 export const canRunNative = inTauri;
 export const installedRuntimeTools=(language:string)=>inTauri()
@@ -204,3 +204,38 @@ export async function versionedFolderPackages(files:File[]){
   });
   return {javascript:npm,typescript:npm,python};
 }
+
+export function editorServer(language:string){
+  if(!inTauri())return null;
+  return language==='cpp'||language==='c'?'clangd':language==='python'?'pylsp':null;
+}
+export function editorLsp(language:string,text:string,line:number,character:number,hover:boolean){
+  if(!editorServer(language))return Promise.reject(new Error('Language server unavailable'));
+  return invoke<unknown>('editor_lsp',{language,text,line,character,hover});
+}
+
+export interface DebugSettings {session:string;lines:number[];condition:string}
+export interface DebugPause {
+  session:string;ticket:number;reason:string;
+  frames:{name:string;line:number;source?:{path?:string;name?:string}}[];
+  locals:{name:string;value:string;type?:string}[];
+}
+export type DebugAction='continue'|'stepIn'|'next'|'stepOut';
+export const debugStep=(ticket:number,action:DebugAction)=>invoke<void>('debug_step',{ticket,action});
+export async function onDebugPause(callback:(pause:DebugPause)=>void){
+  const {listen}=await import('@tauri-apps/api/event');
+  return listen<DebugPause>('debug-paused',event=>callback(event.payload));
+}
+
+export type GitChange={path:string;xy:string;conflict:boolean};
+export type GitRepo={session:number;root:string;branch:string;changes:GitChange[];history:string};
+export type GitPreview={text:string;revision:string;blocked:string|null};
+export type GitEdit='stage'|'unstage'|'commit';
+export const localGit={
+  pick:()=>desktop<GitRepo|null>('git_pick',{}),
+  refresh:(session:number)=>desktop<GitRepo>('git_action',{session,action:'refresh',path:'',message:''}),
+  close:(session:number)=>desktop<null>('git_action',{session,action:'close',path:'',message:''}),
+  review:(session:number,action:GitEdit,path:string)=>desktop<GitPreview>('git_action',{session,action,path,message:''}),
+  apply:(session:number,action:GitEdit,path:string,revision:string,message:string)=>
+    desktop<GitRepo>('git_action',{session,action,path,revision,message}),
+};

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import {nativeInputs} from '../../languages/sourceTree';
 import type { CodeLine } from '../../types';
-import { canRunNative, installedRuntimeTools, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
+import {sameOutput,diagnosticLine,breakpointLines} from './runtime';
+import {debugStep,onDebugPause,type DebugPause,type DebugAction, canRunNative, installedRuntimeTools, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
 
 interface Config { command: string; flags: string; libs: string; compiled: boolean; timeout: number; project?: boolean }
 const c = (command: string, flags = '', libs = '', compiled = false): Config => ({ command, flags, libs, compiled, timeout: 5 });
@@ -16,16 +17,6 @@ const PRESETS: Record<string, Config[]> = {
   javascript: [c('node'), c('deno', 'run'), c('bun')],
   rust: [{ ...c('cargo', 'run --quiet'), timeout: 60, project: true }],
   lua: [c('lua'), c('luajit'), c('lua5.4'), c('lua54')],
-};
-
-/** Same output, treating 5 and 5.0 (or C's rounded %g) as the same number. */
-const sameOutput = (a: string, b: string) => {
-  const x = a.trim().split(/\r?\n/), y = b.trim().split(/\r?\n/);
-  return x.length === y.length && x.every((l, i) => {
-    if (l === y[i]) return true;
-    const p = Number(l), q = Number(y[i]);
-    return l.trim() !== '' && y[i].trim() !== '' && Math.abs(p - q) <= 1e-5 * Math.max(Math.abs(p), Math.abs(q)) && !(Number.isInteger(p) && Number.isInteger(q) && p !== q);
-  });
 };
 
 /** Splits on spaces; quotes keep a part together. */
@@ -68,31 +59,64 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
     const next = { ...cfg, ...patch }; setCfg(next);
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage unavailable */ }
   };
+  const [points,setPoints]=useState('');
+  const [condition,setCondition]=useState('');
+  const [paused,setPaused]=useState<DebugPause>();
+  const [ran,setRan]=useState<{code:string;entry:string;expected?:string;stdin:string}>();
+  const canDebug=['c','cpp'].includes(langId)&&cfg.compiled&&!cfg.project&&/(^|[\\/])clang(\+\+)?(\.exe)?$/i.test(cfg.command.trim());
+  const debug=canDebug&&points.trim()!=='';
+  const breaks=debug?breakpointLines(points,code):[];
+  const session=useRef('');
+  useEffect(()=>()=>{if(session.current){session.current='';void stopNative();}},[]);
+  const resume=async(action:DebugAction)=>{
+    if(!paused)return;
+    try{await debugStep(paused.ticket,action);setPaused(old=>old===paused?undefined:old);}
+    catch(e){setError(String(e));}
+  };
   // Approval is scoped to the exact immutable project and command, for one run only.
-  const [approved,approve] = useState<{cfg:Config;code:string;entry:string;sourcePath:string;sources:typeof sources;extra:typeof extra}>();
-  const trusted = approved?.cfg === cfg && approved.code === code && approved.entry === entry &&
+  const [approved,approve] = useState<{cfg:Config;stdin:string;points:string;condition:string;code:string;entry:string;sourcePath:string;sources:typeof sources;extra:typeof extra}>();
+  const trusted = approved?.cfg === cfg && approved.stdin===stdin && approved.points===points && approved.condition===condition && approved.code === code && approved.entry === entry &&
     approved.sourcePath === sourcePath && approved.sources === sources && approved.extra === extra;
   const run = async () => {
     if (!trusted || busy) return;
     approve(undefined);
     setBusy(true); setError(''); setResult(null); setLive('');
+    setRan({code,entry,expected,stdin});
+    let unpause:(()=>void)|undefined;
     let off: (() => void) | undefined;
     try {
+      const id=debug?crypto.randomUUID():'';
+      session.current=id;
       off = await onRunOutput((chunk) => setLive((s) => (s + chunk).slice(-65536)));
+      if(debug){
+        if(session.current!==id)return;
+        unpause=await onDebugPause(snapshot=>{
+          if(snapshot.session!==id||session.current!==id)return;
+          setPaused(snapshot);
+          const top=snapshot.frames[0];
+          const file=top?.source?.path?.replace(/\\/g,'/');
+          if(!source&&file?.endsWith('/'+entry.replace(/\\/g,'/'))){
+            const block=lines[top.line-1]?.blockId;
+            if(block)onError(block);
+          }
+        });
+        if(session.current!==id)return;
+      }
       const {attachments,flags}=nativeInputs(langId,sources,original,source,extra);
-      const done: RunResult = await runNative({ code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: [...split(cfg.flags),...(cfg.compiled&&!cfg.project?flags:[])], libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
+      const done: RunResult = await runNative({ debug:debug?{session:id,lines:breaks,condition}:undefined,code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: [...split(cfg.flags),...(cfg.compiled&&!cfg.project?flags:[])], libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
       setResult(done);
-      // main.c:12: (compilers, node, lua) or main.py", line 12
-      const rows = done.stderr.split('\n').filter((r) => /main\.\w+("?, line |:)\d+/.test(r));
-      const row = entry.endsWith('.py') ? rows[rows.length - 1] : rows.find((r) => r.includes('error')) ?? rows[0];
-      if (!source && row && done.code !== 0) {
-        for (let i = Number(/main\.\w+(?:"?, line |:)(\d+)/.exec(row)![1]) - 1; i >= 0; i--) {
-          const id = lines[i]?.blockId; if (id) { onError(id); break; }
+      const row=diagnosticLine(entry,done.stderr);
+      if(!source&&row&&row<=lines.length&&done.code!==0){
+        for(let i=row-1;i>=0;i--){
+          const block=lines[i]?.blockId;
+          if(block){onError(block);break;}
         }
       }
-    } catch (e) { setError(String(e)); }
-    off?.();
-    setBusy(false);
+    }catch(e){setError(String(e));}
+    finally{
+      session.current='';
+      unpause?.();off?.();setPaused(undefined);setBusy(false);
+    }
   };
 
   if (!canRunNative()) return <p className="hint">Native run needs the desktop app.</p>;
@@ -105,6 +129,7 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
         </select>
       </label>}
       {source && <p className="hint">Runs the imported source tree in a temporary folder. Block edits are separate. Only run code you trust.</p>}
+      <fieldset disabled={busy} style={{display:'contents'}}>
       <label>Preset
         <select value={presets.some((p) => p.command === cfg.command) ? cfg.command : ''} onChange={(e) => { const p = presets.find((x) => x.command === e.target.value); if (p) update(p); }}>
           <option value="">Custom</option>
@@ -136,13 +161,37 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
       <label>{cfg.compiled ? 'Libraries (after the source file)' : 'Program arguments'}<input value={cfg.libs} onChange={(e) => update({ libs: e.target.value })} /></label>
       <label>Time limit (seconds)<input type="number" min={1} max={60} value={cfg.timeout} onChange={(e) => update({ timeout: Number(e.target.value) || 5 })} /></label>
       <label>Input (stdin)<textarea rows={3} value={stdin} onChange={(e) => onStdin(e.target.value)} /></label>
+      {canDebug&&<>
+        <label>LLDB breakpoints (entry lines)
+          <input disabled={busy} placeholder="e.g. 4, 12 · blank for normal run" value={points} onChange={e=>setPoints(e.target.value)}/>
+        </label>
+        {debug&&<>
+          <label>Condition for all breakpoints<input disabled={busy} maxLength={256} value={condition} placeholder="Optional, e.g. i == 3" onChange={e=>setCondition(e.target.value)}/></label>
+          <p className="hint">Runs lldb-dap from PATH with debug symbols and optimization off. Conditions can run code. Each pause expires after five minutes.</p>
+          {(!breaks.length||stdin)&&<p role="alert">Enter up to 32 valid line numbers and clear stdin.</p>}
+        </>}
+      </>}
+      </fieldset>
       <p className="hint">Native programs and build scripts can access local files and the network with your permissions. Windows limits each managed process group to 2 GiB.</p>
       <label className="check"><input type="checkbox" checked={trusted} disabled={busy}
-        onChange={e=>approve(e.target.checked?{cfg,code,entry,sourcePath,sources,extra}:undefined)} />
+        onChange={e=>approve(e.target.checked?{cfg,stdin,points,condition,code,entry,sourcePath,sources,extra}:undefined)} />
         I trust these files and this command for one run</label>
-      <button className="primary" disabled={!trusted || busy || !code.trim() || !cfg.command.trim()} onClick={() => void run()}>{busy ? 'Running…' : 'Compile and run'}</button>
+      <button className="primary" disabled={!trusted || (debug&&(!breaks.length||!!stdin)) || busy || !code.trim() || !cfg.command.trim()} onClick={() => void run()}>{busy ? paused?'Paused':'Running...' : debug?'Compile and debug':'Compile and run'}</button>
+      {paused&&<>
+        <strong role="status">{paused.reason} · line {paused.frames[0]?.line}</strong>
+        <div className="row" style={{flexWrap:'wrap'}}>
+          {(['continue','next','stepIn','stepOut'] as const).map((action,i)=>
+            <button key={action} className="btn" onClick={()=>void resume(action)}>{['Continue','Step over','Step into','Step out'][i]}</button>)}
+        </div>
+        <details open><summary>Locals</summary>
+          <pre className="console">{paused.locals.map(v=>v.name+' = '+v.value+(v.type?' ('+v.type+')':'')).join('\n')||'No locals'}</pre>
+        </details>
+        <details open><summary>Call stack</summary>
+          <pre className="console">{paused.frames.map(f=>f.name+' · '+(f.source?.name??'?')+':'+f.line).join('\n')}</pre>
+        </details>
+      </>}
       {busy && <><button className="btn" onClick={() => void stopNative()}>Stop</button><pre className="console">{live}</pre></>}
-      {!source && expected !== undefined && result?.stage === 'run' && <>
+      {!source && ran?.code===code && ran.entry===entry && ran.stdin===stdin && ran.expected===expected && expected !== undefined && result?.stage === 'run' && result.code===0 && new TextEncoder().encode(result.stdout).length<65536 && <>
         <p className={sameOutput(result.stdout, expected) ? 'hint' : 'err small'}>{sameOutput(result.stdout, expected) ? 'Matches the simulator.' : 'Differs from the simulator, which printed:'}</p>
         {!sameOutput(result.stdout, expected) && <pre className="console">{expected || '(nothing)'}</pre>}
       </>}

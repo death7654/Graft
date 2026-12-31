@@ -27,6 +27,13 @@ The Scratch dialog lists event scripts by sprite and trigger. Extraction copies 
 
 ## Editor
 
+- Open **Learn → Lessons** to change an example's input, compare generated code and predict its output. A correct answer saves progress by language on this device. Showing a solution opens replay without awarding credit. In the repair exercise, choose a loop comparison that works for three different inputs.
+- Select a value or function call to jump to its recorded step. **Add practice file** copies the example into a new project file. **Learn → My program** returns to your own program's walkthrough. **Variables** shows the same history controls for the workspace trace.
+
+- **View → Appearance** selects a palette or follows the system. Adjust the accent tint, font, code size, block scale, motion and navigation density. Import or export the appearance settings as JSON. Layout settings stay on this device.
+- **Ctrl+Shift+F** toggles focus mode on desktop. Drag the side or split divider, or focus it and use arrow keys. Home and End move to the limits. Enter or double-click restores the default size. **View → Reset layout** restores the split view, sidebar width, output panel and navigation density.
+- **Arrow Down** or **Arrow Up** opens a focused desktop menu. Left and Right switch menus. Escape closes the menu and restores focus. Run `node scripts/accept-interface.mjs` with Chrome installed for a browser accessibility and layout smoke test.
+
 - **Ctrl+K** searches block files, symbols, reachable imports and menu commands. Start a symbol search with `=` for an exact name. Results show lexical occurrences, including names shared across scopes. The Calls tab follows function definitions and callers, reports ambiguous names and argument counts, and can rename unambiguous functions in structured block files. Save a copy before refactoring. The tool rejects custom blocks and conflicts that could hide references. Original source snapshots, external code and library references stay unchanged.
 - **F5** plays or pauses a simulator trace. **F10** advances one step. **Shift+F5** resets. Use the execution panel to step over nested frames, watch variables, predict a value or inspect frequently visited blocks. The editor records at most 400 steps.
 - **Apply to blocks** parses an editor draft. **Save as source** keeps the text separately, including comments or unfinished syntax. Drafts over 500,000 characters use the source path.
@@ -42,6 +49,8 @@ Run these commands from the checkout after installing development dependencies. 
 
 ~~~sh
 npm run graft -- languages
+npm run graft -- certify
+npm run graft -- certify rust
 npm run graft -- validate examples/language-packs/lua.json
 npm run graft -- analyze examples/countdown.py
 npm run graft -- analyze examples
@@ -55,6 +64,8 @@ npm run graft -- convert examples/countdown.py javascript countdown.js
 Folder analysis groups calls by language, skips hidden paths, symbolic links and common build directories, and reports skipped or unreadable supported files. Files larger than 500,000 bytes are excluded from CLI folder analysis. The diff command compares a local revision with a working-tree file by matching block explanations in order. It is a structural summary and can omit formatting, comments or other distinctions. Use Git for the exact diff. Conversion reads one source file or Scratch archive at a time. It checks generated text with the target reader. This cannot establish behavioural equivalence or replace a compiler. Inspect the result and compare outputs before relying on translations.
 
 ## Language modules
+
+Run `npm run grammars` first. The `certify` command checks built-in keyword highlighting, grammar bindings, structural fixtures, thread isolation, malformed input and three simulator round trips per pack. It returns JSON and exits with an error for missing required coverage. Use `node scripts/graft.mjs certify` for JSON without the npm banner. Inspect `fixtures[].lowered` for generic code and wrapper blocks. The report groups registered definitions by simulator metadata. Some specialized interpreter paths have no such metadata and appear under `unclassified`. Native execution is tested separately in `tests/e2e.test.ts`.
 
 Python, C, C++, JavaScript, Lua and Rust use Tree-sitter. TypeScript uses compiler syntax diagnostics. R, Ruby, Java and C# use Tree-sitter after grammar installation. Without their WASM files, R uses an offline expression and statement parser while Ruby, Java and C# fall back to structural checks. These last five languages use templates for structured conversion. Syntax-checked files outside the templates can be preserved as native source blocks. They require the original language runtime and are skipped by the simulator. Run `node scripts/graft.mjs syntax examples/countdown.py` to check syntax independently of conversion. Available grammar support does not guarantee native simulation or structured blocks for every construct. See [language packs](docs/LANGUAGE_PACKS.md) for the extension API.
 
@@ -112,3 +123,21 @@ Configure a client to spawn Node with the absolute path to scripts/graft.mjs and
 - LSP uses full document sync. The editor and language server each retain one prior syntax tree per active draft or open document for Python, JavaScript, C, C++, Rust and Lua. Changes are computed from the common prefix and suffix. Diagnostics and block conversion still process the document. In the editor, drafts of 12,000 characters or more wait 160 ms after the most recent edit before validation. Apply stays disabled until the current draft passes.
 - The language server receives full source text. It publishes parser errors and portable checks, offers assignment type hover and completion, and indexes lexical definitions and references in open documents. Workspace symbol search returns up to 200 declarations. Locations are estimated from statement lines. Identical names in unrelated scopes can match.
 - DAP launch accepts an absolute program path, optional inputs (strings) and stopOnEntry (default true). It records up to 400 simulator steps for one file. Inspect the current frame, step forward or back, and continue to a recorded line breakpoint. The trace cannot rewind external effects or debug native processes. Use trusted programs only. A trace limit does not bound memory allocated by a single expression.
+
+### Measuring growth
+
+Open Lab > Experiments, choose a numeric assignment used as a bound and run five trials. Each size doubles. Pin a complete baseline before editing, then use the same variable name, language, standard input and starting size. Compare steps and check the program output independently. Pinning lasts within the current project session. Click a frequent block or the peak memory step to replay the current workspace trace.
+
+The curve compares simulated steps with a calibrated static model. The first two complete sizes set its scale and offset. The rest measure prediction error. Median timings include snapshots. Peak slots are simulator units. Native runtime, allocator overhead, termination and average-case input distributions require separate analysis.
+
+### Comparing translations
+
+Lab > Compare languages treats the left pack as the source and the right pack as the target. Select a finding repeatedly to visit affected statements. The review checks a subset of runtime differences, including signed remainder, collection policies, external calls and unavailable blocks. A clean review cannot guarantee equivalent behavior. Test the generated program with representative inputs and boundary cases before using it.
+
+### Local Git on desktop
+
+Install Git on PATH. From Projects > Local Git choose the root of a trusted working tree. This selection is independent of the editor folder. Git may execute configured hooks or filters. Save editor changes first if you want them included. Refresh after using another editor or Git client.
+
+Review a working diff to stage a file, or a staged diff to unstage it. Review staged shows the whole index, including files staged outside Graft. A commit requires a message and a separate confirmation. Renames appear as a deletion and an addition. For conflicts, inspect base, ours, theirs and the working file. Edit the file externally, refresh, then review and stage the resolution. During a rebase, Git's ours and theirs roles may be reversed from what you expect.
+
+Git actions are local. Use an external client for remotes, branch changes, submodules, binary or large changes, unusual path encodings, and continuing a rebase. Each Git output stream and working file preview is limited to 2 MiB. Reviews are rechecked immediately before applying. Avoid concurrent Git writes and refresh after a timeout.

@@ -1,0 +1,3 @@
+[
+  "local tools = require(\"tools\")\nlocal meta = {}\nfunction meta.__add(x, y) return x end\nreturn {tools = tools, meta = meta}"
+]

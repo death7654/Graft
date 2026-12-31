@@ -1,0 +1,3 @@
+[
+  "from dataclasses import dataclass\nfrom typing import Protocol\ntype Names[T] = list[T]\n@dataclass\nclass Item:\n    name: str\nclass Reader(Protocol):\n    def read(self) -> str: ...\n@pipeline\nasync def entries():\n    yield 1"
+]

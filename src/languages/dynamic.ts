@@ -309,6 +309,14 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
     const into = s ? slots(s) : [];
     const dynamicInside = s?.kind === 'function' && l.functions?.types && bodies.some((b) => JSON.stringify(b).includes(`"${l.id}.code"`));
     if (s && into.length === bodies.length && !('name' in s && s.kind !== 'function' && declared.has(s.name)) && !dynamicInside) {
+      // Lua's generated continue target belongs to the loop close template.
+      // Preserve arbitrary labels and labels inside unrecognized containers.
+      if(l.id==='lua'&&(s.kind==='repeat'||s.kind==='for'||s.kind==='while')&&
+        l.templates[s.kind]?.close==='::graft_continue:: end'&&bodies.length===1){
+        const last=bodies[0][bodies[0].length-1];
+        if(last?.kind==='custom'&&last.block==='lua.code'&&last.fields.code==='::graft_continue::'&&
+          blocks[0].lastNamedChild?.type==='label_statement')bodies[0].pop();
+      }
       into.forEach((slot, i) => slot.push(...bodies[i]));
       return [s];
     }

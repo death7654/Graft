@@ -16,6 +16,11 @@ export function SplitView({ blocks, code, swapped, split, onSplit, single = null
     h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
   };
   const key = (e: KeyboardEvent) => {
+    if(['Home','End','Enter'].includes(e.key)){
+      e.preventDefault();
+      onSplit(e.key==='Enter' ? 0.58 : (e.key==='Home')!==swapped ? 0.2 : 0.8);
+      return;
+    }
     const d = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -0.02 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 0.02 : 0;
     if (d) { e.preventDefault(); onSplit(clamp(split + (swapped ? -d : d))); }
   };
@@ -23,7 +28,7 @@ export function SplitView({ blocks, code, swapped, split, onSplit, single = null
     <div ref={ref} className={`split ${swapped ? 'swapped' : ''} ${single ? `single single-${single}` : ''}`}>
       <div className="pane" style={single ? undefined : { flexBasis: `${split * 100}%` }}>{blocks}</div>
       <div className="divider" onPointerDown={start} onDoubleClick={() => onSplit(0.58)} onKeyDown={key} tabIndex={0} role="separator" aria-orientation="vertical"
-        aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(split * 100)} aria-label="Resize panes (double-click to reset)" />
+        aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round((swapped?1-split:split)*100)} aria-valuetext={Math.round(split*100)+"% blocks"} aria-label="Resize panes (double-click to reset)" />
       <div className="pane grow">{code}</div>
     </div>
   );

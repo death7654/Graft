@@ -1,18 +1,21 @@
+import {translationIssues} from '../../languages/translation';
 import {analyzeBlocks} from '../../analysis/semantics';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type { ExecutionStep, LanguageConfigJSON, Stmt } from '../../types';
 import type {SourceFile,resolveModules} from '../../languages/project';
 import {exprsOf,subBlocks,walkStmts} from '../../types/ast';
 import {explain,exprText} from '../../analysis/explain';
-import {analyzeComplexity} from '../../analysis/complexity';
 import {generate} from '../../languages/generator';
-import {compareFrames,experiment,inputSites} from '../../analysis/experiment';
+import {compareFrames} from '../../analysis/experiment';
 import './lab.css';
 import {BlockGuide} from './BlockGuide';
 
 export const modes=['Architecture','Compare languages','Replay','Experiments','Check blocks','Predict output','Block guide'] as const;
 export type Mode=typeof modes[number];
+import {Experiments} from './Experiments';
+import type {Baseline} from '../../analysis/performance';
 type Props={
+  baseline?:Baseline; pin?:(b?:Baseline)=>void;
   practice:(program:Stmt[])=>void; mode:Mode; files:SourceFile[]; active:number; graph:ReturnType<typeof resolveModules>;
   program:Stmt[]; langs:LanguageConfigJSON[]; lang:LanguageConfigJSON; steps:ExecutionStep[];
   index:number; input:string; close:()=>void; jump:(file:number,block?:string)=>void; seek:(i:number)=>void;
@@ -120,7 +123,7 @@ function Architecture({files,graph,active,jump}:Props) {
   </div>;
 }
 
-function Comparison({program,langs,lang}:Props) {
+export function Comparison({program,langs,lang}:Pick<Props,'program'|'langs'|'lang'>) {
   const [left,setLeft]=useState(lang.id);
   const [right,setRight]=useState(langs.find(l=>l.id!==lang.id)?.id??lang.id);
   const [hover,highlight]=useState<string>();
@@ -130,13 +133,37 @@ function Comparison({program,langs,lang}:Props) {
     catch(e) {return {lines:[],warnings:[String(e)]};}
   }),[left,right,program,langs]);
   const [limit,more]=useState(300);
-  return <><p>Generated from the same blocks. Hover over a statement to locate its counterpart. Check runtime behaviour before using a translation.</p>
-    <div className="lab-pair">{results.map(({lines,warnings},i)=><section key={i}>
-      <select aria-label={i?'Right language':'Left language'} value={i?right:left} onChange={e=>(i?setRight:setLeft)(e.target.value)}>
+  const source=langs.find(l=>l.id===left)??lang;
+  const target=langs.find(l=>l.id===right)??lang;
+  const issues=useMemo(()=>translationIssues(program,source,target),[source,target,program]);
+  const blocked=new Set(issues.filter(x=>x.severity==='blocked').flatMap(x=>x.ids));
+  const unavailable=useMemo(()=>[source,target].map(pack=>new Set(
+    translationIssues(program,lang,pack,true).filter(x=>x.severity==='blocked').flatMap(x=>x.ids)
+  )),[source,target,program,lang]);
+  const [selected,select]=useState<string>();
+  const pair=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!selected)return;
+    pair.current?.querySelectorAll('pre').forEach(pre=>{
+      const line=pre.querySelector<HTMLElement>('[data-selected=true]');
+      if(line)pre.scrollTop=line.offsetTop-pre.offsetTop-pre.clientHeight/2;
+    });
+  },[selected,limit]);
+  return <><p>Compare the left language with the right using the same blocks. Select a finding to locate it in both previews.</p>
+    <strong role="status">{blocked.size||unavailable.some(set=>set.size)?'Incomplete translation':issues.length||results.some(r=>r.warnings.length)?'Review before running':left===right?'Same language':'No known differences detected. Verify with example inputs.'}</strong>
+    {issues.map(issue=><div key={issue.code}>
+      <button onClick={()=>{
+        const id=issue.ids[(issue.ids.indexOf(selected??'')+1)%issue.ids.length];
+        select(id);
+        more(Math.max(limit,...results.map(r=>r.lines.findIndex(l=>l.blockId===id)+1)));
+      }}>{issue.severity==='blocked'?'Blocked':'Review'} ({issue.ids.length}) {issue.message}</button>
+    </div>)}
+    <div ref={pair} className="lab-pair">{results.map(({lines,warnings},i)=><section key={i}>
+      <select aria-label={i?'Right language':'Left language'} value={i?right:left} onChange={e=>{select(undefined);(i?setRight:setLeft)(e.target.value);}}>
         {langs.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
       </select>
       {warnings.map(w=><p key={w} role="alert">{w}</p>)}
-      <pre onMouseLeave={()=>highlight(undefined)}>{lines.slice(0,limit).map((line,j)=><span key={j} data-on={!!hover&&line.blockId===hover} onMouseEnter={()=>highlight(line.blockId)}>{line.text||' '}</span>)}</pre>
+      <pre onMouseLeave={()=>highlight(undefined)}>{lines.slice(0,limit).map((line,j)=><span key={j} data-selected={!!selected&&line.blockId===selected} data-on={!!(hover||selected)&&line.blockId===(hover||selected)} onMouseEnter={()=>highlight(line.blockId)}>{line.blockId&&(unavailable[i].has(line.blockId)||i===1&&blocked.has(line.blockId))?'[Translation unavailable]':line.text||' '}</span>)}</pre>
     </section>)}</div>
     {results.some(r=>r.lines.length>limit)&&<button onClick={()=>more(limit+300)}>Show more lines</button>}</>;
 }
@@ -176,33 +203,6 @@ function Replay({steps,index,seek,close}:Props) {
       {current.memory.heap.map(h=><div key={h.id}><small>{h.id}</small><pre>{JSON.stringify(h.items)}</pre></div>)}
       <h3>Output</h3><pre>{current.output.join('\n')||'No output yet'}</pre>
     </section></div>
-  </>;
-}
-
-function Experiments({program,input,lang}:Props) {
-  const sites=inputSites(program);
-  const [site,change]=useState(sites[0]?.i);
-  const [size,setSize]=useState(2);
-  const [rows,store]=useState<ReturnType<typeof experiment>[]>([]);
-  const [error,report]=useState('');
-  const cost=useMemo(()=>analyzeComplexity(program),[program]);
-  if(!sites.length)return <p>Set a numeric input such as n = 4 at the top level, then use it as a loop bound to compare growth.</p>;
-  const max=Math.max(1,...rows.map(r=>r.count));
-  return <><h3>How does the work grow?</h3>
-    <p>Static estimate · {cost.time} time · {cost.space} space. Each trial changes one starting value in a copy. Timings include tracing overhead.</p>
-    <nav><select aria-label="Experiment input" value={site} onChange={e=>{change(+e.target.value);store([]);}}>
-      {sites.map(s=><option key={s.i} value={s.i}>{s.name} = {s.value}</option>)}</select>
-      <label>Start <input type="number" min={1} max={4096} value={size} onChange={e=>{setSize(+e.target.value);store([]);}}/></label>
-      <button className="lab-action" disabled={!Number.isInteger(size)||size<1||size>4096} onClick={()=>{
-        try {report('');store([1,2,4,8,16].map(m=>experiment(program,site,size*m,input.split(/\s+/).filter(Boolean),lang.collections)));}
-        catch(e){report(String(e));store([]);}
-      }}>Run five trials</button></nav>
-    {error&&<p role="alert">{error}</p>}
-    <table><thead><tr><th>Input</th><th>Recorded steps</th><th>Peak slots</th><th>Time</th><th>Last print</th></tr></thead>
-      <tbody>{rows.map(r=><tr key={r.size}><td>{r.size}</td><td><meter min={0} max={max} value={r.count}/> {r.count}{r.truncated?'+':''}</td>
-        <td>{r.peak}</td><td>{r.ms.toFixed(2)} ms</td><td>{r.last??'—'}</td></tr>)}</tbody>
-    </table>
-    {rows.some(r=>r.truncated||r.partial)&&<p role="alert">Partial results. The trace reached its 400-step limit or skipped native operations.</p>}
   </>;
 }
 

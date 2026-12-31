@@ -1,0 +1,80 @@
+/* Workspace preferences apply to the editor and to body-level menu portals. */
+[data-theme=contrast] {
+  --bg:#000; --fg:#fff; --side:#080808; --line:#a3a3a3; --mute:#ddd;
+  --acc:#75e8ff; --btn:#005477; --hover:#183744; --hl:#594600; --chg:#234b40;
+  --act:#000; --actfg:#fff; --actfgon:#75e8ff; --status:#000; --statusfg:#fff;
+  --g1:#75e8ff; --g2:#e6bdff; --g3:#ffdf7a;
+}
+[data-theme=contrast] :is(.tk-c,.ed-back .no) {color:#cacaca}
+[data-theme=contrast] .tk-k {color:#8ce9ff}
+[data-theme=contrast] .tk-n {color:#f6d48a}
+[data-theme=contrast] .tk-s {color:#adffbe}
+[data-theme=contrast] .tk-f {color:#f2c1ff}
+[data-theme=contrast] .app button[aria-pressed=true] {outline:2px solid var(--acc);outline-offset:-2px}
+[data-theme=paper] {--mute:#696154;--acc:#86450f}
+[data-theme=midnight] {--mute:#a3afbf;--btn:#206e38}
+.app :is(button,input,textarea,select,summary,[tabindex]):focus-visible,
+.graft-menu-layer button:focus-visible {
+  outline:2px solid var(--acc);
+  outline-offset:-2px;
+}
+.app :is(.sidebar,.sidebody,.navbar,.ed-input), .graft-menu-layer [role=menu] {
+  scrollbar-width:thin;
+  scrollbar-color:color-mix(in srgb,var(--mute) 62%,transparent) transparent;
+}
+.app .sidebar {position:relative;min-width:0}
+.side-resize {
+  position:absolute;top:0;bottom:0;right:-5px;width:10px;
+  z-index:4;cursor:col-resize;touch-action:none;
+}
+.side-resize::before {
+  content:"";position:absolute;inset:calc(50% - 18px) 3px;
+  border-radius:4px;background:color-mix(in srgb,var(--mute) 60%,var(--side));
+}
+.side-resize:is(:hover,:focus-visible,:active)::before {background:var(--acc);inset:0 3px}
+.app .divider {touch-action:none;z-index:3}
+.app .divider:focus-visible {box-shadow:0 0 0 2px var(--acc)}
+.app[data-focus=true] :is(.sidebar,.navbar,.start-here,.live-output) {display:none}
+.app[data-compact=true] .navbar {flex-basis:56px;padding:10px 8px;gap:10px}
+.app[data-compact=true] .navbar :is(h2,span) {display:none}
+.app[data-compact=true] .navbar button {justify-content:center;padding:9px 0}
+.app[data-compact=true] .navbar > div + div {border-top:1px solid var(--line);padding-top:8px}
+.app .sheet-close {align-self:flex-end;padding:7px 14px;color:var(--acc)}
+.appearance {display:grid;gap:20px;color:var(--fg);padding-block:8px;font-size:13px}
+.appearance fieldset {border:0;padding:0;margin:0;display:grid;gap:12px;min-width:0}
+.appearance legend {font-weight:650;margin-bottom:10px;padding:0}
+.palette-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:7px}
+.app .palette-grid button {
+  border:1px solid var(--line);border-radius:10px;
+  background:var(--bg);display:grid;justify-items:start;gap:5px;
+  padding:7px 8px;color:var(--fg);font-size:13px;
+}
+.app .palette-grid button[aria-pressed=true] {border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);font-weight:650}
+.app .palette-grid button:hover {background:var(--hover)}
+.palette-grid i {width:100%;height:26px;border-radius:5px;border:1px solid var(--line)}
+.appearance label,.accent-choice,.appearance-actions {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.appearance :is(output,select) {margin-left:auto}
+.appearance output {font-variant-numeric:tabular-nums;color:var(--acc)}
+.appearance input {accent-color:var(--acc)}
+.appearance input[type=color] {width:32px;height:28px;padding:0;cursor:pointer}
+.appearance input[type=range] {flex:1 0 100%;min-width:0;width:100%;margin:0}
+.appearance .accent-choice {justify-content:space-between}
+.appearance-actions {border-top:1px solid var(--line);padding-top:14px}
+.appearance-actions label {position:relative;overflow:hidden;cursor:pointer}
+.appearance-actions label:focus-within {outline:2px solid var(--acc)}
+.appearance-actions input {position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.appearance [role=status] {overflow-wrap:anywhere}
+.graft-menu-layer .dropdown {max-width:calc(100vw - 10px);overscroll-behavior:contain}
+.graft-menu-layer .dropdown button {white-space:normal;text-align:left}
+[data-motion=reduce] *,[data-motion=reduce] *::before,[data-motion=reduce] *::after {
+  animation-duration:.01ms!important;animation-iteration-count:1!important;
+  transition-duration:.01ms!important;scroll-behavior:auto!important;
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after {animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+@media (forced-colors:active) {
+  .app .ed-back {visibility:hidden}
+  .app .ed-input {color:CanvasText;caret-color:CanvasText}
+  .app button[aria-pressed=true] {outline:2px solid Highlight}
+}

@@ -1,3 +1,4 @@
+import {GitPanel} from './GitPanel';
 import { useEffect, useRef, useState } from 'react';
 import { workspace,type OpenedProject } from '../../services/tauriBridge';
 
@@ -22,6 +23,7 @@ export function ProjectPanel({ error,root, onRoot, name, onName, onSave, onOpen,
       <button className="btn" onClick={onNew}>New project</button>
       <label>Project name<input value={name} onChange={(e) => onName(e.target.value)} /></label>
       <button className="primary" onClick={() => void attempt(onSave)}>Save project (Ctrl+S)</button>
+      <GitPanel dirty={dirty}/>
       {items.map((p) => (
         <div key={p} className="project-row">
           <button className="item" onClick={()=>{

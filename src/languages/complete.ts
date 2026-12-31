@@ -94,7 +94,10 @@ export function suggest(text:string,caret:number,lang:LanguageConfigJSON,force=f
   const start=caret-prefix.length;
   const tail=text.slice(caret,caret+512);
   const suffix=tail.match(module?/^[@\w./-]*/:/^\w*/)?.[0]??'';
-  const end=caret+suffix.length;
+  // Replacing the stem of an existing punctuated keyword must not duplicate the suffix.
+  const mark=tail[suffix.length];
+  const punctuation=(mark==='!'||mark==='?')&&highlightOf(lang).keywords.includes(prefix+suffix+mark);
+  const end=caret+suffix.length+(punctuation?1:0);
   const items:Suggestion[]=[];
   const seen=new Set<string>();
   const result={items,start,end};

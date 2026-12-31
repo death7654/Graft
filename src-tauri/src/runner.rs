@@ -25,6 +25,7 @@ pub struct RunRequest {
     pub stdin: String,
     pub timeout_secs: u64,
     pub extra: Vec<Extra>,
+    pub debug: Option<crate::debugger::Settings>,
 }
 
 #[derive(serde::Deserialize)]
@@ -122,7 +123,7 @@ fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, sto
     Ok(RunResult { stage, code: status.and_then(|s| s.code()), stdout: out.recv_timeout(wait).unwrap_or_default(), stderr })
 }
 
-pub fn run(req: &RunRequest, dir: &Path, live: Live) -> Result<RunResult, String> {
+pub fn run(req: &RunRequest, dir: &Path, live: Live, paused: crate::debugger::Notify) -> Result<RunResult, String> {
     let stop = STOP.load(Ordering::SeqCst);
     if req.command.trim().is_empty() {
         return Err("Choose a compiler or interpreter first".into());
@@ -161,6 +162,12 @@ pub fn run(req: &RunRequest, dir: &Path, live: Live) -> Result<RunResult, String
     if Path::new(&req.command).file_stem().is_some_and(|n| n.eq_ignore_ascii_case("dotnet")) {
         tool.env("DOTNET_CLI_TELEMETRY_OPTOUT","1").env("DOTNET_NOLOGO","1");
     }
+    if let Some(settings)=&req.debug {
+        settings.validate(req)?;
+        tool.args(["-O0","-g"]);
+        #[cfg(target_env="msvc")]
+        tool.args(["-gcodeview","-Xlinker","/DEBUG"]);
+    }
     if !req.project {
         tool.arg(&src);
     }
@@ -173,6 +180,9 @@ pub fn run(req: &RunRequest, dir: &Path, live: Live) -> Result<RunResult, String
     let built = exec(tool, "compile", "", Duration::from_secs(60), stop, &live)?;
     if built.code != Some(0) {
         return Ok(built);
+    }
+    if let Some(settings)=&req.debug {
+        return crate::debugger::launch(settings,&bin,&src,stop,limit,live,paused);
     }
     let mut program = Command::new(&bin);
     program.current_dir(dir);

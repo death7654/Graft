@@ -133,10 +133,11 @@ export interface LanguageConfigJSON {
 
 /* ---------- runtime ---------- */
 export interface CodeLine { text: string; blockId?: string; scaffold?: boolean }
-export interface VariableEntry { name: string; type: string; value: string; scope: string; changed: boolean; ref?: string }
+export interface VariableEntry { pointerTarget?:string; name: string; type: string; value: string; scope: string; changed: boolean; ref?: string }
 export interface HeapReference { readonly ref:string }
 export interface HeapObject { id: string; kind: 'array'; items: (number | string | HeapReference)[] }
 export interface MemorySnapshot { variables: VariableEntry[]; heap: HeapObject[]; slotsUsed: number }
-export interface ExecutionStep { plot?: readonly number[]; index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
+export interface TraceCall {id:number;name:string;parent?:number;depth:number;arguments:string}
+export interface ExecutionStep { call?:TraceCall;inLoop?:boolean; plot?: readonly number[]; index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
 export type PanelId = 'exec' | 'native' | 'tasks' | 'udf' | 'projects' | 'files' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';
 export interface WorkspaceLayout { swapped: boolean; split: number; dock: PanelId[] }
