@@ -1,3 +1,4 @@
+import {manageButton,useToolboxModules} from './ToolboxModules';
 import type {ProgramCommands} from './programCommands';
 import {languageWords} from '../../languages/highlight';
 import { THEMES } from '../../themes';
@@ -336,7 +337,7 @@ const varBlocks = (w: Blockly.Workspace, l: LanguageConfigJSON, ids: string[]) =
 };
 export const toolbox = (l: LanguageConfigJSON) => ({ kind: 'categoryToolbox', contents: [...l.categories.map((c) => ({
   kind: 'category', name: c.name, colour: categoryColour(c), cssConfig: { container: `blocklyToolboxCategory cat-${slug(c.id)}`, label: 'blocklyTreeLabel blocklyToolboxCategoryLabel' },
-  ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: [...c.blocks.map((b) => blockItem(l, b)), ...(c.id === 'flow' ? [...(l.id==='python'?[{kind:'block',type:'flow_iterate'}]:[]),{ kind: 'block', type: 'function_def' },...(l.id==='rust'?[{kind:'block',type:'rust_function_def'}]:[]), { kind: 'block', type: 'function_call' }, { kind: 'block', type: 'function_return' }, { kind: 'block', type: 'function_call_value' }] : [])] }) })),
+  ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: [...(c.id.startsWith('api_')?[manageButton]:[]), ...c.blocks.map((b) => blockItem(l, b)), ...(c.id === 'flow' ? [...(l.id==='python'?[{kind:'block',type:'flow_iterate'}]:[]),{ kind: 'block', type: 'function_def' },...(l.id==='rust'?[{kind:'block',type:'rust_function_def'}]:[]), { kind: 'block', type: 'function_call' }, { kind: 'block', type: 'function_return' }, { kind: 'block', type: 'function_call_value' }] : [])] }) })),
   ...(l.id==='rust'?[{kind:'category',name:'Types',colour:'#496984',contents:rustTypeItems}]:[]),
   ...(l.id==='cpp'?[{kind:'category',name:'Namespace functions',colour:'#496984',contents:[
     {kind:'block',type:'cpp_namespace_function'},
@@ -424,7 +425,8 @@ function BinPreview({ items, themeId, dark, onPick }: { items: Bin[]; themeId?:s
 
 interface Props { blockScale?:number;onPickBlock?:(id:string)=>void; onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
 
-export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,commands,focusRequest,packages,addPackage,library, lang, packs, themeId, dark, activeId, load, onProgram }: Props) {
+export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,commands,focusRequest,packages:allPackages,addPackage,library, lang:pack, packs, themeId, dark, activeId, load, onProgram }: Props) {
+  const {visible:lang,available:packages,manage,dialog}=useToolboxModules(pack,allPackages);
   const host = useRef<HTMLDivElement>(null);
   const ws = useRef<Blockly.WorkspaceSvg | null>(null);
   const needsFrame=useRef(false);
@@ -455,10 +457,11 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
       grid: { spacing: 24, length: 2, colour: 'rgba(128,128,128,.18)', snap: true },
       zoom: { controls: false, wheel: !compact, pinch: true, startScale: initialZoom(compact)*blockScale/100, minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });
+    w.registerButtonCallback(manageButton.callbackKey,manage);
     const pageSize=25;
     w.registerToolboxCategoryCallback('LOCAL_PACKAGES',()=>{
       const {packages=[],offset}=local.current;
-      const rows:Record<string,string>[]=[{kind:'label',text:packages.length?'Add to this file':'No packages found'}];
+      const rows:Record<string,string>[]=[manageButton,{kind:'label',text:packages.length?'Add to this file':'No packages found'}];
       if(offset)rows.push({kind:'button',text:'Previous',callbackKey:'PKG_PREV'});
       packages.slice(offset,offset+pageSize).forEach((text,i)=>rows.push({kind:'button',text,callbackKey:'PKG_'+i}));
       if(offset+pageSize<packages.length)rows.push({kind:'button',text:'Next',callbackKey:'PKG_NEXT'});
@@ -472,7 +475,7 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
     });
     w.registerButtonCallback('PKG_NEXT',()=>{local.current.offset+=pageSize;w.refreshToolboxSelection();});
     w.registerButtonCallback('PKG_PREV',()=>{local.current.offset=Math.max(0,local.current.offset-pageSize);w.refreshToolboxSelection();});
-    w.registerToolboxCategoryCallback('PROJECT_LIBRARY',()=>libraryItems(catalog.current,page.current) as never);
+    w.registerToolboxCategoryCallback('PROJECT_LIBRARY',()=>[manageButton,...libraryItems(catalog.current,page.current)] as never);
     w.registerButtonCallback('LIBRARY_NEXT',()=>{page.current++;w.refreshToolboxSelection();});
     w.registerButtonCallback('LIBRARY_PREV',()=>{page.current=Math.max(0,page.current-1);w.refreshToolboxSelection();});
     ws.current = w; registerLists(w, langRef.current);
@@ -646,6 +649,7 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
       <div ref={host} className="blockly-host" />
       {editing && <ArrayEditor block={editing} close={()=>setEditing(null)}
         current={()=>ws.current?.getBlockById(editing.id)===editing}/>}
+      {dialog}
       <div className="bk-tools" role="toolbar" aria-label="Block editor tools">
         <Btn icon="undo" label="Undo" onClick={() => ws.current?.undo(false)} />
         <Btn icon="redo" label="Redo" onClick={() => ws.current?.undo(true)} />

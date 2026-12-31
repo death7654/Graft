@@ -115,6 +115,40 @@ try{
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await button('Close panel').click();
   await page.locator('.appearance').waitFor({state:'hidden'});
+  const modules=await browser.newPage({viewport:{width:1440,height:960}});
+  modules.setDefaultTimeout(8000);
+  modules.on('pageerror',e=>errors.push(e.message));
+  await modules.goto(base);
+  await modules.evaluate(async()=>{
+    const {BUILTIN}=await import('/src/languages/builtin.ts');
+    const {extendPack}=await import('/src/languages/sdk.ts');
+    const pack=extendPack(BUILTIN.find(p=>p.id==='python'),{
+      api:1,id:'api_demo',name:'Demo module',language:'python',blocks:[{
+        id:'api_demo_ping',category:'api_demo',shape:'statement',message:'demo.ping',
+        nativeOnly:true,code:{open:'demo.ping()'},needs:['import demo']
+      }]
+    });
+    localStorage.setItem('graft-packs',JSON.stringify({python:JSON.stringify(pack)}));
+  });
+  await modules.reload();
+  const label=name=>modules.getByText(name,{exact:true}).first();
+  const manage=async name=>{
+    await modules.locator('.blocklyTreeRow').filter({has:modules.getByText(name,{exact:true})}).first().click();
+    await modules.locator('.blocklyFlyoutButton:visible').filter({hasText:'Manage external modules'}).first().click();
+  };
+  await manage('Demo module');
+  await modules.getByRole('button',{name:'Remove API blocks Demo module'}).click();
+  await modules.getByRole('button',{name:'Done',exact:true}).click();
+  await label('Demo module').waitFor({state:'hidden'});
+  await modules.reload();
+  await label('Libraries').waitFor();
+  assert.equal(await label('Demo module').count(),0);
+  await manage('Libraries');
+  await modules.getByRole('button',{name:'Restore API blocks Demo module'}).click();
+  await modules.keyboard.press('Escape');
+  await label('Demo module').waitFor();
+  await modules.close();
+  console.log('PASS external module removal, reload and restoration');
   assert.deepEqual(errors,[]);
   console.log('PASS desktop and mobile browser layouts, keyboard navigation, overlays, preferences and splash');
 }finally{
