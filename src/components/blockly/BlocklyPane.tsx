@@ -379,7 +379,7 @@ const KEY = 'blocks-workspace';
 const readSaved = (): object | null => { try { const t = localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch { return null; } };
 const writeSaved = (s: object) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ } };
 const initialZoom = (compact:boolean) => compact ? Math.min(0.8, Math.max(0.55, (window.innerWidth - 100) / 410)) : 0.9;
-const isCompact = () => window.matchMedia('(max-width: 720px)').matches;
+const isCompact = () => window.matchMedia('(max-width: 720px), (pointer: coarse) and (max-width: 960px)').matches;
 
 // Fit and pinch zoom can shrink the canvas to 30%. Keep the palette readable
 // using Blockly's own layout scale so hit targets track the rendered blocks.
@@ -447,7 +447,7 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
   const [editing,setEditing] = useState<Blockly.Block|null>(null);
   const [bin, setBin] = useState<Bin[]>([]); const [binOpen, setBinOpen] = useState(false);
 
-  useEffect(() => { const m = window.matchMedia('(max-width: 720px)'); const f = () => setCompact(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
+  useEffect(() => { const m = window.matchMedia('(max-width: 720px), (pointer: coarse) and (max-width: 960px)'); const f = () => setCompact(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
 
   // (Re)build the workspace when the layout class changes so phones get touch-sized controls; content survives via serialization.
   useEffect(() => {

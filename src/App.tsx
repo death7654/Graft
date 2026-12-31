@@ -79,7 +79,7 @@ const storedFiles = (): { files: SourceFile[]; active: number } => {
   try { const s = JSON.parse(localStorage.getItem('graft-files') ?? ''); if (s.files[s.active]) return s; } catch { /* first run */ }
   return { files: [{ name: 'main', program: [] }], active: 0 };
 };
-const MQ = '(max-width: 720px)';
+const MQ = '(max-width: 720px), (pointer: coarse) and (max-width: 960px)';
 const isMobile = () => typeof window !== 'undefined' && window.matchMedia(MQ).matches;
 
 function useMobile() {
@@ -103,7 +103,15 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const {prefs,setPrefs,theme}=useAppearance();
   const [geometry,setGeometry]=useGeometry();
   const layout={...DEFAULT_LAYOUT,split:geometry.split,swapped:geometry.swapped};
+  const [expandedPanel,expandPanel]=useState(false);
+  const panelTabs=useRef<HTMLDivElement>(null);
   const [view, setView] = useState<PanelId | null>(null);
+  useEffect(()=>{
+    if(!mobile||!view){expandPanel(false);return;}
+    const tabs=panelTabs.current;
+    const current=tabs?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if(tabs&&current)tabs.scrollLeft+=current.getBoundingClientRect().left-tabs.getBoundingClientRect().left-(tabs.clientWidth-current.offsetWidth)/2;
+  },[mobile,view]);
   const [focusMode,setFocusMode]=useState(false);
   useEffect(()=>{if(view||mobile)setFocusMode(false);},[view,mobile]);
   const {display,output:outputOpen}=geometry;
@@ -252,10 +260,6 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   useEffect(() => { try { localStorage.setItem('graft-lang', lang.id); } catch { /* storage unavailable */ } }, [lang.id]);
   useEffect(() => { void packStore.folder().then(setFolder); }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4500); return () => clearTimeout(t); }, [toast]);
-  useEffect(() => { // phones need viewport-fit=cover for the safe-area padding used in the CSS
-    let m = document.querySelector<HTMLMetaElement>('meta[name=viewport]'); if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); }
-    if (!m.content) m.content = 'width=device-width, initial-scale=1'; if (!m.content.includes('viewport-fit')) m.content += ', viewport-fit=cover';
-  }, []);
   useEffect(() => {
     if (!playing) return;
     const t = setInterval(() => setIdx((i) => { if (i >= steps.length - 1) { setPlaying(false); return i; } if (breakpoints.has(steps[i + 1].blockId)) setPlaying(false); return i + 1; }), 1000 / speed);
@@ -946,8 +950,8 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   };
   const atEnd = idx >= steps.length - 1;
   const nav: { id: string; icon: keyof typeof ICONS; label: string; on: boolean; go: () => void }[] = [
-    { id: 'blocks', icon: 'blocks', label: 'Blocks', on: tab === 'blocks', go: () => setTab('blocks') },
-    { id: 'code', icon: 'code', label: 'Code', on: tab === 'code', go: () => setTab('code') },
+    { id: 'blocks', icon: 'blocks', label: 'Blocks', on: !view && tab === 'blocks', go: () => {setView(null);setTab('blocks');} },
+    { id: 'code', icon: 'code', label: 'Code', on: !view && tab === 'code', go: () => {setView(null);setTab('code');} },
     { id: 'exec', icon: 'exec', label: 'Debug', on: view === 'exec', go: () => sheet('exec') },
     { id: 'console', icon: 'console', label: 'Output', on: view === 'console', go: () => sheet('console') },
     { id: 'more', icon: 'more', label: 'More', on: view !== null && view !== 'exec' && view !== 'console', go: () => setView((v) => (v && v !== 'exec' && v !== 'console' ? null : 'learn')) },
@@ -1039,9 +1043,12 @@ export default function App({ draft }: { draft?: Draft } = {}) {
               </section>}
             </div>} />
         </div>
-        {mobile && view && <div className="msheet-panel">
-          <button className="sheet-close" aria-label="Close panel" onClick={()=>setView(null)}>Close panel</button>
-          <div className="chips-row" role="group" aria-label="Panel">{layout.dock.map((id) => <button key={id} aria-pressed={id === view} className={id === view ? 'on' : ''} onClick={() => setView(id)}><Icon d={ICONS[id]} size={15} />{TITLES[id]}</button>)}</div>
+        {mobile && view && <div className="msheet-panel" data-expanded={expandedPanel}>
+          <div className="panel-actions">
+          <strong>{TITLES[view]}</strong>
+          <button aria-label={expandedPanel?'Collapse panel':'Expand panel'} aria-expanded={expandedPanel} onClick={()=>expandPanel(v=>!v)}>{expandedPanel?'Collapse':'Expand'}</button>
+          <button className="sheet-close" aria-label="Close panel" onClick={()=>setView(null)}>Close</button></div>
+          <div ref={panelTabs} className="chips-row" role="group" aria-label="Panel">{layout.dock.map((id) => <button key={id} aria-pressed={id === view} className={id === view ? 'on' : ''} onClick={() => setView(id)}><Icon d={ICONS[id]} size={15} />{TITLES[id]}</button>)}</div>
           <div className="sidebody">{side[view]}</div></div>}
       </div>
       {mobile

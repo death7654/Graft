@@ -118,6 +118,8 @@ jobs:
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           npm run tauri -- android init --ci
+          # Initialization can regenerate the activity and manifest from upstream templates.
+          git restore --source=HEAD -- src-tauri/gen/android/app/src/main/AndroidManifest.xml src-tauri/gen/android/app/src/main/java/com/easycode/graft/{MainActivity,Fullscreen}.kt
           npm run tauri -- android build --apk
       - name: Sign APK
         env:

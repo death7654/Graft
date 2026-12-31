@@ -62,7 +62,7 @@ summary{cursor:pointer}
 .app .blocklyToolboxCategory{border-radius:6px;margin:3px 4px}
 .app :focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 @media(max-width:1050px){.app .activity{flex-basis:48px}.app .activity button{width:38px;height:40px}.activity button span{display:none}.app .sidebar{flex-basis:228px}.app .titlebar{gap:5px;padding:0 6px}}
-@media(max-width:720px){.app .titlebar{height:48px;gap:3px}.app .language-choice{min-width:0;max-width:92px;font-size:12px}.app .runbar button,.app .runbar .go{padding:0;min-width:33px}.app .runbar{gap:2px}.app .brand{font-size:14px;margin:0}.app .menubar{flex-shrink:0}.app .tabstrip{min-height:44px}.app .hide-sm{display:none}}
+@media(max-width:720px),(pointer:coarse) and (max-width:960px){.app .titlebar{height:48px;gap:3px}.app .language-choice{min-width:0;max-width:92px;font-size:12px}.app .runbar button,.app .runbar .go{padding:0;min-width:33px}.app .runbar{gap:2px}.app .brand{font-size:14px;margin:0}.app .menubar{flex-shrink:0}.app .tabstrip{min-height:44px}.app .hide-sm{display:none}}
 @media(max-width:390px){.stepcount,.brand{display:none}}
 .app .text-source{flex:1;width:100%;min-height:0;resize:none;background:var(--bg);color:var(--fg);font:var(--code-fs)/var(--code-lh) var(--mono);padding:16px;border:0;white-space:pre;overflow:auto}
 .entry-settings{padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
@@ -116,7 +116,7 @@ summary{cursor:pointer}
 [data-theme=light-plus] .ed-back .no{color:#8a8f9c}
 @media(max-width:1130px){.workspace-name{display:none}.display-picker button{padding:3px 9px}}
 @media(max-width:900px){.app .runbar button span{display:none}.menu>button{padding:5px}.app .menubar{gap:0}.brand{margin-right:4px}}
-@media(max-width:720px){.app .runbar{padding:0;border:0;gap:0}.app .runbar .go{margin:0}.app .titlebar select.language-choice:not(.ed-input):not(.editor){max-width:92px}.app .blocklyToolboxDiv{padding:6px 2px;min-width:0}.app .blocklyToolboxCategoryLabel{font-size:12px}.app .bk-tools{bottom:8px;right:8px}.app .tabstrip{padding:5px 7px}}
+@media(max-width:720px),(pointer:coarse) and (max-width:960px){.app .runbar{padding:0;border:0;gap:0}.app .runbar .go{margin:0}.app .titlebar select.language-choice:not(.ed-input):not(.editor){max-width:92px}.app .blocklyToolboxDiv{padding:6px 2px;min-width:0}.app .blocklyToolboxCategoryLabel{font-size:12px}.app .bk-tools{bottom:8px;right:8px}.app .tabstrip{padding:5px 7px}}
 @media(max-width:390px){.app .brand{display:none}}
 
 .graft-dialog{width:min(480px,90vw);max-height:85vh;overflow:auto;padding:26px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--fg);box-shadow:0 20px 80px #14182d30;font-size:14px;line-height:1.6}

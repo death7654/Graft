@@ -115,6 +115,38 @@ try{
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await button('Close panel').click();
   await page.locator('.appearance').waitFor({state:'hidden'});
+  const phone=await browser.newPage({viewport:{width:360,height:780},isMobile:true,hasTouch:true});
+  phone.setDefaultTimeout(8000);
+  phone.on('pageerror',e=>errors.push(e.message));
+  await phone.goto(base);
+  const tap=async name=>phone.getByRole('button',{name,exact:true}).first().tap();
+  const bar=phone.getByRole('navigation',{name:'Main'});
+  const panel=phone.locator('.msheet-panel');
+  for(const [width,height] of [[360,780],[844,390],[320,640]]){
+    await phone.setViewportSize({width,height});
+    await bar.waitFor();
+    await phone.locator('.blockly-host .blocklySvg').first().waitFor();
+    assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+      [...document.querySelectorAll('.bottomnav button,.runbar button,.hamburger')].every(el=>{
+        const r=el.getBoundingClientRect();
+        return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1;
+      })), 'Touch targets at '+width);
+    await bar.getByRole('button',{name:'More'}).tap();
+    await panel.waitFor();
+    await phone.waitForFunction(()=>!document.querySelector('.msheet-panel')?.getAnimations().length);
+    const before=await panel.boundingBox();
+    await tap('Expand panel');
+    await phone.waitForFunction(()=>document.querySelector('.msheet-panel')?.dataset.expanded==='true');
+    const after=await panel.boundingBox();
+    assert(after.height>before.height||after.width>before.width,'Expandable panel at '+width);
+    await tap('Collapse panel');
+    await bar.getByRole('button',{name:'Code'}).tap();
+    await panel.waitFor({state:'hidden'});
+    await phone.locator('.ed-input').first().waitFor();
+    await bar.getByRole('button',{name:'Blocks'}).tap();
+  }
+  await phone.close();
+  console.log('PASS touch navigation, panel expansion and phone rotation');
   const modules=await browser.newPage({viewport:{width:1440,height:960}});
   modules.setDefaultTimeout(8000);
   modules.on('pageerror',e=>errors.push(e.message));

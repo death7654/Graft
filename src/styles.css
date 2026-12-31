@@ -84,7 +84,7 @@ svg{flex:none}button{display:inline-flex;align-items:center;justify-content:cent
 /* ---- tablet ---- */
 @media (max-width:1000px){.sidebar{flex-basis:230px}.bk-tools{right:8px;top:8px}}
 /* ---- phone ---- */
-@media (max-width:720px){
+@media (max-width:720px),(pointer:coarse) and (max-width:960px){
  :root{--code-fs:16px;--code-lh:24px;--gutter:44px}
  body{font-size:14px;-webkit-user-select:none;user-select:none}textarea,pre,.console,.now{-webkit-user-select:text;user-select:text}
  .titlebar{height:44px;padding:0 4px}.runbar button{width:40px;height:38px}.brand{font-size:14px}
@@ -113,7 +113,7 @@ svg{flex:none}button{display:inline-flex;align-items:center;justify-content:cent
 .bk-bin{position:absolute;z-index:22;right:14px;top:56px;width:min(340px,calc(100% - 28px));max-height:calc(100% - 70px);overflow:auto;background:var(--side);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:4px}
 .bk-bin-head{display:flex;align-items:center;gap:4px;padding:4px 8px}.bk-bin .empty{padding:8px 10px}
 .bk-bin-item{display:flex;width:100%;gap:8px;padding:6px 8px;text-align:left;justify-content:flex-start}.bk-bin-item span{flex:1;font:12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bk-bin-item small{color:var(--acc)}
-@media (max-width:720px){.bk-bin{right:8px;top:56px}}
+@media (max-width:720px),(pointer:coarse) and (max-width:960px){.bk-bin{right:8px;top:56px}}
 .bk-bin-view{position:relative;width:100%;border-radius:6px;background:var(--bg);border:1px solid var(--line);overflow:hidden;cursor:pointer}.bk-bin-view .blocklyMainBackground{stroke:none}
 .tk-s{color:#ce9178}[data-theme=light-plus] .tk-s,[data-theme=paper] .tk-s{color:#a31515}
 /* ---- editor overlay alignment: the highlight layer and the textarea must use identical metrics ---- */
@@ -133,11 +133,11 @@ svg{flex:none}button{display:inline-flex;align-items:center;justify-content:cent
 .hint{margin:8px;color:var(--mute);font-size:12px}.err.small{font-size:12px;margin:4px 8px}
 .errlist,.warnlist{margin:8px 0 0;padding-left:18px;max-height:34vh;overflow:auto;font-size:12px}.errlist{color:#f85149}.warnlist{color:#d9a020}.sheet.small{width:min(520px,92vw)}
 .toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);z-index:120;max-width:90vw;padding:8px 14px;border-radius:6px;background:var(--btn);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:13px}
-@media (max-width:720px){.toast{bottom:76px}}
+@media (max-width:720px),(pointer:coarse) and (max-width:960px){.toast{bottom:76px}}
 /* the toolbox sits on its own opaque background so blocks never show through it */
 .blocklyToolboxDiv{border-right:1px solid var(--line);min-width:112px}
 .blocklyToolboxCategory{padding:2px 4px}.blocklyToolboxCategoryLabel{white-space:nowrap}
-@media (max-width:720px){.blocklyToolboxDiv{min-width:0}.blocklyToolboxCategoryLabel{font-size:12px}.blocklyToolboxCategory{padding:2px 0}}
+@media (max-width:720px),(pointer:coarse) and (max-width:960px){.blocklyToolboxDiv{min-width:0}.blocklyToolboxCategoryLabel{font-size:12px}.blocklyToolboxCategory{padding:2px 0}}
 
 /* ---- form controls: one look for every text box, list and button in the app ---- */
 :root{--r:6px;--field-h:30px}

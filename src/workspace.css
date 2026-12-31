@@ -37,7 +37,7 @@
   .app .activity { flex-basis:52px }
   .app .activity button { width:38px; height:36px }
 }
-@media(min-width:721px) {
+@media(min-width:721px) and (pointer:fine),(min-width:961px) {
   .app .shell { padding-right:12px }
   .app .sidebar,.app .editor { border:1px solid var(--line); background:var(--bg); border-radius:15px; overflow:hidden }
   .app .sidebar { margin-right:10px }
@@ -74,7 +74,7 @@
 .app .guide h3 { margin-top:24px; font-size:17px }
 .app .guide pre { border-left:3px solid var(--acc) }
 .app .guide textarea:not(.ed-input):not(.editor) { padding:10px; font:14px/1.5 var(--mono) }
-@media(min-width:721px) and (max-width:950px) {
+@media(min-width:721px) and (max-width:950px) and (pointer:fine) {
   .masthead,.work-controls { padding:0 10px }
   .app .display-picker button { padding-inline:9px }
   .display-picker svg,.find-project kbd,.app .runbar .hide-sm { display:none }
@@ -82,7 +82,7 @@
   .app .runbar .go { min-width:38px; padding:0 9px }
   .app .menu>button { padding-inline:6px }
 }
-@media(max-width:720px) {
+@media(max-width:720px),(pointer:coarse) and (max-width:960px) {
   .app .titlebar { flex-direction:row; align-items:center; padding:0 6px; border-bottom:1px solid var(--line) }
   .masthead,.work-controls { min-height:50px; padding:0; border:none; background:var(--bg) }
   .work-controls { flex:1; gap:2px }
@@ -152,3 +152,50 @@
 
 .contract-status{display:flex;gap:16px;align-items:baseline;padding:6px 12px;max-height:25vh;overflow:auto;background:var(--side);font-size:12px}
 .contract-status section{border-left:2px solid var(--acc);margin:8px 0;padding:4px 10px}
+
+/* Phone portrait and landscape use the same touch navigation. */
+@media (max-width:720px),(pointer:coarse) and (max-width:960px) {
+  .app .titlebar { flex:none; height:52px; gap:2px; padding-inline:4px }
+  .app .work-controls { min-width:0 }
+  .app .runbar { flex:none }
+  .app .runbar button,.app .runbar .go,.app .hamburger {
+    min-width:44px; height:44px; padding:0; margin:0; justify-content:center
+  }
+  .app .titlebar select.language-choice:not(.ed-input):not(.editor) {
+    min-width:0; flex:1; max-width:112px; height:44px; padding-inline:4px
+  }
+  .app .bottomnav { flex:none; padding:4px 6px max(4px,env(safe-area-inset-bottom)); gap:2px }
+  .app .bottomnav button { min-width:0; height:50px; padding:0; border:0; gap:3px; font-weight:500 }
+  .app .bottomnav button.on { border:0; font-weight:650; background:var(--hl) }
+  .app .bk-tools { max-width:calc(100% - 16px); bottom:8px; right:8px; overscroll-behavior-x:contain }
+  .app .bk-tools button { flex:0 0 44px; height:44px; min-width:44px }
+  .app .bk-tools button.danger { flex-basis:auto }
+  .app .blocklyTreeRow { min-height:44px }
+  .app .msheet-panel { flex-basis:48%; min-width:0; overflow:hidden }
+  .app .msheet-panel[data-expanded=true] { flex-basis:82% }
+  .app .panel-actions { display:flex; flex:none; align-items:center; padding:0 10px 0 14px; gap:4px }
+  .panel-actions strong { flex:1; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+  .app .panel-actions button { color:var(--acc); min-height:44px; padding:0 10px }
+  .app .chips-row { flex:none; padding:0 10px 6px; overscroll-behavior-x:contain }
+  .app .chips-row button { height:44px }
+  .app .sidebody,.msheet { overscroll-behavior:contain }
+  .msheet-head { position:sticky; top:0; z-index:1; background:var(--side) }
+  .msheet button { min-height:44px }
+  .app button,.msheet button { touch-action:manipulation }
+}
+@media (max-width:415px) {
+  .app .masthead .brand { display:none }
+}
+@media (pointer:coarse) and (min-width:600px) and (max-width:960px) and (orientation:landscape) {
+  .app .shell { flex-direction:row; padding:0 }
+  .app .msheet-panel { flex-basis:43%; border-radius:0; border-left:1px solid var(--line); border-top:0; box-shadow:none }
+  .app .bottomnav button { flex-direction:row; gap:7px; height:44px; font-size:13px }
+}
+@media (pointer:coarse) and (max-height:440px) and (max-width:960px) {
+  .app .bottomnav { padding-block:0 }
+  .app .titlebar,.app .masthead,.app .work-controls { height:46px; min-height:46px }
+}
+@media (pointer:coarse) and (max-height:300px) {
+  .app:has(.ed-input:focus) .titlebar { display:none }
+  .app .msheet-panel:has(input:focus,textarea:focus) .chips-row { display:none }
+}
