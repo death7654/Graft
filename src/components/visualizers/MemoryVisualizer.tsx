@@ -11,6 +11,7 @@ export function MemoryVisualizer({ mem, prev }: { mem?: MemorySnapshot; prev?: M
   }
   return (
     <div className="mem">
+      <p className="hint">Simulated memory. Addresses are illustrative. Native process memory is unavailable in this view.</p>
       <table aria-label="Variables and scope"><thead><tr><th>Name</th><th>Type</th><th>Value</th><th>Scope</th></tr></thead>
         <tbody>{mem.variables.map((v) => <tr key={v.name} className={v.changed ? 'changed' : ''}>
           <td>{v.name}</td><td>{v.type}</td><td>{v.value}</td><td>{v.scope}</td></tr>)}</tbody></table>

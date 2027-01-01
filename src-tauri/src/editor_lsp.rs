@@ -48,7 +48,36 @@ fn request(
         }
     }
 }
+fn published(input: &mut impl BufRead, out: &mut impl Write, uri: &str) -> Reply {
+    loop {
+        let msg=frame(input)?;
+        if let (Some(_),Some(id))=(msg.get("method"),msg.get("id")) {
+            send(out,json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported client request"}}))?;
+            continue;
+        }
+        let params=&msg["params"];
+        if msg["method"]!="textDocument/publishDiagnostics" || params["uri"]!=uri ||
+            (!params["version"].is_null() && params["version"]!=1) {
+            continue;
+        }
+        let diagnostics=params["diagnostics"].as_array().ok_or("Invalid diagnostics reply")?;
+        let mut items=Vec::new();
+        for d in diagnostics.iter().take(100) {
+            let start=&d["range"]["start"];
+            let line=start["line"].as_u64().ok_or("Missing diagnostic line")?;
+            let column=start["character"].as_u64().ok_or("Missing diagnostic column")?;
+            let message=d["message"].as_str().ok_or("Missing diagnostic message")?;
+            items.push(json!({"line":line,"column":column,"severity":d["severity"].as_u64().unwrap_or(1),
+                "message":message.chars().take(1200).collect::<String>()}));
+        }
+        return Ok(json!({"items":items,"total":diagnostics.len()}));
+    }
+}
+
 fn query(language: &str, text: String, line: u32, character: u32, hover: bool) -> Reply {
+    run_server(language,text,line,character,hover,false)
+}
+fn run_server(language: &str, text: String, line: u32, character: u32, hover: bool, diagnostics: bool) -> Reply {
     let (name, ext) = match language {
         "c" | "cpp" => ("clangd", language),
         "python" => ("pylsp", "py"),
@@ -121,6 +150,7 @@ fn query(language: &str, text: String, line: u32, character: u32, hover: bool) -
                 send(&mut out,json!({
                     "jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":document}
                 }))?;
+                if diagnostics {return published(&mut input,&mut out,&uri);}
                 let method=if hover {"textDocument/hover"}else{"textDocument/completion"};
                 let params=json!({"textDocument":{"uri":uri},"position":{"line":line,"character":character}});
                 request(&mut input,&mut out,2,method,params)
@@ -134,6 +164,12 @@ fn query(language: &str, text: String, line: u32, character: u32, hover: bool) -
     let _ = child.wait();
     result
 }
+#[tauri::command]
+pub async fn editor_diagnostics(language:String,text:String) -> Reply {
+    tauri::async_runtime::spawn_blocking(move || run_server(&language,text,0,0,false,true))
+        .await.map_err(|e|e.to_string())?
+}
+
 #[tauri::command]
 pub async fn editor_lsp(
     language: String,
@@ -173,6 +209,19 @@ mod tests {
         }
         assert!(query("other", String::new(), 0, 0, false).is_err());
     }
+    #[test]
+    fn accepts_only_current_buffer_diagnostics() {
+        let mut data=Vec::new();
+        for (uri,version) in [("file:///other",1),("file:///buffer",0),("file:///buffer",1)] {
+            send(&mut data,json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics",
+                "params":{"uri":uri,"version":version,"diagnostics":[{"message":format!("{uri}-{version}"),
+                    "severity":2,"range":{"start":{"line":3,"character":5}}}]}})).unwrap();
+        }
+        let result=published(&mut data.as_slice(),&mut Vec::new(),"file:///buffer").unwrap();
+        assert_eq!(result["items"][0]["message"],"file:///buffer-1");
+        assert_eq!(result["items"][0]["column"],5);
+    }
+
     #[test]
     fn installed_clangd() {
         if std::env::var_os("GRAFT_REQUIRE_CLANGD").is_none() {

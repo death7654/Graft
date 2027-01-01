@@ -1,0 +1,5 @@
+.pack-browser input,.pack-browser select{box-sizing:border-box;width:100%;min-height:38px;padding:8px;margin:4px 0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:9px}
+.pack-browser details{border-bottom:1px solid var(--line);padding:8px 0}
+.pack-browser summary{cursor:pointer;overflow-wrap:anywhere}
+.pack-browser pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;border-radius:8px;background:var(--bg);font:13px/1.55 var(--mono)}
+.pack-browser small{display:block;color:var(--mute);margin:6px 0}

@@ -150,3 +150,9 @@ In Native Run, set **Execution environment** to **Docker · offline Linux contai
 The Docker CLI must be on PATH. Graft selects the local Docker named pipe on Windows or /var/run/docker.sock on Unix. Remote contexts and custom sockets are unsupported. The engine needs access to Graft's staged files. The container receives a read-only mount, a disposable working copy and standard input. It has no external network, runs as UID 65534 without added privileges, and is limited to one CPU, 1 GiB of memory and 128 processes. Compilation and execution share the selected timeout. LLDB requires host mode. Check Docker after an application crash or cleanup error.
 
 This setting applies to Native Run only. Git, language servers and other integrations still run on the host. Use trusted tools and images. The host option continues to run code with your account permissions.
+
+## Language coverage
+
+Open **Languages**, select a pack and expand **custom blocks**. Search by block name, category, description or code template. The execution filter distinguishes simulator declarations, native-only blocks and missing mappings.
+
+The command **npm run graft -- coverage** produces JSON for all built-in packs. Append a pack ID such as **rust** to limit the source language. The report lists grammar bindings and fixture observations separately from executable examples. It attempts a structural edit of the starting number in a loop program, regenerates and reparses the source, and compares simulated output with 43. Translation entries record results for this example only. Native execution is explicitly unverified by this command. A nonzero exit status indicates a failed pack certificate or structured edit. Review translation gaps and unobserved blocks separately.

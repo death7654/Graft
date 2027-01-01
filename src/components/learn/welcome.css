@@ -71,3 +71,5 @@
   .learning-guide form button {width:100%}
   .guide-body h2 {font-size:24px}
 }
+.tour-canvas{position:relative;height:clamp(160px,26dvh,230px);overflow:hidden;border-radius:14px;border:1px solid var(--line);margin-bottom:16px}
+@media(max-width:420px){.app .learning-guide header{gap:3px;padding:8px}.app .learning-guide header button{padding-inline:8px}}

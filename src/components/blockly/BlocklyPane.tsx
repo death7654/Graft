@@ -1,9 +1,14 @@
+import {arrangeStacks} from './arrangeStacks';
+import {observeDrag} from './dragGuide';
+import {BlockOverview} from './BlockOverview';
+import {BlockPicker} from './BlockPicker';
+import type {BlockChoice} from './blockSearch';
 import {manageButton,useToolboxModules} from './ToolboxModules';
 import type {ProgramCommands} from './programCommands';
 import {languageWords} from '../../languages/highlight';
 import { THEMES } from '../../themes';
 import {legacyComment} from '../../languages/comments';
-import {frameWorkspace,revealBlock} from './viewport';
+import {frameWorkspace,revealBlock,restoreCamera,saveCamera} from './viewport';
 import {libraryItems,type LibraryIndex} from './library';
 import {readVector,rustTypeItems,vectorInput} from '../../languages/modules/rust/typeBlocks';
 import { argumentText, parseFieldArgs } from '../../languages/arguments';
@@ -336,7 +341,25 @@ const varBlocks = (w: Blockly.Workspace, l: LanguageConfigJSON, ids: string[]) =
   }
   return out;
 };
-export const toolbox = (l: LanguageConfigJSON) => ({ kind: 'categoryToolbox', contents: [...l.categories.map((c) => ({
+const essentials=[
+  {id:'io',name:'Show a result',blocks:['print','str']},
+  {id:'vars',name:'Variables',blocks:['set_var','change_var','var_get']},
+  {id:'math',name:'Numbers',blocks:['num','binop']},
+  {id:'flow',name:'Decisions & loops',blocks:['flow_if','flow_ifelse','flow_repeat']},
+];
+function starterToolbox(l:LanguageConfigJSON){
+  const available=new Set(l.categories.flatMap(c=>c.blocks));
+  const contents=essentials.flatMap(group=>{
+    const category=l.categories.find(c=>c.id===group.id)??l.categories.find(c=>c.blocks.some(b=>group.blocks.includes(b)));
+    const blocks=group.blocks.filter(id=>available.has(id));
+    if(!category||!blocks.length)return [];
+    return [{kind:'category',name:group.name,colour:categoryColour(category),
+      cssConfig:{container:'blocklyToolboxCategory cat-'+slug(category.id),label:'blocklyTreeLabel blocklyToolboxCategoryLabel'},
+      contents:blocks.map(id=>blockItem(l,id))}];
+  });
+  return contents.length?{kind:'categoryToolbox',contents}:undefined;
+}
+export const toolbox = (l: LanguageConfigJSON,simple=false) => (simple?starterToolbox(l):undefined)??({ kind: 'categoryToolbox', contents: [...l.categories.map((c) => ({
   kind: 'category', name: c.name, colour: categoryColour(c), cssConfig: { container: `blocklyToolboxCategory cat-${slug(c.id)}`, label: 'blocklyTreeLabel blocklyToolboxCategoryLabel' },
   ...(c.blocks.includes('var_get') ? { custom: `LIST_${c.id}` } : { contents: [...(c.id.startsWith('api_')?[manageButton]:[]), ...c.blocks.map((b) => blockItem(l, b)), ...(c.id === 'flow' ? [...(l.id==='python'?[{kind:'block',type:'flow_iterate'}]:[]),{ kind: 'block', type: 'function_def' },...(l.id==='rust'?[{kind:'block',type:'rust_function_def'}]:[]), { kind: 'block', type: 'function_call' }, { kind: 'block', type: 'function_return' }, { kind: 'block', type: 'function_call_value' }] : [])] }) })),
   ...(l.id==='rust'?[{kind:'category',name:'Types',colour:'#496984',contents:rustTypeItems}]:[]),
@@ -348,6 +371,52 @@ export const toolbox = (l: LanguageConfigJSON) => ({ kind: 'categoryToolbox', co
   {kind:'category',name:'Libraries',colour:'#55796B',custom:'PROJECT_LIBRARY'},
   ...(['java','csharp'].includes(l.id)?[]:[{kind:'category',name:l.id==='rust'?'Cached crates':'Packages',colour:'#55796B',custom:'LOCAL_PACKAGES'}])
 ] });
+const blockTitles:Record<string,string>={
+  print:'Print',set_var:'Set variable',change_var:'Change variable',var_get:'Read variable',
+  binop:'Math or comparison',num:'Number',str:'Text',flow_repeat:'Repeat',flow_if:'If',
+  flow_ifelse:'If / else',flow_for:'For loop',flow_while:'While loop',function_def:'Define function',
+  function_call:'Call function',function_call_value:'Function result',function_return:'Return',
+  push:'Add to list',len:'Length',idx:'Item at index'
+};
+const tips:Record<string,string>={
+  print:'Show a value in Output. Try printing 42.',
+  set_var:'Save a value under a name, such as score = 2.',
+  change_var:'Add to an existing variable. Adding 1 to 2 gives 3.',
+  var_get:'Read the current value of a variable.',
+  flow_repeat:'Repeat the instructions inside a fixed number of times.',
+  flow_if:'Run the body only when the condition is true.',
+  flow_ifelse:'Choose one of two paths based on a condition.',
+  flow_while:'Repeat while the condition is true. Change the condition to stop.',
+  function_def:'Define a reusable action in its own stack.',
+  function_call:'Run a named function with the arguments you supply.',
+  function_call_value:'Use a function result as a value inside another block.',
+  binop:'Combine two values using an operation such as 1 + 1.',
+  num:'A number you can use in calculations.',str:'A piece of text, such as a greeting.'
+};
+export function blockCatalog(w:Blockly.WorkspaceSvg,l:LanguageConfigJSON,library?:LibraryIndex){
+  const custom=new Map((l.customBlocks??[]).map(d=>[typeFor(l.id,d.id),d]));
+  const items=new Map<string,BlockChoice>();
+  type Category={name:string;custom?:string;contents?:unknown[]};
+  for(const category of toolbox(l).contents as Category[]){
+    const list=l.categories.find(c=>'LIST_'+c.id===category.custom);
+    const rows=list?varBlocks(w,l,list.blocks):category.custom==='PROJECT_LIBRARY'?
+      libraryItems(library,0,Number.MAX_SAFE_INTEGER):category.contents??[];
+    for(const row of rows){
+      const {kind,...state}=row as Blockly.serialization.blocks.State&{kind:string};
+      if(kind!=='block'||!state.type||state.type==='program_entry')continue;
+      const def=custom.get(state.type);
+      const name=String(state.fields?.NAME??state.fields?.N??'');
+      const id=JSON.stringify([state.type,state.fields??{},state.extraState??null,state.inputs??{}]);
+      const base=def?.message??blockTitles[state.type]??state.type.replaceAll('_',' ');
+      const title=name?base+' · '+name:base;
+      const description=def?.tooltip??tips[state.type]??'';
+      const keywords=[title,category.name,state.type.replaceAll('_',' '),description].join(' ').toLowerCase();
+      const separate=!!def?.topLevel||['function_def','rust_function_def','cpp_namespace_function'].includes(state.type);
+      items.set(id,{id,title,description,category:category.name,keywords,state,separate});
+    }
+  }
+  return [...items.values()];
+}
 const registerLists = (w: Blockly.WorkspaceSvg, l: LanguageConfigJSON) => {
   for (const c of l.categories) if (c.blocks.includes('var_get')) w.registerToolboxCategoryCallback(`LIST_${c.id}`, (ws) => varBlocks(ws, l, c.blocks) as never);
 };
@@ -424,10 +493,12 @@ function BinPreview({ items, themeId, dark, onPick }: { items: Bin[]; themeId?:s
   return <div ref={el} className="bk-bin-view" style={{ height: h }} title="Tap a block to restore it" />;
 }
 
-interface Props { blockScale?:number;onPickBlock?:(id:string)=>void; onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
+interface Props { viewKey?:string; beginner?:boolean; blockScale?:number;onPickBlock?:(id:string)=>void; onClear?:()=>boolean; fileIndex?:number; commands?:ProgramCommands; focusRequest?:number; packages?:string[]; addPackage?:(name:string)=>void; library?:LibraryIndex; lang: LanguageConfigJSON; packs: LanguageConfigJSON[]; themeId?:string; dark: boolean; activeId?: string; load: { n: number; prog?: Stmt[] }; onProgram: (p: Stmt[]) => void }
 
-export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,commands,focusRequest,packages:allPackages,addPackage,library, lang:pack, packs, themeId, dark, activeId, load, onProgram }: Props) {
+export function BlocklyPane({ viewKey,beginner=false,blockScale=100,onPickBlock,onClear,fileIndex=0,commands,focusRequest,packages:allPackages,addPackage,library, lang:pack, packs, themeId, dark, activeId, load, onProgram }: Props) {
   const {visible:lang,available:packages,manage,dialog}=useToolboxModules(pack,allPackages);
+  const [showAll,setShowAll]=useState(false);
+  const simple=beginner&&!showAll;
   const host = useRef<HTMLDivElement>(null);
   const ws = useRef<Blockly.WorkspaceSvg | null>(null);
   const needsFrame=useRef(false);
@@ -442,6 +513,7 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
   const langRef = useRef(lang); langRef.current = lang;
   const packsRef = useRef(packs); packsRef.current = packs;
   const darkRef = useRef(dark); darkRef.current = dark;
+  const dragTip=useRef<HTMLDivElement>(null);
   const selected = useRef<string | null>(null);
   const [compact, setCompact] = useState(isCompact);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -454,7 +526,7 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
   useEffect(() => {
     registerPacks(packsRef.current); injectIconCss(langRef.current.categories);
     const prev = ws.current ? Blockly.serialization.workspaces.save(ws.current) : null;
-    const w = Blockly.inject(host.current!, { media, plugins:{connectionChecker:TypeChecker,flyoutsVerticalToolbox:ToolboxFlyout},toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current,themeId), sounds: false,
+    const w = Blockly.inject(host.current!, { media, plugins:{connectionChecker:TypeChecker,flyoutsVerticalToolbox:ToolboxFlyout},toolbox: toolbox(langRef.current,simple), renderer: 'zelos', theme: mkTheme(darkRef.current,themeId), sounds: false,
       grid: { spacing: 24, length: 2, colour: 'rgba(128,128,128,.18)', snap: true },
       zoom: { controls: false, wheel: !compact, pinch: true, startScale: initialZoom(compact)*blockScale/100, minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });
@@ -480,6 +552,7 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
     w.registerButtonCallback('LIBRARY_NEXT',()=>{page.current++;w.refreshToolboxSelection();});
     w.registerButtonCallback('LIBRARY_PREV',()=>{page.current=Math.max(0,page.current-1);w.refreshToolboxSelection();});
     ws.current = w; registerLists(w, langRef.current);
+    const releaseDrag=observeDrag(w,dragTip.current!);
     rowEditors.set(w,setEditing);
     Blockly.Events.disable();
     const raw = prev ?? readSaved(); const saved = raw ? detach(raw) : null;
@@ -514,10 +587,10 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
       if(needsFrame.current&&frameWorkspace(w))needsFrame.current=false;
     });
     ro.observe(host.current!);
-    return () => { cancelAnimationFrame(raf); window.clearTimeout(timer); writeSaved(Blockly.serialization.workspaces.save(w)); ro.disconnect(); commands?.suspend(); w.dispose(); if (ws.current === w) ws.current = null; };
+    return () => { releaseDrag();cancelAnimationFrame(raf); window.clearTimeout(timer); writeSaved(Blockly.serialization.workspaces.save(w)); ro.disconnect(); commands?.suspend(); w.dispose(); if (ws.current === w) ws.current = null; };
   }, [compact]);
 
-  useEffect(() => { const w = ws.current; if (!w) return; injectIconCss(lang.categories); registerLists(w, lang); w.updateToolbox(toolbox(lang) as never); }, [lang]);
+  useEffect(() => { const w = ws.current; if (!w) return; injectIconCss(lang.categories); registerLists(w, lang); w.updateToolbox(toolbox(lang,simple) as never); }, [lang,simple]);
   useEffect(()=>{
     const w=ws.current;
     if(!commands||!w)return;
@@ -542,10 +615,40 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
     w.clearUndo();
     Blockly.Events.disable();
     try { w.clear(); Blockly.serialization.workspaces.load(layout(prog,showEntry), w); } finally { Blockly.Events.enable(); }
-    registerLists(w, langRef.current); w.updateToolbox(toolbox(langRef.current) as never);
+    registerLists(w, langRef.current); w.updateToolbox(toolbox(langRef.current,simple) as never);
     cb.current(toProgram(w)); writeSaved(Blockly.serialization.workspaces.save(w));
   }, [packs]);
   useEffect(() => { ws.current?.setTheme(mkTheme(dark,themeId)); }, [dark, themeId]);
+  const cameraId=JSON.stringify([viewKey??fileIndex,lang.id,compact]);
+  useEffect(()=>{
+    const w=ws.current;
+    if(!w)return;
+    let timer=0,ready=false,frame=0;
+    function restore(){
+      if(!w||ws.current!==w||ready)return;
+      const {viewWidth,viewHeight}=w.getMetrics();
+      if(!viewWidth||!viewHeight)return;
+      ready=true;
+      if(restoreCamera(w,cameraId))needsFrame.current=false;
+      const selectedBlock=selected.current?w.getBlockById(selected.current):null;
+      if(selectedBlock)revealBlock(w,selectedBlock);
+    }
+    const observer=new ResizeObserver(()=>{if(!ready)restore();});
+    observer.observe(host.current!);
+    const save=()=>{if(ready&&ws.current===w)saveCamera(w,cameraId);};
+    const changed=(e:Blockly.Events.Abstract)=>{
+      if(e.type!==Blockly.Events.VIEWPORT_CHANGE||!ready)return;
+      clearTimeout(timer);timer=window.setTimeout(save,250);
+    };
+    frame=requestAnimationFrame(restore);
+    w.addChangeListener(changed);
+    window.addEventListener('pagehide',save);
+    return ()=>{
+      observer.disconnect();cancelAnimationFrame(frame);clearTimeout(timer);
+      window.removeEventListener('pagehide',save);
+      if(ws.current===w){w.removeChangeListener(changed);save();}
+    };
+  },[cameraId]);
   const loaded=useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!ws.current) return;
@@ -623,6 +726,15 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
       setBin([...tops.map((json) => ({ id: ++binId, json })).reverse(), ...bin].slice(0,30));
     }
     setConfirmClear(false); };
+  const [overview,setOverview]=useState<{workspace:Blockly.WorkspaceSvg;selected:string|null;file:number}|null>(null);
+  const [picker,showPicker]=useState<{workspace:Blockly.WorkspaceSvg;anchor:string|null;initial:string;items:BlockChoice[];file:number;pack:LanguageConfigJSON}|null>(null);
+  const openPicker=(initial='')=>{
+    const workspace=ws.current;
+    if(!workspace||document.querySelector('dialog[open]'))return;
+    const anchor=selected.current;
+    workspace.getToolbox()?.clearSelection();
+    showPicker({workspace,anchor,initial,items:blockCatalog(workspace,lang,library),file:fileIndex,pack:lang});
+  };
   const restore = (it: Bin) => {
     const w = ws.current; if (!w) return;
     const v = w.getMetricsManager().getViewMetrics(true); const j = { ...it.json, x: v.left + 40, y: v.top + 40 };
@@ -634,7 +746,20 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
     <button className={cls} title={label} aria-label={label} onClick={onClick}><Icon d={ICONS[icon]} size={18} /></button>;
 
   return (
-    <div className="blockly-wrap">
+    <div className="blockly-wrap" onKeyDown={event=>{
+      if(event.defaultPrevented||event.nativeEvent.isComposing||event.ctrlKey||event.metaKey||event.altKey||
+        !(event.target instanceof Element)||!event.target.closest('.blockly-host')||
+        event.target.closest('input,textarea,button,select,[contenteditable=true],.blocklyToolboxDiv,.blocklyFlyout')||
+        document.querySelector('dialog[open],.graft-menu-open'))return;
+      if(event.key==='/'||/^[a-zA-Z]$/.test(event.key)){
+        event.preventDefault();event.stopPropagation();openPicker(event.key==='/'?'':event.key);
+      }
+    }}>
+      {overview&&overview.file===fileIndex&&overview.workspace===ws.current&&
+        <BlockOverview workspace={overview.workspace} selected={overview.selected} close={()=>setOverview(null)}/>}
+      {picker&&picker.file===fileIndex&&picker.pack===lang&&picker.workspace===ws.current&&
+        <BlockPicker workspace={picker.workspace} anchor={picker.anchor} initial={picker.initial}
+          items={picker.items} language={lang.id} close={()=>showPicker(null)}/>}
       {/* Transparent edges keep the full Blockly drag target available. */}
       <svg className="scroll-paints" width="0" height="0" aria-hidden="true">
         <defs>
@@ -648,10 +773,16 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
         </defs>
       </svg>
       <div ref={host} className="blockly-host" />
+      <div ref={dragTip} className="drag-guidance" role="status" aria-live="polite" hidden/>
       {editing && <ArrayEditor block={editing} close={()=>setEditing(null)}
         current={()=>ws.current?.getBlockById(editing.id)===editing}/>}
       {dialog}
       <div className="bk-tools" role="toolbar" aria-label="Block editor tools">
+        <Btn icon="projects" label="Workspace map and block details" onClick={()=>{
+          if(ws.current)setOverview({workspace:ws.current,selected:selected.current,file:fileIndex});
+        }}/>
+        <Btn icon="findProject" label="Search and insert blocks"  onClick={()=>openPicker()}/>
+        {beginner&&<button className="toolbox-level" aria-pressed={showAll} title="Switch between starter and full toolbox" onClick={()=>setShowAll(v=>!v)}>{simple?'All blocks':'Basics'}</button>}
         <Btn icon="undo" label="Undo" onClick={() => ws.current?.undo(false)} />
         <Btn icon="redo" label="Redo" onClick={() => ws.current?.undo(true)} />
         <i className="sep" />
@@ -659,7 +790,10 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
         <Btn icon="zoomIn" label="Zoom in" onClick={() => zoom(1)} />
         <Btn icon="fit" label="Fit all blocks" onClick={() => ws.current?.zoomToFit()} />
         <Btn icon="reset" label="Reset zoom and center blocks" onClick={fit} />
-        <Btn icon="broom" label="Tidy up blocks" onClick={() => ws.current?.cleanUp()} />
+        <Btn icon="broom" label="Tidy up blocks" onClick={() => {
+          const w=ws.current;
+          if(w&&arrangeStacks(w))frameWorkspace(w);
+        }} />
         <i className="sep" />
         <Btn icon="close" label="Delete selected block" onClick={del} />
         <button className={binOpen ? 'on' : ''} title="Deleted blocks" aria-label={`Deleted blocks (${bin.length})`} aria-expanded={binOpen} onClick={() => setBinOpen((o) => !o)}>

@@ -21,12 +21,23 @@ function namespacesOf(program:Stmt[]){
 }
 const signature=(fn:Fn)=>fn.name+'/'+fn.params.length;
 // Keep one sample per arity for inference and one edge per imported name.
-function calls(program: Stmt[],samples:Map<string,Expr[]>) {
+// Rebind cached call sites against the current provider map on every edit.
+// Renames, removals and changed overloads cannot reuse a stale resolution.
+const moduleCalls=new WeakMap<Stmt[],Stmt[]>();
+const callSites=new WeakMap<Stmt[],{first:Map<string,Expr[]>;arities:Map<string,Expr[]>}>();
+function calls(program: Stmt[],samples:Map<string,Expr[]>,identity=program) {
+  const cached=callSites.get(identity);
+  if(cached){
+    for(const [key,args] of cached.arities)if(!samples.has(key))samples.set(key,args);
+    return cached.first;
+  }
+  const arities=new Map<string,Expr[]>();
   const first = new Map<string, Expr[]>();
   const hidden=new Map<string,number>();
   const note = (name: string, args: Expr[]) => {
     if(hidden.has(name))return;
     const key=name+'/'+args.length;
+    if(!arities.has(key))arities.set(key,args);
     if(!samples.has(key))samples.set(key,args);
     if(!first.has(name))first.set(name,args);
   };
@@ -48,6 +59,7 @@ function calls(program: Stmt[],samples:Map<string,Expr[]>) {
     }
   }
   for(const stmt of program)visit(stmt);
+  callSites.set(identity,{first,arities});
   return first;
 }
 const moduleName = (n: string) => { const m = n.replace(/\W/g, '_').replace(/^(\d)/, '_$1'); return m === 'main' ? 'main_file' : m || 'module'; };
@@ -100,7 +112,15 @@ export function resolveModules(files: SourceFile[], active: number) {
   const callers = new Map<SourceFile, SourceFile[]>();
   const shared: Fn[] = [];
   const seen = new Set(defs.get(entry)!.map(signature));
-  const source = (f: SourceFile) => f === entry ? f.program : [...classes.get(f)!, ...namespaces.get(f)!, ...defs.get(f)!];
+  const source = (f:SourceFile)=>{
+    if(f===entry)return f.program;
+    let program=moduleCalls.get(f.program);
+    if(!program){
+      program=[...classes.get(f)!,...namespaces.get(f)!,...defs.get(f)!];
+      moduleCalls.set(f.program,program);
+    }
+    return program;
+  };
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i];
     // A preserved local include already supplies its definitions. Emitting

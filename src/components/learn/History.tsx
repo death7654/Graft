@@ -1,3 +1,4 @@
+import {frameHistory} from '../../analysis/frameHistory';
 import {useMemo,useState} from 'react';
 import type {ExecutionStep} from '../../types';
 import {history} from './curriculum';
@@ -7,11 +8,7 @@ export function History({steps,index,seek}:{steps:ExecutionStep[];index:number;s
   const names=useMemo(()=>Array.from(new Set(steps.flatMap(s=>s.memory.variables.map(v=>v.name)))),[steps]);
   const name=names.includes(choice)?choice:names[0];
   const changes=useMemo(()=>name?history(steps,name):[],[steps,name]);
-  const calls=useMemo(()=>{
-    const first=new Map<number,{step:number;call:NonNullable<ExecutionStep['call']>}>();
-    steps.forEach(({call},i)=>{if(call&&!first.has(call.id))first.set(call.id,{step:i,call});});
-    return Array.from(first.values()).sort((a,b)=>a.call.id-b.call.id);
-  },[steps]);
+  const calls=useMemo(()=>frameHistory(steps),[steps]);
   if(!name&&!calls.length)return null;
   const active=changes.filter(v=>v.step<=index).length-1;
   return <section className="value-history">
@@ -27,11 +24,18 @@ export function History({steps,index,seek}:{steps:ExecutionStep[];index:number;s
     {calls.length>0&&<details open={calls.length<=8}>
       <summary>Function calls ({calls.length})</summary>
       <ol className="call-tree">
-        {calls.map(({call,step})=><li key={call.id} style={{marginLeft:Math.min(call.depth,8)*10}}>
+        {calls.map(({call,step,events})=><li key={call.id} style={{marginLeft:Math.min(call.depth,8)*10}}>
           <button className="btn" aria-current={steps[index]?.call?.id===call.id?'step':undefined}
             title={'First recorded step '+(step+1)} onClick={()=>seek(step)}>
             {call.name}({call.arguments})
           </button>
+          {events.length>0&&<details>
+            <summary>Changes and returns ({events.length})</summary>
+            <div className="frame-events">{events.map(event=><button className="btn" key={event.step}
+              aria-current={index===event.step?'step':undefined} onClick={()=>seek(event.step)}>
+              {event.step+1}. {event.label}
+            </button>)}</div>
+          </details>}
         </li>)}
       </ol>
     </details>}

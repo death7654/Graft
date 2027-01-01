@@ -1,6 +1,13 @@
 import { executable, memberRead } from '../blocks';
 
 export default [
+  {...executable('generic_function','generic_function',
+    'template <typename {type}> {type} {name}({type} {argument}) {',
+    'Use the same type parameter for the argument and return type. The simulator supports scalar calls with inferred types.','}',true),
+    message:'template {type} function {name} of {argument} {body}',
+    args:[{kind:'name' as const,name:'type',default:'T'},
+      {kind:'name' as const,name:'name',default:'identity'},
+      {kind:'name' as const,name:'argument',default:'x'},{kind:'body' as const,name:'body'}]},
   executable('member_write','member_write','{object}.{field} = {value};','Write a scalar field.'),
   memberRead('.'),
   {...memberRead('::'),id:'namespace_read',message:'read {space}::{field}',code:{open:'{space}::{field}'},

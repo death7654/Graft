@@ -1,0 +1,20 @@
+.app dialog.workspace-tour {
+  position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;
+  margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:hidden;color:var(--fg)
+}
+.workspace-tour::backdrop{background:transparent}
+.workspace-tour:not(:has(.tour-ring))::backdrop{background:#111a3266}
+.tour-ring{position:absolute;border-radius:10px;box-shadow:0 0 0 3px var(--acc),0 0 0 100vmax #0c142d94;pointer-events:none}
+.workspace-tour section{
+  position:absolute;box-sizing:border-box;width:min(360px,calc(100vw - 20px));max-height:calc(100dvh - 20px);
+  padding:18px;overflow:auto;border:1px solid var(--line);border-radius:16px;
+  background:var(--bg);box-shadow:0 12px 42px #0c142d40;outline:none;font:15px/1.5 var(--sans);text-align:left
+}
+.workspace-tour h2{font:600 23px/1.2 var(--display);margin:12px 0}
+.workspace-tour header,.workspace-tour footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.workspace-tour small{color:var(--mute)}
+.app .workspace-tour button{background:var(--side);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:8px 11px;min-height:40px;font:600 13px var(--sans);cursor:pointer}
+.app .workspace-tour button:hover{border-color:var(--acc)}
+.app .workspace-tour header button{margin-left:auto;font-size:18px}
+.app .workspace-tour button.tour-next{background:var(--btn);color:white;margin-left:auto}
+.app .bk-tools button.toolbox-level{width:auto;min-width:max-content;padding-inline:10px;font:600 12px var(--sans);color:var(--acc)}

@@ -48,6 +48,13 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
     globalScope.functions.clear();
     for(const [name,fn] of modules.entryModule.bindings)globalScope.functions.set(name,fn);
   }
+  const templates=new Set<string>();
+  for(const s of prog){
+    if(s.kind!=='custom'||s.block!=='cpp.generic_function'||custom(s.block)?.sim!=='generic_function')continue;
+    const {name,argument}=s.fields;
+    templates.add(s.id);
+    globalScope.define({kind:'function',id:s.id,name,params:[argument],body:s.bodies.body??[]});
+  }
   function definingScope(fn:Extract<Stmt,{kind:'function'}>,fallback:LexicalScope<Val>){
     const owner=modules?.owners.get(fn);
     if(!owner)return fallback;
@@ -209,6 +216,7 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
         if(!definition)throw Error("Unknown function '"+e.name+"'");
         const {fn,scope}=definition;
         const args=e.args.map(resolveValue);
+        if(templates.has(fn.id)&&args.some(v=>typeof v==='object'))throw Error('Use Native Run for object template arguments.');
         if(args.length!==fn.params.length)
           throw Error(e.name+'() expects '+fn.params.length+' argument(s), got '+args.length);
         const caller=vars;
@@ -345,12 +353,14 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
   }
   const exec = (ss: Stmt[]) => {
     if (--budget < 0) throw Error('Simulator operation budget exceeded. Reduce the input size.');
+    const locals:{name:string;instance:Instance;prior?:Instance;fields:Map<string,Val|undefined>}[]=[];
+    try{
     for (const s of ss) {
       if(s.sourceScope==='definition')continue;
       switch (s.kind) {
         case 'function': emit(s, `def ${s.name}(${s.params.join(', ')})`); break;
         case 'invoke': { ev({ k: 'call', name: s.name, args: s.args }); emit(s, `${s.name}()`); break; }
-        case 'return': { const v = s.value ? resolveValue(s.value) : 0; emit(s, `return ${show(v)}`); throw new ReturnSignal(v); }
+        case 'return': { const v = s.value ? resolveValue(s.value) : 0; emit(s, `return ${show(v)}`); if(steps.length)steps[steps.length-1].returned=show(v); throw new ReturnSignal(v); }
         case 'set': { const v = transfer(s.value); vars.set(s.name, v); emit(s, `${s.name} = ${show(v)}`, [s.name]); break; }
         case 'change': {
           const cur = binding(s.name); const base: Scalar = cur === undefined || typeof cur === 'object' ? 0 : cur; const d = ev(s.value);
@@ -419,6 +429,20 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           if (custom(s.block)?.nativeOnly) { emit(s, 'Skipped ' + s.block + '. Use Native Run to execute it.'); break; }
           const m=custom(s.block),label=m?.label??s.block;
           const f=s.fields,children=s.bodies.body??[];
+          if(m?.sim==='vector_clone'||m?.sim==='vector_take'){
+            const vector=binding(f.source);
+            if(typeof vector!=='object'||fixedArrays.has(vector.ref))throw Error('Expected a vector named '+f.source);
+            if(m.sim==='vector_clone')vars.set(f.name,copyRow(vector));
+            else{
+              const ref='0x'+(addr+=16).toString(16);
+              heap.set(ref,[]);
+              vars.update(f.source,{ref});
+              vars.set(f.name,vector);
+            }
+            emit(s,label,m.sim==='vector_take'?[f.source,f.name]:[f.name]);
+            break;
+          }
+          if(m?.sim==='generic_function'){emit(s,'Template '+f.name);break;}
           if(m?.sim==='declaration'||s.block==='cpp.access'||s.block==='cpp.member'||m?.sim==='enum_member'){
             emit(s,'Declaration: '+label);break;
           }
@@ -504,12 +528,15 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           }
           if(m?.sim==='construct'||s.block==='cpp.object'){
             const {instance,layers}=objectLayout(aliases.get(f.type)??f.type,classes);
+            const fields=new Map<string,Val|undefined>();
+            if(s.block.startsWith('cpp.'))locals.push({name:f.name,instance,prior:objects.get(f.name),fields});
             objects.set(f.name,instance);
             for(const layer of layers){
               for(const field of layer.fields){
                 const key=field.fields.name??field.fields.field;
                 instance.fields.add(key);
                 const qualified=f.name+'.'+key;
+                if(!fields.has(qualified))fields.set(qualified,vars.locals.get(qualified));
                 vars.set(qualified,field.inputs.value?ev(field.inputs.value):0);
                 emit(field,'Initialize '+qualified,[qualified]);
               }
@@ -711,6 +738,16 @@ export function runProgram(prog: Stmt[], limit = 400, custom: CustomLookup = () 
           else emit(s, `${label} (not simulated${changed.length ? `; ${changed.join(', ')} assumed 0` : ''})`, changed);
           for (const b of Object.values(s.bodies)) { stack.push(label); try { exec(b); } finally { stack.pop(); } }
           break;
+        }
+      }
+    }
+    }finally{
+      // The owning scope is still active during normal exit, return, break and continue.
+      for(const {name,instance,prior,fields} of locals.reverse()){
+        for(const block of instance.destructors)invokeMember(name,instance,{block,params:[]},[]);
+        if(prior)objects.set(name,prior);else objects.delete(name);
+        for(const [key,value] of fields){
+          if(value===undefined)vars.delete(key);else vars.set(key,value);
         }
       }
     }

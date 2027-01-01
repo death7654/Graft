@@ -1,3 +1,4 @@
+import {ArrangeEvent} from './arrangeStacks';
 import * as Blockly from 'blockly';
 import type {SourceRecord} from '../../languages/sourceIR';
 import type {Stmt} from '../../types';
@@ -81,7 +82,7 @@ export class ProgramCommands {
     this.cache.delete(this.active.file);
     if(!undo.length&&!redo.length)return;
     const encode=(event:Blockly.Events.Abstract)=>{
-      if(event instanceof ReplaceEvent)return event.save();
+      if(event instanceof ReplaceEvent||event instanceof ArrangeEvent)return event.save();
       if(!supported.has(event.type))throw Error('Unsupported Blockly history event');
       return event.toJson();
     };
@@ -140,6 +141,7 @@ export class ProgramCommands {
       const decode=(items:unknown)=>{
         if(!Array.isArray(items)||items.length>w.MAX_UNDO)throw Error('Invalid undo stack');
         return items.map(item=>{
+          if(item.type==='graft_arrange')return new ArrangeEvent(w,item.moves);
           if(item.type==='graft_replace'&&item.snapshot&&item.metadata)return this.replacement(w,item.snapshot,item.metadata);
           if(!supported.has(item.type))throw Error('Unsupported event');
           return Blockly.Events.fromJson(item,w);

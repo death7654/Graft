@@ -2,7 +2,9 @@ import {isDataset} from '../../services/dataset';
 import { useEffect,useRef,useState } from 'react';
 import {importedEntry,nativeInputs} from '../../languages/sourceTree';
 import type { CodeLine } from '../../types';
-import {sameOutput,diagnosticLine,breakpointLines} from './runtime';
+import {nativeFindings,type Finding} from '../../services/diagnostics';
+import {Problems} from './Problems';
+import {sameOutput,breakpointLines} from './runtime';
 import {debugStep,onDebugPause,type DebugPause,type DebugAction, canRunNative, installedRuntimeTools, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
 
 interface Config { containerImage?:string; command: string; flags: string; libs: string; compiled: boolean; timeout: number; project?: boolean }
@@ -66,7 +68,9 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
   const [points,setPoints]=useState('');
   const [condition,setCondition]=useState('');
   const [paused,setPaused]=useState<DebugPause>();
-  const [ran,setRan]=useState<{code:string;entry:string;expected?:string;stdin:string}>();
+  const [runFiles,setRunFiles]=useState<ReadonlyMap<string,string>>();
+  const [issues,setIssues]=useState<Finding[]>([]);
+  const [ran,setRan]=useState<{sourcePath:string;sources:typeof sources;extra:typeof extra;code:string;entry:string;expected?:string;stdin:string}>();
   const isolated=cfg.containerImage!==undefined;
   const image=typeof cfg.containerImage==='string'?cfg.containerImage.trim():'';
   const canDebug=!isolated&&['c','cpp'].includes(langId)&&cfg.compiled&&!cfg.project&&/(^|[\\/])clang(\+\+)?(\.exe)?$/i.test(cfg.command.trim());
@@ -87,7 +91,7 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
     if (!trusted || busy) return;
     approve(undefined);
     setBusy(true); setError(''); setResult(null); setLive('');
-    setRan({code,entry,expected,stdin});
+    setRunFiles(undefined);setIssues([]);setRan({code,entry,expected,stdin,sourcePath,sources,extra});
     let unpause:(()=>void)|undefined;
     let off: (() => void) | undefined;
     try {
@@ -110,13 +114,21 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
       }
       const {attachments,flags}=nativeInputs(langId,sources,original,source,extra);
       const done: RunResult = await runNative({ containerImage:isolated?image:undefined,debug:debug?{session:id,lines:breaks,condition}:undefined,code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: [...split(cfg.flags),...(cfg.compiled&&!cfg.project?flags:[])], libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
+      if(session.current!==id)return;
       setResult(done);
-      const row=diagnosticLine(entry,done.stderr);
-      if(!source&&row&&row<=lines.length&&done.code!==0){
-        for(let i=row-1;i>=0;i--){
-          const block=lines[i]?.blockId;
-          if(block){onError(block);break;}
+      if(done.code!==0&&done.stderr){
+        const findings=nativeFindings(done.stderr,done.stage==='compile'?'compiler':'runtime',
+          [source?.path??entry,...attachments.map(f=>f.name)],langId);
+        if(!source)for(const issue of findings){
+          if(issue.file===entry&&issue.line)issue.blockId=lines[issue.line-1]?.blockId;
         }
+        const captured=new Map<string,string>([[source?.path??entry,code]]);
+        const wanted=new Set(findings.map(f=>f.file));
+        for(const f of attachments)if(wanted.has(f.name))captured.set(f.name,f.content);
+        setRunFiles(captured);
+        setIssues(findings);
+        const first=findings.find(f=>f.severity==='error'&&f.blockId);
+        if(first?.blockId)onError(first.blockId);
       }
     }catch(e){setError(String(e));}
     finally{
@@ -218,6 +230,8 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
       {error && <p className="err small">{error}</p>}
       {result && <>
         <p className="hint">{result.stage === 'compile' ? 'Compile failed' : `Exited with ${result.code ?? 'no code'}`}</p>
+        {issues.length>0&&<Problems files={runFiles} items={issues} jump={!source&&ran?.code===code&&ran.entry===entry&&
+          ran.sourcePath===sourcePath&&ran.sources===sources&&ran.extra===extra?onError:undefined}/>}
         {result.stdout && <pre className="console">{result.stdout}</pre>}
         {result.stderr && <pre className="console">{result.stderr}</pre>}
       </>}

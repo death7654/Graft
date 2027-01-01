@@ -1,6 +1,10 @@
 import {useEffect,useState} from 'react';
 
+export const experiences=['Beginner','Intermediate','Professional'] as const;
+export type Experience=typeof experiences[number];
+type LayoutDefaults={display:'blocks'|'code'|'split';output:boolean};
 export interface Geometry {
+  experience?:{version:1;mode:Experience;previous:LayoutDefaults};
   width:number;
   split:number;
   swapped:boolean;
@@ -9,12 +13,24 @@ export interface Geometry {
 }
 export const initial:Geometry={width:284,split:.58,swapped:false,display:'split',output:true};
 const key='graft-layout-v1';
+export function chooseExperience(layout:Geometry,mode?:Experience):Geometry{
+  const {experience,...base}=layout;
+  if(!mode)return {...base,...experience?.previous};
+  const previous=experience?.previous??{display:layout.display,output:layout.output};
+  return {...base,display:mode==='Beginner'?'blocks':mode==='Professional'?'code':'split',
+    output:mode!=='Professional',experience:{version:1,mode,previous}};
+}
 export function readLayout():Geometry{
   try{
     const p=JSON.parse(localStorage.getItem(key)??'null');
     if(p&&Number.isInteger(p.width)&&p.width>=230&&p.width<=520&&
       typeof p.split==='number'&&p.split>=.2&&p.split<=.8&&typeof p.swapped==='boolean'&&
-      ['blocks','code','split'].includes(p.display)&&typeof p.output==='boolean')return p;
+      ['blocks','code','split'].includes(p.display)&&typeof p.output==='boolean'){
+      const e=p.experience;
+      if(e?.version!==1||!experiences.includes(e.mode)||!['blocks','code','split'].includes(e.previous?.display)||
+         typeof e.previous?.output!=='boolean')delete p.experience;
+      return p;
+    }
   }catch{/* corrupt or unavailable storage */}
   return initial;
 }

@@ -414,6 +414,7 @@ pub fn run() {
             workspace_ready,
             packages::installed_packages,
             editor_lsp::editor_lsp,
+            editor_lsp::editor_diagnostics,
             runtime_tools::installed_runtime_tools,
             contracts::language_block_modules,
             contracts::validate_block_report,

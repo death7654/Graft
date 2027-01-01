@@ -1,0 +1,55 @@
+.app .studio-home {
+  position:fixed;inset:0;margin:auto;padding:0;width:min(640px,94vw);max-width:94vw;
+  max-height:90dvh;overflow:auto;background:var(--bg);color:var(--fg);border:1px solid var(--line);
+  border-radius:20px;box-shadow:0 24px 80px #10182f40;font:14px/1.5 var(--sans);text-align:left
+}
+.studio-home::backdrop{background:#10193380;backdrop-filter:blur(5px)}
+.studio-home header,.home-options{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.studio-home header{position:sticky;top:0;z-index:1;padding:10px 14px;background:var(--side);border-bottom:1px solid var(--line)}
+.app .studio-home button,.studio-home input{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:10px;padding:9px 13px;cursor:pointer;font:600 13px var(--sans);text-align:left;overflow-wrap:anywhere;min-height:40px}
+.studio-home input{width:100%;cursor:text;font-weight:400}
+.app .studio-home header button{background:transparent;border-color:transparent}
+.app .studio-home header button:last-child{margin-left:auto;font-size:20px}
+.app .studio-home button[aria-pressed=true],.app .studio-home button:hover{border-color:var(--acc);background:var(--hover)}
+.app .studio-home button.home-primary{background:var(--btn);color:white}
+.studio-home section{padding:clamp(14px,4vw,26px)}
+.studio-home h2{font:600 clamp(23px,4vw,30px)/1.2 var(--display);margin:0 0 14px}
+.studio-home h3{margin:16px 0 8px;font-size:16px}
+.studio-home p,.studio-home small{color:var(--mute);font-weight:400}
+.home-lead{padding:22px;border-radius:14px;background:radial-gradient(ellipse at right top,color-mix(in srgb,var(--acc) 16%,transparent),transparent 80%),var(--side)}
+.home-lead small,.studio-home article small{display:block;color:var(--acc);font-size:11px;font-weight:700;letter-spacing:.1em;margin-bottom:8px}
+.home-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0 22px}
+.home-actions button,.mode-choice,.home-row{display:flex;align-items:center;gap:10px}
+.home-actions svg{color:var(--acc);flex:none}
+.app .studio-home .home-row{width:100%;justify-content:space-between;flex-wrap:wrap;border-color:transparent;border-bottom-color:var(--line);border-radius:0}
+.studio-home article{padding:16px;margin-top:12px;border:1px solid var(--line);border-radius:12px}
+.studio-home article h3,.studio-home article p{margin:5px 0}
+.studio-home summary{cursor:pointer;color:var(--acc);margin:10px 0}
+.studio-home article button{margin-top:6px}
+.app .studio-home .mode-choice{width:100%;margin:8px 0;padding:12px}
+.mode-choice small{display:block;font-size:13px;margin-top:4px}
+.mode-thumbnail{display:flex;gap:4px;border-radius:6px;background:var(--side);padding:6px;width:72px;height:42px}
+.mode-thumbnail i{flex:1;background:repeating-linear-gradient(var(--acc) 0 6px,transparent 6px 9px);border-radius:4px}
+.mode-thumbnail i+i{background:repeating-linear-gradient(var(--mute) 0 2px,transparent 2px 5px)}
+.mode-thumbnail[data-mode=Beginner] i+i,.mode-thumbnail[data-mode=Professional] i:first-child{display:none}
+@media(max-width:460px){
+ .studio-home header{padding:6px;gap:1px}
+ .app .studio-home header button{padding:5px 7px}
+ .app .studio-home .home-actions button{padding:9px;gap:6px}
+ .home-lead{padding:14px}
+}
+.app .masthead button.studio-brand { background:none; border:0; padding:0; cursor:pointer; color:var(--fg); display:inline-flex; align-items:center; gap:8px }
+.app .masthead button.studio-brand:hover { color:var(--acc) }
+@media(max-width:420px){
+  .app .welcome button { padding-inline:7px; font-size:12px }
+  .app .welcome button:last-child { padding-inline:4px }
+}
+@media(max-width:340px){
+  .app .welcome button:nth-of-type(2){display:none}
+}
+.app .beginner-advice{display:flex;align-items:center;gap:6px;padding:9px 16px;background:var(--side);color:var(--fg);border-bottom:1px solid var(--line);font:13px/1.4 var(--sans);max-height:24dvh;overflow:auto}
+.beginner-advice div{margin-right:auto}
+.beginner-advice p{color:var(--mute);margin:2px 0 0}
+.app .beginner-advice button{background:var(--bg);color:var(--acc);font:600 13px var(--sans);border:1px solid var(--line);padding:6px 10px;min-height:36px;border-radius:8px;cursor:pointer}
+@media(max-width:520px){.app .beginner-advice{padding:6px;flex-wrap:wrap}.beginner-advice div{flex-basis:100%}}
+@media(max-height:440px){.app .beginner-advice{display:none}}

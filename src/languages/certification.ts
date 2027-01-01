@@ -1,5 +1,5 @@
 import type {LanguageConfigJSON,Expr,Stmt} from '../types';
-import {walkStmts} from '../types/ast';
+import {walkStmts,exprsOf,walkExpr} from '../types/ast';
 import {runProgram} from '../engine/interpreter';
 import {blockRegistry,roleName} from './contracts';
 import {simLookup} from './customInfo';
@@ -59,8 +59,12 @@ export async function certifyPack(pack:LanguageConfigJSON,rich:string,structural
       }
     }
     const blocks:string[]=[];
-    if(parsed.prog)walkStmts(parsed.prog,s=>blocks.push(s.kind==='custom'?s.block:s.kind));
-    return {path,threads:r.udf_block_threads.length,lowered:unique(blocks),readerError:parsed.error?.msg};
+    const values:string[]=[];
+    if(parsed.prog)walkStmts(parsed.prog,s=>{
+      blocks.push(s.kind==='custom'?s.block:s.kind);
+      for(const input of exprsOf(s))walkExpr(input,e=>{if(e.k==='custom')values.push(e.block);});
+    });
+    return {path,threads:r.udf_block_threads.length,lowered:unique(blocks),customValues:unique(values),readerError:parsed.error?.msg};
   });
   const roles=coverage(manifest.custom_block_specs.map(s=>roleName(s.role)),custom);
   const annotations=coverage(manifest.feature_specs.map(f=>f.id),features);

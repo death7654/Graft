@@ -210,6 +210,11 @@ export function editorServer(language:string){
   if(!inTauri())return null;
   return language==='cpp'||language==='c'?'clangd':language==='python'?'pylsp':null;
 }
+export function editorDiagnostics(language:string,text:string){
+  if(!editorServer(language))return Promise.reject(new Error('Language server unavailable'));
+  return invoke<{total:number;items:{line:number;column:number;severity:number;message:string}[]}>(
+    'editor_diagnostics',{language,text});
+}
 export function editorLsp(language:string,text:string,line:number,character:number,hover:boolean){
   if(!editorServer(language))return Promise.reject(new Error('Language server unavailable'));
   return invoke<unknown>('editor_lsp',{language,text,line,character,hover});

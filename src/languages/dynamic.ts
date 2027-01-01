@@ -197,6 +197,19 @@ function convertTree(src: string, l: LanguageConfigJSON, root: Node, record?: (s
     const col = node.startPosition.column; const semi = node.nextSibling?.type === ';' ? ';' : '';
     const whole = cut(node.startIndex, node.endIndex, col) + semi;
     if(!whole.trim())return [];
+    if(l.id==='cpp'&&node.type==='template_declaration'&&l.customBlocks?.some(d=>d.id==='generic_function')){
+      const fn=node.lastNamedChild;
+      const body=fn?.type==='function_definition'?fn.childForFieldName('body'):null;
+      if(body){
+        const head=src.slice(node.startIndex,body.startIndex).trim();
+        const signature=/^template\s*<\s*typename\s+([A-Za-z_]\w*)\s*>\s*\1\s+([A-Za-z_]\w*)\s*\(\s*\1\s+([A-Za-z_]\w*)\s*\)$/.exec(head);
+        if(signature){
+          const [,type,name,argument]=signature;
+          return [{id:id(),kind:'custom',block:'cpp.generic_function',fields:{type,name,argument},
+            inputs:{},bodies:{body:body.namedChildren.flatMap(child=>child?convert(child):[])}}];
+        }
+      }
+    }
     // The template reader skips includes. Keep local headers at file scope
     // so that regenerating an imported entry still pulls in their definitions.
     if((l.id==='cpp'||l.id==='c')&&node.type==='preproc_include'&&/^#\s*include\s*"/.test(whole))

@@ -87,7 +87,7 @@ export interface CustomBlockDef {
   /** How the step-by-step simulator treats it: "print" shows the first input/field in the console; default is "not simulated". */
   sim?: 'none' | 'assign' | 'print' | 'input' | 'declaration' | 'random_int' | 'falsey' | 'outer_assign' | 'unless' | 'times' | 'set_new' | 'set_add'
     | 'enumerate' | 'pairs' | 'insert_at' | 'keys' | 'if_some' | 'enum_def' | 'enum_member'
-    | 'member_read' | 'pipe' | 'frame' | 'column_assign' | 'aggregate' | 'class' | 'member' | 'construct' | 'member_write' | 'lifecycle' | 'address' | 'deref' | 'store' | 'with_file' | 'factor' | 'summary' | 'plot' | 'alias' | 'namespace' | 'increment' | 'decrement' | ListSim;
+    | 'member_read' | 'pipe' | 'frame' | 'column_assign' | 'aggregate' | 'class' | 'member' | 'construct' | 'member_write' | 'vector_clone' | 'vector_take' | 'generic_function' | 'lifecycle' | 'address' | 'deref' | 'store' | 'with_file' | 'factor' | 'summary' | 'plot' | 'alias' | 'namespace' | 'increment' | 'decrement' | ListSim;
 }
 
 export interface HighlightConfig { keywords?: string[]; lineComment?: string; blockComment?: [string, string]; strings?: string[]; preprocessor?: boolean }
@@ -138,6 +138,6 @@ export interface HeapReference { readonly ref:string }
 export interface HeapObject { id: string; kind: 'array'; items: (number | string | HeapReference)[] }
 export interface MemorySnapshot { variables: VariableEntry[]; heap: HeapObject[]; slotsUsed: number }
 export interface TraceCall {id:number;name:string;parent?:number;depth:number;arguments:string}
-export interface ExecutionStep { call?:TraceCall;inLoop?:boolean; plot?: readonly number[]; index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
+export interface ExecutionStep { returned?:string; call?:TraceCall;inLoop?:boolean; plot?: readonly number[]; index: number; blockId: string; label: string; stack: string[]; memory: MemorySnapshot; output: string[] }
 export type PanelId = 'exec' | 'native' | 'tasks' | 'udf' | 'projects' | 'files' | 'mem' | 'console' | 'learn' | 'quality' | 'bigo' | 'lang' | 'theme';
 export interface WorkspaceLayout { swapped: boolean; split: number; dock: PanelId[] }

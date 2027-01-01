@@ -1,9 +1,12 @@
+import {definitionsFor,identifierAt,type Definition} from '../../languages/projectSymbols';
+import {suggestFix,applyFix,type DraftFix} from '../../services/draftFix';
+import {explainIssue,finding,type Finding} from '../../services/diagnostics';
 import {editorAnalysis,type EditorAnalysis} from '../../languages/editorAnalysis';
 import type {BlockPresenceReport} from '../../languages/contracts';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { suggest,type CompletionIndex } from '../../languages/complete';
 import { SyntaxSession } from '../../languages/syntax';
-import {validateBlockReport,editorServer,editorLsp} from '../../services/tauriBridge';
+import {validateBlockReport,editorServer,editorLsp,editorDiagnostics} from '../../services/tauriBridge';
 import {position,hoverText,serverSuggestions} from '../../languages/editorLsp';
 import {sourceIR,type SourceRecord} from '../../languages/sourceIR';
 import type { CodeLine, LanguageConfigJSON, Stmt } from '../../types';
@@ -12,13 +15,13 @@ import { ICONS, Icon } from '../layout/Icons';
 import { tokenize } from '../../languages/highlight';
 const hl = (t: string, l: LanguageConfigJSON): ReactNode[] => tokenize(t, l).map((k, i) => (k.cls ? <span key={i} className={k.cls}>{k.text}</span> : k.text));
 
-interface Props { recovered?:import('../../services/editorDrafts').EditorDraft;
+interface Props { definitionIndex?:{status:string;busy:boolean;action:()=>void}; onDefinition?:(target:Definition)=>void; recovered?:import('../../services/editorDrafts').EditorDraft;
   onPickLine?:(index:number)=>void;
   onDraftChange?:(text:string|null,caret:number)=>void; appliedSource?:SourceRecord; completions?:CompletionIndex; onSaveSource: (text: string) => void|boolean; files: string[]; onSelectFile: (i: number) => void; lines: CodeLine[]; activeLine: number; warnings: string[]; lang: LanguageConfigJSON; onApply: (p: Stmt[],hasMain:boolean|undefined,source:SourceRecord) => void }
 const PAD = 10;
 
 /** A transparent textarea sits over a highlighted copy of the code, so you can type straight away. */
-export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,completions,onSaveSource, files, onSelectFile, lines, activeLine, warnings, lang, onApply }: Props) {
+export function CodeView({ definitionIndex,onDefinition,onPickLine,recovered,onDraftChange,appliedSource,completions,onSaveSource, files, onSelectFile, lines, activeLine, warnings, lang, onApply }: Props) {
   const [draft, updateDraft] = useState<string | null>(recovered?.text??null);
   const [restored,setRestored]=useState(!!recovered);
   const setDraft=(text:string|null,pos=0)=>{
@@ -117,6 +120,31 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
     clearAssist();
     return ()=>{requestId.current++;};
   },[value,caret,files[0],lang.id,composing]);
+  const [serverIssues,setServerIssues]=useState<Finding[]>([]);
+  const [problemIndex,setProblemIndex]=useState(0);
+  const revision=useRef(0);
+  const [checkingServer,checking]=useState(false);
+  const [serverStatus,showStatus]=useState('');
+  useLayoutEffect(()=>{
+    revision.current++;setServerIssues([]);checking(false);showStatus('');
+    return ()=>{revision.current++;};
+  },[value,files[0],lang.id]);
+  const diagnose=async()=>{
+    if(!server||checkingServer||composing)return;
+    const id=++revision.current;
+    checking(true);showStatus('Waiting for '+server+'…');setServerIssues([]);setProblemIndex(0);
+    try{
+      const result=await editorDiagnostics(lang.id,value);
+      if(id!==revision.current)return;
+      const found=result.items.map(d=>finding('language server',d.message,{
+        file:files[0],line:d.line+1,column:d.column+1
+      },d.severity===1?'error':d.severity===2?'warning':d.severity===3?'information':'hint',lang.id));
+      setServerIssues(found);
+      showStatus(result.total?server+' reported '+result.total+(found.length<result.total?' (first '+found.length+' shown)':''):server+' reported no issues in this buffer.');
+    }catch(e){if(id===revision.current)showStatus(String(e));}
+    finally{if(id===revision.current)checking(false);}
+  };
+  const serverIssue=serverIssues[problemIndex];
   const lookup=async(hover:boolean)=>{
     if(!server||composing||assist?.busy)return;
     input.current?.focus();
@@ -173,6 +201,18 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
     pendingSelection.current=pos;setCaret(pos);
   };
   const accept = (i: number) => { const s = items[i]; if(s){edit(start,replaceEnd,s.insert,start+s.cursor);setDismissed(true);} };
+  const [lastFix,rememberFix]=useState<{fix:DraftFix;result:string}>();
+  const proposed=useMemo(()=>draft!==null&&res?.error?
+    suggestFix(lang.id,draft,res.error.line,res.error.msg):undefined,[draft,res,lang.id]);
+  const review=(fix:DraftFix)=>{
+    if(composing||draft===null||input.current?.value!==draft)return;
+    const result=applyFix(fix,lang.id,draft);
+    if(result===undefined)return;
+    rememberFix({fix,result});
+    edit(fix.offset,fix.offset,fix.insert,fix.offset+fix.insert.length);
+    setDismissed(true);
+    input.current?.focus();
+  };
   const [validationError,setValidationError]=useState('');
   const current=useRef(res);
   current.current=res;
@@ -191,8 +231,18 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
     }catch(error){setValidationError(String(error));}
   };
 
+  const [lookupName,setLookupName]=useState<string>();
+  const goToDefinition=()=>{
+    if(!onDefinition||composing||definitionIndex?.status)return;
+    const name=identifierAt(value,input.current?.selectionStart??caret,lang)??'';
+    const matches=definitionsFor(completions?.symbols,name);
+    setDismissed(true);
+    if(matches?.length===1)onDefinition(matches[0]);
+    else setLookupName(name);
+  };
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if(composing||e.nativeEvent.isComposing)return;
+    if(e.key==='F12'&&onDefinition){e.preventDefault();goToDefinition();return;}
     const t = e.currentTarget; const a = t.selectionStart, b = t.selectionEnd;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); apply(); return; }
     if(server&&(e.key==='F1'||((e.ctrlKey||e.metaKey)&&e.altKey&&e.key===' '))){
@@ -228,10 +278,16 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
         <span className="spacer" />
         {server&&<>
           <button className="btn" disabled={assist?.busy} title={`Run local ${server} on this buffer for completions (Ctrl+Alt+Space)`} onClick={()=>void lookup(false)}>Complete</button>
+          <button className="btn" disabled={checkingServer||assist?.busy||composing} title={'Ask '+server+' about this buffer only'} onClick={()=>void diagnose()}>Diagnose</button>
           <button className="btn" disabled={assist?.busy} title={`Run local ${server} for symbol information (F1)`} onClick={()=>void lookup(true)}>Inspect</button>
         </>}
         <button className="touch-only" title="Insert indent" aria-label="Insert indent" onClick={indent}><Icon d={ICONS.tab} size={16} /></button>
-        <button className="ibtn" title="Copy code" onClick={copy}><Icon d={copied ? ICONS.check : ICONS.copy} size={16} /><span>{copied ? 'Copied' : 'Copy'}</span></button>
+        {definitionIndex?.status?<button className="btn" onClick={definitionIndex.action}
+          title={definitionIndex.busy?'Cancel definition indexing':'Retry definition indexing'}>
+          {definitionIndex.status} · {definitionIndex.busy?'Cancel':'Retry'}
+        </button>:onDefinition&&<button className="ibtn" title="Go to definition (F12)" disabled={composing}
+          onMouseDown={e=>e.preventDefault()} onClick={goToDefinition}>Definition</button>}
+        <button className="ibtn" title="Copy code"  onClick={copy}><Icon d={copied ? ICONS.check : ICONS.copy} size={16} /><span>{copied ? 'Copied' : 'Copy'}</span></button>
         {draft===null&&appliedSource?.version===2&&appliedSource.language===lang.id&&
           typeof appliedSource.text==='string'&&appliedSource.text!==text&&
           <button className="btn" title="Open the last applied text as a draft. Later block edits stay unchanged until you apply it." onClick={()=>setDraft(appliedSource.text)}>Last applied source</button>}
@@ -239,8 +295,30 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
           <button className="btn" title="Keep a separate editable file without converting to blocks" onClick={() => {if(onSaveSource(value)!==false)setDraft(null);}}>Save as source</button>
           <button className="primary ibtn" disabled={!res?.prog} title="Ctrl+Enter" onClick={apply}><Icon d={ICONS.apply} size={16} /><span>Apply to blocks</span></button></>}
       </div>
+      {serverStatus&&<section className="draft-advice" aria-label="Language server problems">
+        <span role="status">{serverStatus}</span>
+        {serverIssue&&<>
+          <button className="btn" disabled={!problemIndex} onClick={()=>setProblemIndex(problemIndex-1)}>Previous</button>
+          <button className="btn" disabled={problemIndex+1>=serverIssues.length} onClick={()=>setProblemIndex(problemIndex+1)}>Next</button>
+          <button className="btn" onClick={()=>{
+            const editor=input.current;
+            const line=serverIssue.line!,column=serverIssue.column!;
+            const parts=value.split('\n');
+            if(!editor||line<1||line>parts.length||column>parts[line-1].length+1)return;
+            const offset=line===1?0:parts.slice(0,line-1).join('\n').length+1;
+            editor.focus();editor.setSelectionRange(offset+column-1,offset+parts[line-1].length);
+            editor.scrollTop=Math.max(0,(line-3)*LH);
+          }}>Line {serverIssue.line}, column {serverIssue.column}</button>
+          <div><strong>{serverIssue.severity}</strong> {serverIssue.message}</div>
+          {serverIssue.severity==='error'&&<small>{serverIssue.advice}</small>}
+        </>}
+        <button className="btn" onClick={()=>{revision.current++;checking(false);showStatus('');setServerIssues([]);}}>Dismiss</button>
+      </section>}
       {assist&&<div className="contract-status"><span role="status" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{assist.message}</span>
         <button className="btn" onClick={()=>{clearAssist();input.current?.focus();setDismissed(true);}}>Dismiss</button></div>}
+      {lookupName!==undefined&&!definitionIndex?.status&&onDefinition&&<DefinitionDialog name={lookupName}
+        matches={definitionsFor(completions?.symbols,lookupName)??[]}
+        close={()=>setLookupName(undefined)} select={onDefinition}/>}
       <div className="ed">
         <pre ref={back} className="ed-back" aria-hidden><div style={{height:first*LH}}/>{rows.map(r => <div key={r.i} className={`ln ${r.c}`}><span className="no">{r.i + 1}</span><code>{hl(r.t, lang)}{r.t === '' && ' '}</code></div>)}<div style={{height:(count-end)*LH}}/></pre>
         <textarea ref={input} className="ed-input" value={value} spellCheck={false} wrap="off" autoCapitalize="off" autoCorrect="off" aria-label="Code editor"
@@ -273,6 +351,37 @@ export function CodeView({ onPickLine,recovered,onDraftChange,appliedSource,comp
             setDismissed(true);
           }}/>}
       </div>}
+      {lastFix&&draft===lastFix.result&&lang.id===lastFix.fix.language&&<div className="draft-advice">
+        <span role="status">{!res?'Checking the revised draft…':res.error?
+          'The draft still has a problem. Review the reported line or undo this change.':
+          'The revised draft parses. Review it before applying to blocks.'}</span>
+        <button className="btn" disabled={composing} onClick={()=>{
+          if(input.current?.value!==lastFix.result)return;
+          const {fix}=lastFix;
+          edit(fix.offset,fix.offset+fix.insert.length,'',fix.offset);
+          rememberFix(undefined);setDismissed(true);input.current?.focus();
+        }}>Undo suggestion</button>
+      </div>}
+      {draft!==null&&res?.error&&<details className="draft-advice">
+        <summary>{proposed?'Review suggested fix':'Help with this error'}</summary>
+        {proposed&&<div className="fix-preview">
+          <strong>Line {proposed.line}</strong> {proposed.reason}
+          <pre><del>{proposed.before}</del>{'\n'}<ins>{proposed.after}</ins></pre>
+          <button className="btn" disabled={composing} onClick={()=>review(proposed)}>Apply to draft</button>
+        </div>}
+        <p>{explainIssue(res.error.msg,lang.id)}</p>
+        <button className="btn" onClick={()=>{
+          const editor=input.current;
+          if(!editor||!res.error)return;
+          const number=res.error.line;
+          const rows=value.split('\n');
+          if(number<1||number>rows.length)return;
+          const offset=number===1?0:rows.slice(0,number-1).join('\n').length+1;
+          editor.focus();
+          editor.setSelectionRange(offset,offset+rows[number-1].length);
+          editor.scrollTop=Math.max(0,(number-3)*(parseFloat(getComputedStyle(editor).lineHeight)||20));
+        }}>Select reported line</button>
+      </details>}
       {draft !== null && <div className={`status ${res?.error ? 'bad' : 'ok'}`}>{restored?'Recovered locally. Review before applying. ':''}{!res ? 'Checking edits...' : res.error ? `Line ${res.error.line}: ${res.error.msg}` : 'Looks good. Press Ctrl+Enter to turn this into blocks.'}</div>}
     </div>
   );
@@ -314,4 +423,32 @@ function Structure({report,strict,learning,mapping,jump}:{report:BlockPresenceRe
       </>}
     </details>
   </>;
+}
+
+function DefinitionDialog({name,matches,close,select}:{
+  name:string;matches:Definition[];close:()=>void;select:(target:Definition)=>void
+}){
+  const ref=useRef<HTMLDialogElement>(null);
+  const [limit,setLimit]=useState(30);
+  useEffect(()=>{
+    const dialog=ref.current!;
+    dialog.showModal();
+    return ()=>dialog.close();
+  },[]);
+  return <dialog ref={ref} className="graft-dialog" aria-labelledby="definition-title" onCancel={close}>
+    <h2 id="definition-title" style={{overflowWrap:'anywhere'}}>{name||'Go to definition'}</h2>
+    {!matches.length?<p>{name?'No matching function or type in the applied project blocks. Apply any pending declarations first.':
+      'Place the cursor on a function or type name, then press F12.'}</p>:<>
+      <p>Choose one of {matches.length} definitions to reveal its block.</p>
+      <div style={{display:'grid',gap:6,maxHeight:'48dvh',overflow:'auto'}}>
+        {matches.slice(0,limit).map(d=><button key={d.file+':'+d.block} className="btn"
+          style={{display:'grid',textAlign:'left',height:'auto',whiteSpace:'normal',overflowWrap:'anywhere'}}
+          onClick={()=>{close();select(d);}}>
+          <strong>{d.scope}{d.signature}</strong><small>{d.path}</small>
+        </button>)}
+        {matches.length>limit&&<button className="btn" onClick={()=>setLimit(n=>n+30)}>Show more</button>}
+      </div>
+    </>}
+    <button className="btn" onClick={close}>Close</button>
+  </dialog>;
 }

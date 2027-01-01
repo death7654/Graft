@@ -63,6 +63,8 @@ Acceptance: exercise valid and broken fixtures for every pack. Verify that a sug
 
 Depends on 20. Extend src/languages, the pack SDK and the existing source review workflow.
 
+Implementation checkpoint reached. Verification and measured coverage remain open until Phase 29. See [Phase 21 coverage](PHASE_21_COVERAGE.md) for scope and limits.
+
 - [ ] 21.1 Publish a coverage matrix for every shipped grammar. Track parse, structured edit, generation, simulation, native execution and translation separately. Prioritize gaps using real projects.
 - [ ] 21.2 Expand executable mappings for language-specific constructs, including Rust ownership, C++ templates and RAII, and R assignments. Keep ordinary calls and loops generic. Require golden fixtures for each new mapping.
 - [ ] 21.3 Add project-wide symbols, imports, overloads, installed library APIs, definition navigation and scope-aware completion. Update changed files and dependents in background workers with cancellation and visible progress.

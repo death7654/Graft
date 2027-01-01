@@ -1,0 +1,24 @@
+.run-problems{background:var(--side);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:10px;overflow-wrap:anywhere;font-size:13px}
+.run-problems>div{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.run-problems article,.run-problems input,.run-problems>div{min-width:0}
+.run-problems summary{cursor:pointer;color:var(--acc)}
+.run-problems small{color:var(--mute)}
+.run-problems pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+.run-problems article button{margin-top:8px}
+.editor .draft-advice{flex:none;max-height:24%;overflow:auto;padding:6px 12px;color:var(--fg);background:var(--side);font-size:13px}
+.editor .draft-advice summary{cursor:pointer;color:var(--acc)}
+.app dialog.problem-source{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(840px,95vw);max-width:95vw;max-height:92dvh;padding:16px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:16px;overflow:auto;box-shadow:var(--lift);font:14px/1.5 var(--sans)}
+.problem-source::backdrop{background:#10193380}
+.problem-source header,.problem-source footer,.problem-source nav{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.problem-source strong,.problem-source p{overflow-wrap:anywhere;max-height:14dvh;overflow:auto}
+.problem-source .problem-lines{margin:10px 0;overflow:auto;max-height:46dvh;background:var(--side);border-radius:9px;font:13px/1.75 var(--mono)}
+.problem-lines>div{display:flex;min-width:max-content}
+.problem-lines [aria-current=location]{background:var(--hover);box-shadow:inset 4px 0 var(--acc);font-weight:700}
+.problem-lines span{position:sticky;left:0;min-width:6ch;text-align:right;padding:0 10px;color:var(--mute);background:var(--bg);user-select:none}
+.problem-lines code{white-space:pre;padding:0 12px;tab-size:4}
+.fix-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;background:var(--bg);font:13px/1.6 var(--mono)}
+.fix-preview del,.fix-preview ins{text-decoration:none}
+.fix-preview del::before{content:"− ";font-weight:700}
+.fix-preview ins::before{content:"+ ";font-weight:700}
+.fix-preview ins{background:var(--hover);color:var(--acc)}
+.draft-advice button{margin:4px}

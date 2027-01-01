@@ -781,3 +781,84 @@ The certificates cover the current manifests and sample programs. Run node scrip
 - Android CI requires a single universal APK, verifies alignment and signature, and compares the signer with the graft alias before upload. A final job checks for platform assets and uploads SHA256SUMS to the draft. Checksums are integrity records, not publisher authentication.
 - Local verification passed npm run release:check -- v1.0.3 and both release tests. Both workflow YAML files parsed. The isolated source edit and frontend rebuild passed with GRAFT_REQUIRE_GRAMMARS=1 and GRAFT_CHECK_CSP=1, including the four generated grammars and Chrome CSP checks. 513 files were unchanged.
 - Pending hosted platform builds, actual signing and installer verification, and a full native rebuild of an edited copy. Windows and macOS signing credentials and notarization are not configured by this change. No release was created.
+
+## Phase 18 · Implementation in progress
+
+- Added opt-in workspace modes, an original-layout restore action, a dashboard with recent snapshots, a searchable practice gallery and a shared set of dashboard actions.
+- Added a separate two-block Blockly exercise, prediction feedback, local step recovery and a searchable glossary. Added preference and browser regression cases.
+- Verification is deferred until the end of Phase 29 at the project owner's request. Checkboxes remain open until verification. Further work includes broader contextual hints, real-editor tour anchors, simplified toolbox behavior and learner feedback.
+
+### Phase 18 · Editor guidance
+
+- Added a resumable workspace tour that uses visible controls in the current layout, with a handoff to the separate block exercise.
+- Beginner mode filters the toolbox to basic pack-supported blocks. All blocks restores the full catalog without switching modes. Empty programs and simulator errors receive dismissible guidance.
+- Browser regression scenarios now include the toolbox switch and tour resume. Verification remains deferred until the end of Phase 29. The earlier note listing these items as future work described the initial implementation.
+
+## Phase 19 · Block workspace navigation in progress
+
+- Added a search and insert dialog to the block toolbar, with canvas typing shortcuts, ranked suggestions and a searchable catalog built from the active pack, visible modules, workspace variables and project functions. Suggestions are heuristic. The Blockly connection checker decides whether a statement can attach below the selection.
+- Favorites and the last 12 unique search insertions are local to each language. The picker never restores executable state from preferences. It uses current toolbox templates and leaves occupied connections alone.
+- Added Help topics and deferred regression cases. No verification run yet. Next steps include socket-specific insertion previews, block explanations, layout tools and per-file viewport restoration.
+
+### Phase 19 · Placement and large canvases
+
+- Recovered the Blockly pane from its tracked source after an accidental overwrite during the picker edit. Reapplied the beginner toolbox and picker integration. The deferred suite must cover both features together.
+- Added explicit empty socket targets and placement guidance in search. Added a workspace map with stack search, scope navigation, block tips, collapse controls and click-to-reveal navigation.
+- Stored zoom and center coordinates for up to 80 project/file, language and layout combinations. Renaming a project or file starts a new view key. A stale position outside all stacks falls back to framing.
+- Added deferred browser and viewport regression cases. Drag-time explanations and undoable layout improvements remain open. No tests, checks or builds were run.
+
+### Phase 19 · Organization and drag guidance
+
+- Tidy up uses one layout event for all root stacks, with saved undo/redo metadata. The layout preserves visual reading order. Drag guidance uses nearby connections and Blockly compatibility information without changing the graph.
+- Added regression cases for layout replay. The deferred run still needs to exercise browser interaction, keyboard and touch, undo persistence and large projects.
+
+## Phase 20 · Diagnostics in progress
+
+- Added shared explanations for syntax, scope, numeric types, ownership, imports, include paths, linking and runtime failures. The draft editor can select a reported line.
+- Native Run groups compiler and runtime messages in a searchable Problems panel, retaining stderr. Direct links require an exact generated line and block mapping. Unresolved or ambiguous paths have no block link.
+- Deferred cases cover GCC/Clang, Windows MSVC, Rust and Python formats. Unified language-server findings, cross-file source navigation, safe fixes and follow-up help remain open.
+
+### Phase 20 · Source navigation, suggested edits and language servers
+
+- Native problems open a read-only copy of the exact staged file, with highlighted lines and navigation between located issues. Bounded line windows keep large headers readable. Unmapped paths do not open unrelated project files.
+- The draft editor previews conservative Python colon and C/C++/Java/C#/Rust semicolon suggestions. Applying changes only the draft. The normal parser runs again, and the editor offers undo while the resulting text is unchanged.
+- On desktop, Diagnose requests a single buffer's published findings from clangd or pylsp. The bridge accepts only the current URI and document version when present, caps returned messages and keeps compiler output separate. The editor discards late replies. The first matching publication may be incomplete and does not represent the entire project.
+- Added deferred fixtures for stale previews, source offsets and language server notifications. No tests, builds or checks were run. Full cross-language fixtures and end-to-end verification remain pending.
+
+### Phase 20 · Language-specific assistance
+
+- Added scoped diagnostic explanations for all eleven shipped packs. Draft suggestions now cover an explicitly reported unmatched final parenthesis or bracket and a restricted Lua missing-then case. Regression fixtures were written and remain unexecuted.
+
+## Phase 21 · Language coverage inventory
+
+- Added the coverage CLI and the searchable custom-block execution filter under Languages. The report distinguishes grammar observations, statement and expression mappings, a structured edit, generation, simulation and cross-language comparisons. Native execution remains unverified by this report.
+- The report has not been generated. Collect measured results with the deferred Phase 29 verification. Language-specific lowering, incremental project symbols and additional reversible source edits remain open.
+
+## Phase 21 - Project definitions
+
+- Added Definition and F12 in the editor for applied function and selected type declarations. Ambiguous names open a picker. C++ completion includes nested namespaces and project headers. Immutable program arrays reuse per-file declaration scans.
+- Added regression cases for file reordering, overloads, qualified calls, excluded tokens and headers. Verification remains deferred to Phase 29.
+- The combined index is rebuilt synchronously. Dependency-aware background refresh, full lexical scope and import resolution, library definitions and structural source rewriting remain open.
+
+## Phase 21 - Background definition indexing
+
+- Moved declaration scans and symbol table assembly to a worker with acknowledged batches, immutable program identities, revision filtering and eviction. The editor shows progress and offers Cancel and Retry. Environments without workers use the synchronous implementation.
+- Added catalog regression cases for rename, reorder, overload preservation and eviction. All verification remains deferred to Phase 29.
+- Completion sorting and module resolution still run on the main thread. The worker rebuilds lookup maps from cached declaration records. A single large program can exceed the batch target. Cancellation lasts until retry or a new project snapshot.
+
+## Phase 21 - Implementation checkpoint
+
+- Added the Markdown coverage command, fixture inputs, scope inventory and measurement instructions in PHASE_21_COVERAGE.md. All measured results and real-project regression review remain open.
+- Added Rust vector clone and take, unary C++ template execution, scope-exit object cleanup, and structural editing for selected R, Rust and C++ statements. Added regression cases in tests/phase21Semantics.test.ts.
+- Added import-aware navigation, API member completion, Python parameter suggestions and per-file call-site caching. The definition worker now refreshes changed name and namespace postings, then resolves visibility for the active file.
+- Verification is deferred through Phase 29. No test, build or desktop packaging step was run. The next implementation phase is 22, runtime and memory visualization.
+
+## Phase 22 - Playback and memory
+
+- Added per-trace bookmarks, rewind, selectable recent steps and reduced-motion preferences. Playback pauses on breakpoints and at the final step.
+- Labeled simulated addresses and native memory availability. Function history links each recorded invocation to variable changes and explicit returns.
+- Added a recursive frame history fixture. Algorithm visualizers remain open. Verification is deferred through Phase 29.
+
+## Phase 22 - Algorithm demonstrations
+
+Lab > Algorithms adds insertion sort, binary search, recursive factorial, in-order tree traversal and breadth-first graph search. These are independent demonstrations with editable inputs and playback, separate from project execution. Graph connections and tree shape are generated from the input length. Added algorithm trace fixtures. Phase 22 implementation checkpoint reached, pending Phase 29 verification. Phase 23 is next.

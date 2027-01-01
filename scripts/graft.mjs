@@ -5,7 +5,7 @@ import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const usage='graft certify [language] | blocks source [--strict-manifest] | syntax source [pack.json] | outline source | lsp | dap | bench | index folder database | find database symbol | languages | validate pack.json | analyze source-or-folder | diff source [revision] [report.html] | convert source target [output] | api module-or-header [output.json]';
+const usage='graft certify [language] | coverage [language] | matrix [language] | blocks source [--strict-manifest] | syntax source [pack.json] | outline source | lsp | dap | bench | index folder database | find database symbol | languages | validate pack.json | analyze source-or-folder | diff source [revision] [report.html] | convert source target [output] | api module-or-header [output.json]';
 const [command,input,target,output]=process.argv.slice(2);
 
 async function main(server) {
@@ -60,16 +60,22 @@ async function main(server) {
   }
   await loadSyntax(readAsset);
   setCustomIndex(BUILTIN);
-  if(command==='certify'){
+  if(command==='certify'||command==='coverage'||command==='matrix'){
     const {certifyPack}=await load('languages/certification');
+    const coverage=command!=='certify'?(await load('languages/coverageReport')).coverageReport:null;
     const gold=async name=>JSON.parse(await readFile(root+'tests/'+name+'.golden.json','utf8'));
     const features=await gold('features'),structural=await gold('structural');
     const reports=[];
     for(const pack of BUILTIN.filter(p=>!input||p.id===input)){
-      reports.push(await certifyPack(pack,features[pack.id].source,structural[pack.id].source));
+      const rich=features[pack.id].source,structure=structural[pack.id].source;
+      reports.push(coverage?await coverage(pack,BUILTIN,rich,structure):await certifyPack(pack,rich,structure));
     }
     if(!reports.length)throw Error('Unknown built-in language '+input);
-    if(reports.some(r=>!r.passed))process.exitCode=1;
+    if(reports.some(r=>coverage?!r.certification.passed||!r.structuredEdit.passed:!r.passed))process.exitCode=1;
+    if(command==='matrix'){
+      const {coverageMatrix}=await load('languages/coverageReport');
+      return save(null,coverageMatrix(reports));
+    }
     return save(null,json(reports));
   }
   if (command==='languages') return save(null,json(BUILTIN.map(capabilities)));

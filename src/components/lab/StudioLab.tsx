@@ -1,3 +1,4 @@
+import {Algorithms} from './Algorithms';
 import {translationIssues} from '../../languages/translation';
 import {analyzeBlocks} from '../../analysis/semantics';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -10,7 +11,7 @@ import {compareFrames} from '../../analysis/experiment';
 import './lab.css';
 import {BlockGuide} from './BlockGuide';
 
-export const modes=['Architecture','Compare languages','Replay','Experiments','Check blocks','Predict output','Block guide'] as const;
+export const modes=['Architecture','Compare languages','Replay','Algorithms','Experiments','Check blocks','Predict output','Block guide'] as const;
 export type Mode=typeof modes[number];
 import {Experiments} from './Experiments';
 import type {Baseline} from '../../analysis/performance';
@@ -210,7 +211,7 @@ export function StudioLab(props:Props) {
   const [mode,select]=useState<Mode>(props.mode);
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
-  const Page={'Architecture':Architecture,'Compare languages':Comparison,'Replay':Replay,'Experiments':Experiments,'Check blocks':Checks,'Predict output':Predict,'Block guide':BlockGuide}[mode];
+  const Page={'Architecture':Architecture,'Compare languages':Comparison,'Replay':Replay,'Algorithms':Algorithms,'Experiments':Experiments,'Check blocks':Checks,'Predict output':Predict,'Block guide':BlockGuide}[mode];
   return <dialog className="graft-dialog studio-lab" ref={dialog} onCancel={props.close} aria-label="Learning lab">
     <header><strong>Graft <small>/ Learning lab</small></strong><button onClick={props.close}>Close</button></header>
     <nav>{modes.map(m=><button aria-pressed={mode===m} key={m} onClick={()=>select(m)}>{m}</button>)}</nav>

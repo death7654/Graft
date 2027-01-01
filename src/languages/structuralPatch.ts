@@ -76,6 +76,13 @@ export function hasStatementMove(before:Stmt[],after:Stmt[]):boolean{
 }
 
 const containers=new Set(['if','while','for','repeat','function']);
+// Only single-line assignments with an explicit simulator contract can
+// participate in these splices. Never splice opaque native source blocks.
+const editableStatements=new Set(['r.right_assign','r.outer_assign','r.outer_right',
+  'rust.vector_clone','rust.vector_take','cpp.member_write','cpp.increment','cpp.decrement']);
+function editableLeaf(s:Stmt){
+  return leaves.has(s.kind)||(s.kind==='custom'&&editableStatements.has(s.block)&&!Object.keys(s.bodies).length);
+}
 const leaves=new Set(['print','invoke','set','change','push','return','break','continue']);
 
 export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:LanguageConfigJSON,
@@ -125,14 +132,14 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
   function physical(s:Stmt,asBoundary=false){
     const range=doc.ranges.get(s.id);
     const array=asBoundary&&s.kind==='custom'&&s.block===lang.id+'.nested_array';
-    if(!range||(!array&&!leaves.has(s.kind)&&!containers.has(s.kind)))return;
+    if(!range||(!array&&!editableLeaf(s)&&!containers.has(s.kind)))return;
     const i=range.line-1;
     let last=i;
     while(last+1<starts.length&&starts[last+1]<range.end)last++;
     // Line-based adapters can expose only the header. Never treat that
     // header as the entire control-flow block.
     if(containers.has(s.kind)&&last===i)return;
-    if((array||leaves.has(s.kind))&&last!==i)return;
+    if((array||editableLeaf(s))&&last!==i)return;
     const start=starts[i],end=starts[last+1]??source.length;
     if(start===undefined||range.start<start||range.end>end)return;
     const indent=source.slice(start,range.start);
@@ -172,7 +179,7 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
     let safe=true;
     walkStmts([expected],child=>{
       const site=module.doc.byStatement.get(child.id);
-      if(!site?.span||module.doc.unsupported.has(site.id)||child.kind==='custom')safe=false;
+      if(!site?.span||module.doc.unsupported.has(site.id)||(child.kind==='custom'&&!editableLeaf(child)))safe=false;
     });
     if(!safe)return;
     const range=module.doc.ranges.get(expected.id);
@@ -250,7 +257,7 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
   const pairedFunctions=new Map<Stmt,Stmt>();
 
   function transferable(s:Stmt){
-    return leaves.has(s.kind)||(s.kind!=='function'&&containers.has(s.kind));
+    return editableLeaf(s)||(s.kind!=='function'&&containers.has(s.kind));
   }
   function indexTransfers(roots:Stmt[]){
     const owner=new Map<Stmt,Stmt|undefined>();
@@ -385,7 +392,7 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
           let safe=true;
           walkStmts([before[i]],child=>{
             const site=doc.byStatement.get(child.id);
-            if(!site?.span||doc.unsupported.has(site.id)||child.kind==='custom'||
+            if(!site?.span||doc.unsupported.has(site.id)||(child.kind==='custom'&&!editableLeaf(child))||
                site.span.start<row.start||site.span.end>row.end)safe=false;
           });
           if(!safe)return false;
@@ -440,7 +447,7 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
         continue;
       }
       if(!text||/[\r\n]/.test(text))return false;
-      if(leaves.has(stmt.kind))inserted.push(anchor.indent+text);
+      if(editableLeaf(stmt))inserted.push(anchor.indent+text);
       else if(containers.has(stmt.kind)){
         const rows=containerLines(stmt,anchor.indent);
         if(!rows)return false;
@@ -499,7 +506,7 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
         let safe=true;
         walkStmts([stmt],child=>{
           const site=doc.byStatement.get(child.id);
-          if(!site?.span||doc.unsupported.has(site.id)||child.kind==='custom'||
+          if(!site?.span||doc.unsupported.has(site.id)||(child.kind==='custom'&&!editableLeaf(child))||
              site.span.start<row.start||site.span.end>row.end)safe=false;
         });
         if(!safe)return false;

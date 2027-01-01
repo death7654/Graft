@@ -13,7 +13,7 @@ export function ExecutionVisualizer({ steps, idx, speed, onSpeed, onSeek }: Prop
       <div className="lbl">Call stack</div>
       {(cur?.stack ?? ['main']).map((f, i) => <div key={i} className="frame" style={{ marginLeft: i * 10 }}>{f}</div>)}
       <div className="lbl">Recent steps</div>
-      {done ? <ol className="trace">{steps.slice(0, done).slice(-5).map((s) => <li key={s.index}>{s.label}</li>)}</ol> : <div className="empty">Nothing has run yet.</div>}
+      {done ? <ol className="trace">{steps.slice(Math.max(0,done-5),done).map((s) => <li key={s.index}><button className="btn" onClick={()=>onSeek(s.index)}>{s.label}</button></li>)}</ol> : <div className="empty">Nothing has run yet.</div>}
       <label className="speed">Speed<input type="range" min={1} max={10} value={speed} onChange={(e) => onSpeed(+e.target.value)} /><b>{speed}×</b></label>
     </div>
   );

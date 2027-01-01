@@ -1,3 +1,4 @@
 [
-  "use std::vec::Vec;\n#[repr(C)]\nunion Bits { integer: u32, real: f32 }\nextern \"C\" { fn tick(); }\nmacro_rules! make { () => { 1 }; }\nasync fn run<T>(item: T) -> Result<(), ()> where T: Copy {\n    let items = vec![item];\n    let other = items;\n    let values: Vec<i32> = Vec::new();\n    let get = move || make!();\n    unsafe { tick(); }\n    Ok(())\n}"
+  "use std::vec::Vec;\n#[repr(C)]\nunion Bits { integer: u32, real: f32 }\nextern \"C\" { fn tick(); }\nmacro_rules! make { () => { 1 }; }\nasync fn run<T>(item: T) -> Result<(), ()> where T: Copy {\n    let items = vec![item];\n    let other = items;\n    let values: Vec<i32> = Vec::new();\n    let get = move || make!();\n    unsafe { tick(); }\n    Ok(())\n}",
+  "fn main() {\n  let mut v: Vec<i64> = vec![1, 2];\n  let mut copy = v.clone();\n  let mut taken = std::mem::take(&mut v);\n}"
 ]

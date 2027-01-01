@@ -1,0 +1,10 @@
+.replay-tools,.replay-marks,.frame-events {display:grid;gap:8px;min-width:0}
+.replay-tools {padding:12px 0;font-size:13px}
+.replay-tools > div,.replay-tools label {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.replay-marks,.frame-events {max-height:14rem;overflow:auto;margin:8px 0}
+.replay-marks .btn,.frame-events .btn {height:auto;white-space:normal;overflow-wrap:anywhere;text-align:left;justify-content:flex-start}
+.replay-marks [aria-current=step],.frame-events [aria-current=step] {outline:2px solid currentColor;outline-offset:-3px}
+html[data-replay-quiet] :is(.exec,.blocklySvg,.ed,.mem,.value-history),
+html[data-replay-quiet] :is(.exec,.blocklySvg,.ed,.mem,.value-history) * {
+  animation:none!important;transition:none!important;scroll-behavior:auto!important
+}

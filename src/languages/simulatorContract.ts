@@ -20,6 +20,8 @@ const rules:Record<Operation,Rule>={
   frame:statement(['table','column'],['value']),column_assign:statement(['table','column'],['value']),
   aggregate:value([],['items']),class:container(['Record|name']),member:statement(['field']),
   construct:statement(['type','name']),member_write:statement(['object','field'],['value']),
+  vector_clone:statement(['name','source']),vector_take:statement(['name','source']),
+  generic_function:container(['type','result','name','parameter','argument']),
   lifecycle:container(['name']),address:statement(['pointer','target']),deref:value(['pointer']),
   store:statement(['pointer'],['value']),with_file:container(['file'],['value']),
   factor:statement(['name'],['value']),summary:statement([],['value']),plot:statement([],['value']),
