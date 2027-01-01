@@ -19,6 +19,7 @@ jobs:
   # One job creates the draft, so the parallel builds can't create duplicates.
   create-release:
     needs: verify
+    if: github.ref_type == 'tag'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -56,6 +57,7 @@ jobs:
 
   desktop:
     needs: create-release
+    if: ${{ !cancelled() && (github.ref_type != 'tag' || needs.create-release.result == 'success') }}
     permissions:
       contents: write
     strategy:
@@ -71,6 +73,11 @@ jobs:
           - os: windows-11-arm
             target: aarch64-pc-windows-msvc
             bundles: --bundles nsis
+          - os: windows-latest
+            target: i686-pc-windows-msvc
+          - os: macos-latest
+            target: universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: macos-latest
@@ -85,7 +92,7 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets || matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -104,11 +111,13 @@ jobs:
         with:
           releaseId: ${{ needs.create-release.outputs.id }}
           releaseDraft: true
+          uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}
           uploadUpdaterJson: false
           args: --target ${{ matrix.target }} ${{ matrix.bundles }}
 
   android:
     needs: create-release
+    if: ${{ !cancelled() && (github.ref_type != 'tag' || needs.create-release.result == 'success') }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -131,14 +140,15 @@ jobs:
           key: android
       - run: npm ci
       - run: npm run grammars
-      - name: Build release APK
+      - name: Build release APK and AAB
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           npm run tauri -- android init --ci
           # Initialization can regenerate the activity and manifest from upstream templates.
           git restore --source=HEAD -- src-tauri/gen/android/app/src/main/AndroidManifest.xml src-tauri/gen/android/app/src/main/java/com/easycode/graft/{MainActivity,Fullscreen}.kt
-          npm run tauri -- android build --apk
-      - name: Sign APK
+          npm run tauri -- android build --apk --aab
+      - name: Sign APK and AAB
+        if: github.ref_type == 'tag'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -160,14 +170,75 @@ jobs:
           "$TOOLS/apksigner" verify --verbose --print-certs "graft-$TAG-android.apk" > "$RUNNER_TEMP/signers.txt"
           expected=$(keytool -exportcert -alias graft -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
           grep -Fxi "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/signers.txt"
-      - name: Upload APK to draft release
+          mapfile -t aabs < <(find src-tauri/gen/android/app/build/outputs/bundle -name '*universal*.aab')
+          test "${#aabs[@]}" -eq 1
+          jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD \
+            -signedjar "graft-$TAG-android.aab" "${aabs[0]}" graft
+      - name: Upload APK and AAB to draft release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.create-release.outputs.tag }}
-        run: gh release upload "$TAG" "graft-$TAG-android.apk" --clobber
+        run: gh release upload "$TAG" "graft-$TAG-android.apk" "graft-$TAG-android.aab" --clobber
+      - name: Keep unsigned packages from manual runs
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned
+          path: |
+            src-tauri/gen/android/app/build/outputs/**/*.apk
+            src-tauri/gen/android/app/build/outputs/**/*.aab
+          if-no-files-found: error
+
+  # 32-bit ARM Linux, emulated with QEMU. Slow, so it never blocks the release.
+  linux-armv7:
+    needs: create-release
+    if: ${{ !cancelled() && (github.ref_type != 'tag' || needs.create-release.result == 'success') }}
+    continue-on-error: true
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # The web assets are architecture independent, so build them natively.
+      - run: npm ci
+      - run: npm run grammars
+      - run: npm run build
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Build deb in an armv7 container
+        run: |
+          docker run --rm --platform linux/arm/v7 -v "$PWD:/app" -w /app node:24-bookworm bash -euc '
+            apt-get update
+            apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+              libxdo-dev libssl-dev build-essential curl file
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            npm ci
+            CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+              npm run tauri -- build --bundles deb --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"
+          '
+      - name: Upload to draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: gh release upload "$TAG" src-tauri/target/release/bundle/deb/*.deb --clobber
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: linux-armv7
+          path: src-tauri/target/release/bundle/deb/*.deb
 
   checksums:
-    needs: [create-release, desktop, android]
+    needs: [create-release, desktop, android, linux-armv7]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.desktop.result == 'success' && needs.android.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -184,6 +255,7 @@ jobs:
           gh release download "$TAG" --dir assets
           cd assets
           test -s "graft-$TAG-android.apk"
+          test -s "graft-$TAG-android.aab"
           for pattern in '*.exe' '*.dmg' '*.deb'; do
             compgen -G "$pattern" >/dev/null
           done
