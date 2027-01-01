@@ -931,7 +931,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       {label:'Build and terminal',onClick:()=>{setPlaying(false);openStudio(true);}},
       ...(projectHistory.peek()?[{label:'Undo project: '+projectHistory.peek()!.label,kbd:'Ctrl+Alt+Z',onClick:()=>editProject('undo')}]:[]),
       ...(projectHistory.peek(true)?[{label:'Redo project: '+projectHistory.peek(true)!.label,kbd:'Ctrl+Alt+Shift+Z',onClick:()=>editProject('redo')}]:[]),
-      { label:'Window drafts', icon:'file', onClick:browseWindows }, ...SAMPLES.map((x, i) => ({ label: `Sample: ${x.title}`, icon: 'sparkle' as const, onClick: () => sample(i) })), { label:'Add any UTF-8 source file',icon:'upload',onClick:()=>inspectSource() }, {label:'Add dataset',icon:'upload',onClick:()=>inspectSource(true) }, { label: 'Open folderÃ¢â‚¬Â¦', icon: 'upload', onClick: openAnyFolder }, { label: 'Open project or filesÃ¢â‚¬Â¦', icon: 'upload', onClick: openProject }, { label: 'Load language packÃ¢â‚¬Â¦', icon: 'upload', onClick: loadPack },
+      { label:'Window drafts', icon:'file', onClick:browseWindows }, ...SAMPLES.map((x, i) => ({ label: `Sample: ${x.title}`, icon: 'sparkle' as const, onClick: () => sample(i) })), { label:'Add any UTF-8 source file',icon:'upload',onClick:()=>inspectSource() }, {label:'Add dataset',icon:'upload',onClick:()=>inspectSource(true) }, { label: 'Open folder…', icon: 'upload', onClick: openAnyFolder }, { label: 'Open project or files…', icon: 'upload', onClick: openProject }, { label: 'Load language pack…', icon: 'upload', onClick: loadPack },
       ...(saved[active].original ? [{label:'Review original source edits', onClick:()=>{
           try {
             const original=saved[active].original!;
@@ -1047,16 +1047,16 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       {langs.map((l) => <button key={l.id} className={`item ${l.id === lang.id ? 'on' : ''}`} onClick={() => switchLanguage(l.id)}>{l.name}<small>.{l.fileExtension}</small>{isUser(l.id) && <em className="tag">{isBuiltin(l.id) ? 'edited' : 'pack'}</em>}</button>)}
       <div className="packinfo">
         <b>{lang.name} <small>v{lang.version}</small></b>
-        <p>{({'tree-sitter':'Tree-sitter syntax checking',compiler:'Compiler syntax checking',parser:'Language parser',structural:'Structural syntax checks',templates:'Template parser only',unavailable:'Grammar unavailable Ã‚Â· template fallback'})[grammarKind(lang)]} &middot; {lang.modules ? 'Module imports' : 'Copy definitions only'}</p>
+        <p>{({'tree-sitter':'Tree-sitter syntax checking',compiler:'Compiler syntax checking',parser:'Language parser',structural:'Structural syntax checks',templates:'Template parser only',unavailable:'Grammar unavailable · template fallback'})[grammarKind(lang)]} &middot; {lang.modules ? 'Module imports' : 'Copy definitions only'}</p>
         {lang.description && <p>{lang.description}</p>}
         <PackBrowser key={lang.id} pack={lang}/>
         <BlockDesigner key={lang.id} pack={lang} review={pack=>{setEditorErr([]);setEditor(JSON.stringify(pack,null,2));}}/>
         {apiFiles[lang.id] && <button className="item link" onClick={discoverApi}>Create API blocks from {lang.name}</button>}
         {isUser(lang.id)&&!bundles.some(b=>b.id===lang.id) && <button className="item link" onClick={removePack}><Icon d={ICONS.reset} size={16} />{isBuiltin(lang.id) ? 'Restore built-in version' : 'Remove this pack'}</button>}
       </div>
-      <button className="item link" onClick={() => { setEditorErr([]); setEditor(JSON.stringify(lang, null, 2)); }}><Icon d={ICONS.code} size={16} />Edit language JSONÃ¢â‚¬Â¦</button>
-      <button className="item link" onClick={loadPack}><Icon d={ICONS.upload} size={16} />Load language packÃ¢â‚¬Â¦</button>
-      <button className="item link" onClick={exportPack}><Icon d={ICONS.download} size={16} />Export this packÃ¢â‚¬Â¦</button>
+      <button className="item link" onClick={() => { setEditorErr([]); setEditor(JSON.stringify(lang, null, 2)); }}><Icon d={ICONS.code} size={16} />Edit language JSON…</button>
+      <button className="item link" onClick={loadPack}><Icon d={ICONS.upload} size={16} />Load language pack…</button>
+      <button className="item link" onClick={exportPack}><Icon d={ICONS.download} size={16} />Export this pack…</button>
       <p className="hint">Drop .json packs anywhere on the window.{folder ? ` Desktop packs are stored in ${folder}.` : ''}</p>
       {problems.map((x) => <p key={x} className="err small">{x}</p>)}</div>,
     theme: <><StudySettings settings={settings} set={changeControls}
@@ -1202,7 +1202,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
               <button className="ibtn" title="Forward in file history" aria-label="Forward in file history" disabled={!trail.forward} onClick={trail.forward}>&rarr;</button>
               <button className="ibtn" aria-pressed={trail.pinned} onClick={trail.toggle}>{trail.pinned?'Unpin':'Pin'}</button>
               {trail.tabs.map(i=>{const f=saved[i];return (i === active
-              ? <span key={i} className="tab"><input aria-label="File name" value={f.name} size={Math.max(f.name.length, 4)} onChange={(e) => rename(e.target.value)} style={{ background: 'transparent', border: 0, color: 'inherit', font: 'inherit' }} />{saved.length > 1 && <button className="ibtn" title="Delete file (kept in Recent)" onClick={closeFile}>Ãƒâ€”</button>}</span>
+              ? <span key={i} className="tab"><input aria-label="File name" value={f.name} size={Math.max(f.name.length, 4)} onChange={(e) => rename(e.target.value)} style={{ background: 'transparent', border: 0, color: 'inherit', font: 'inherit' }} />{saved.length > 1 && <button className="ibtn" title="Delete file (kept in Recent)" onClick={closeFile}>×</button>}</span>
               : <button key={i} className="ibtn" onClick={() => show(saved, i)}>{f.name}</button>);})}<button className="ibtn" title="New file" onClick={addFile}>+</button><span className="spacer" />{editorCount>0&&<select className="output-choice" aria-label="Local code drafts" value=""
                 title="Unapplied code is local to this device" onChange={e=>openEditorDraft(Number(e.target.value))}>
                 <option value="" disabled>{editorCount} local draft{editorCount===1?'':'s'}</option>
