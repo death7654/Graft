@@ -13,13 +13,11 @@ concurrency:
 
 jobs:
   verify:
-    if: github.ref_type == 'tag'
     uses: ./.github/workflows/checks.yml
 
   # One job creates the draft, so the parallel builds can't create duplicates.
   create-release:
     needs: verify
-    if: github.ref_type == 'tag'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -31,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm run release:check -- "$GITHUB_REF_NAME"
+      - run: npm run release:check -- "v$(jq -r .version src-tauri/tauri.conf.json)"
       - name: Create or reuse draft release
         id: release
         env:
@@ -42,8 +40,14 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match app version $TAG"
             exit 1
           fi
-          git fetch origin "refs/tags/$TAG"
-          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
+          # Manual runs may come before the tag exists. Publishing the draft creates it.
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; then
+            git fetch origin "refs/tags/$TAG"
+            if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $TAG points to a different commit, bump the version"
+              exit 1
+            fi
+          fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --target "$GITHUB_SHA" \
               --title "Graft $TAG" --generate-notes
@@ -52,12 +56,13 @@ jobs:
             echo "::error::$TAG is already published, bump the version"
             exit 1
           fi
+          # A reused draft must point at the commit being built.
+          gh release edit "$TAG" --target "$GITHUB_SHA"
           echo "id=$(gh release view "$TAG" --json databaseId -q .databaseId)" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   desktop:
     needs: create-release
-    if: ${{ !cancelled() && (github.ref_type != 'tag' || needs.create-release.result == 'success') }}
     permissions:
       contents: write
     strategy:
@@ -111,13 +116,11 @@ jobs:
         with:
           releaseId: ${{ needs.create-release.outputs.id }}
           releaseDraft: true
-          uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}
           uploadUpdaterJson: false
           args: --target ${{ matrix.target }} ${{ matrix.bundles }}
 
   android:
     needs: create-release
-    if: ${{ !cancelled() && (github.ref_type != 'tag' || needs.create-release.result == 'success') }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -148,7 +151,6 @@ jobs:
           git restore --source=HEAD -- src-tauri/gen/android/app/src/main/AndroidManifest.xml src-tauri/gen/android/app/src/main/java/com/easycode/graft/{MainActivity,Fullscreen}.kt
           npm run tauri -- android build --apk --aab
       - name: Sign APK and AAB
-        if: github.ref_type == 'tag'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -175,25 +177,14 @@ jobs:
           jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD \
             -signedjar "graft-$TAG-android.aab" "${aabs[0]}" graft
       - name: Upload APK and AAB to draft release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.create-release.outputs.tag }}
         run: gh release upload "$TAG" "graft-$TAG-android.apk" "graft-$TAG-android.aab" --clobber
-      - name: Keep unsigned packages from manual runs
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-unsigned
-          path: |
-            src-tauri/gen/android/app/build/outputs/**/*.apk
-            src-tauri/gen/android/app/build/outputs/**/*.aab
-          if-no-files-found: error
 
   # 32-bit ARM Linux, emulated with QEMU. Slow, so it never blocks the release.
   linux-armv7:
     needs: create-release
-    if: ${{ !cancelled() && (github.ref_type != 'tag' || needs.create-release.result == 'success') }}
     continue-on-error: true
     permissions:
       contents: write
@@ -225,20 +216,14 @@ jobs:
               npm run tauri -- build --bundles deb --config "{\"build\":{\"beforeBuildCommand\":\"\"}}"
           '
       - name: Upload to draft release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.create-release.outputs.tag }}
         run: gh release upload "$TAG" src-tauri/target/release/bundle/deb/*.deb --clobber
-      - uses: actions/upload-artifact@v4
-        if: github.ref_type != 'tag'
-        with:
-          name: linux-armv7
-          path: src-tauri/target/release/bundle/deb/*.deb
 
   checksums:
     needs: [create-release, desktop, android, linux-armv7]
-    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.desktop.result == 'success' && needs.android.result == 'success' }}
+    if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.android.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
