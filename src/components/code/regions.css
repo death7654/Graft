@@ -16,3 +16,8 @@
 .block-sample{padding:12px;background:var(--hl);color:var(--acc);border-radius:8px;overflow-wrap:anywhere}
 .block-sample span,.block-sample div{display:inline-block;padding:4px 9px;background:var(--side);border-radius:12px;margin:2px}
 .block-sample div{display:block;margin:8px 0 0 12px}
+.dataset-scroll{border:1px solid var(--line);border-radius:9px;min-width:0}
+.dataset-scroll table{border-spacing:0;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.dataset-scroll td,.dataset-scroll th{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;min-width:100px;max-width:320px}
+.dataset-scroll th{position:sticky;top:0;background:var(--side);color:var(--acc)}
+.dataset-scroll tr:hover td{background:var(--side)}

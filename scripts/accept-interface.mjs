@@ -15,8 +15,41 @@ try{
   const base=server.resolvedUrls.local[0];
   const button=(name)=>page.getByRole('button',{name,exact:true});
   const theme=async id=>page.waitForFunction(id=>document.documentElement.dataset.theme===id,id);
+  await page.addInitScript(()=>localStorage.setItem('graft-recent',JSON.stringify(
+    Array.from({length:8},(_,i)=>({at:'Snapshot '+i,language:'python',program:[]})))));
   await page.goto(base);
   await page.locator('.blockly-host .blocklySvg').first().waitFor();
+  await button('Recent').click();
+  const snapshots=page.locator('.dropdown .snapshot-label');
+  assert.equal(await snapshots.count(),5);
+  assert.match(await snapshots.first().innerText(),/Snapshot 0/);
+  assert.match(await snapshots.last().innerText(),/Snapshot 4/);
+  await page.keyboard.press('Escape');
+  await button('File').click();
+  assert.equal(await snapshots.count(),0);
+  await page.keyboard.press('Escape');
+  const original=await page.getByLabel('File name',{exact:true}).inputValue();
+  await button('Start tutorial').click();
+  const guide=page.locator('dialog.learning-guide');
+  for(const [i,n] of [2,3,6].entries()){
+    if(i===1){
+      await page.keyboard.press('Escape');
+      await button('Resume tutorial').click();
+    }
+    if(i===2)await guide.getByLabel('Number of turns').selectOption('4');
+    await guide.getByLabel('What number will print?').fill(String(n));
+    await button('Run example').click();
+    assert.match(await guide.getByRole('status').innerText(),/You got it/);
+    await guide.getByRole('button',{name:i===2?/Finish/:/Next activity/}).click();
+  }
+  await guide.getByText('You built a score counter!').waitFor();
+  await button('Close guide').click();
+  assert.equal(await page.getByLabel('File name',{exact:true}).inputValue(),original);
+  await page.keyboard.press('F1');
+  await guide.getByLabel('Search help').fill('dataset');
+  assert.equal(await guide.locator('details').count(),1);
+  await page.keyboard.press('Escape');
+  await guide.waitFor({state:'detached'});
   const menu=page.locator('.menubar .menu button');
   await menu.first().focus();
   await page.keyboard.press('ArrowDown');
@@ -119,6 +152,16 @@ try{
   phone.setDefaultTimeout(8000);
   phone.on('pageerror',e=>errors.push(e.message));
   await phone.goto(base);
+  await phone.getByRole('button',{name:'Menu',exact:true}).click();
+  await phone.getByRole('menuitem',{name:/^Recent/}).click();
+  await phone.getByText('No recent snapshots yet').waitFor();
+  await phone.getByRole('menuitem',{name:/All menus/}).click();
+  await phone.getByRole('button',{name:'Close menu'}).click();
+  await phone.getByRole('button',{name:'Get help',exact:true}).click();
+  const help=phone.locator('dialog.learning-guide');
+  await help.getByRole('button',{name:'Tutorial'}).click();
+  assert(await help.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await help.getByRole('button',{name:'Close guide'}).click();
   const tap=async name=>phone.getByRole('button',{name,exact:true}).first().tap();
   const bar=phone.getByRole('navigation',{name:'Main'});
   const panel=phone.locator('.msheet-panel');

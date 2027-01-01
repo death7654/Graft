@@ -3,6 +3,8 @@ import {useMemo,useState,useRef,useLayoutEffect} from 'react';
 import {replaceRegion,sourceRegions,type Region,type Header} from '../../languages/regions';
 import type {ForeignFile} from '../../languages/importProject';
 import './regions.css';
+import {DatasetView} from './DatasetView';
+import {isDataset} from '../../services/dataset';
 
 function loadRules(key:string):Header[]{
   try {
@@ -26,7 +28,12 @@ function RegionEditor({text,region,save,cancel,recovered,onDraft}:Recovery&{text
   </section>;
 }
 
-export function SourceRegions({file,save,convert,recovered,onDraft}:Recovery&{file:ForeignFile;save:(text:string,typing:boolean)=>boolean|void;convert:()=>void}){
+type Props=Recovery&{file:ForeignFile;save:(text:string,typing:boolean)=>boolean|void;convert:()=>void};
+export function SourceRegions(props:Props){
+  const {path,text}=props.file;
+  return isDataset(path)&&!props.recovered?<DatasetView key={path} path={path} text={text} save={props.save}/>:<TextRegions {...props}/>;
+}
+function TextRegions({file,save,convert,recovered,onDraft}:Props){
   const {text,path}=file;
   const ext=path.split('/').pop()!.split('.').pop()!.toLowerCase();
   const key='graft-outline-v1:'+ext;

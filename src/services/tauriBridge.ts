@@ -87,10 +87,11 @@ export function decodeSource(bytes:ArrayBuffer) {
   if(text.includes('\0'))throw Error('Binary files cannot be opened as source.');
   return text;
 }
-export function chooseSource():Promise<(SourceText & {name:string})|undefined>{
+export function chooseSource(accept=""):Promise<(SourceText & {name:string})|undefined>{
   return new Promise((resolve,reject)=>{
     const input=document.createElement('input');
     input.type='file';
+    input.accept=accept;
     input.oncancel=()=>resolve(undefined);
     input.onchange=async()=>{
       const file=input.files?.[0];

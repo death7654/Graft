@@ -4,19 +4,20 @@ import {DropDownDiv,Tooltip,WidgetDiv} from 'blockly';
 import './menu-layer.css';
 import { ICONS, Icon, type IconName } from './Icons';
 
-export interface MenuItem { label: string; onClick: () => void; kbd?: string; checked?: boolean; icon?: IconName }
-export interface Menu { label: string; items: MenuItem[] }
+export interface MenuItem { detail?:string; disabled?:boolean; label: string; onClick: () => void; kbd?: string; checked?: boolean; icon?: IconName }
+export interface Menu { separate?:boolean; label: string; items: MenuItem[] }
 
 /** Desktop: classic dropdown menus. Compact (phones): one hamburger that opens a full-width sheet. */
 export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [sub,setSub]=useState<number|null>(null);
   const [pos, setPos] = useState({ left: 0, top: 0 });
   const triggers=useRef<(HTMLButtonElement|null)[]>([]);
   const last=useRef(false);
   const panel=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLElement|null>(null);
   useLayoutEffect(()=>{
-    if(open===null)return;
+    if(open===null){setSub(null);return;}
     WidgetDiv.hide();
     DropDownDiv.hideWithoutAnimation();
     Tooltip.hide();
@@ -24,7 +25,7 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
     const overlays=document.querySelectorAll<HTMLElement>('.blocklyWidgetDiv,.blocklyDropDownDiv,.blocklyTooltipDiv,.blocklyFlyout,.blocklyContextMenu');
     const muted=Array.from(overlays).filter(el=>!el.hasAttribute('inert'));
     for(const el of muted)el.setAttribute('inert','');
-    const items=Array.from(panel.current!.querySelectorAll<HTMLElement>('[role=menuitem],[role=menuitemcheckbox]'));
+    const items=Array.from(panel.current!.querySelectorAll<HTMLElement>('[role=menuitem],[role=menuitemcheckbox]')).filter(el=>!el.hasAttribute('disabled'));
     items[last.current?items.length-1:0]?.focus();
     last.current=false;
     const reposition=()=>{
@@ -65,12 +66,12 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
       document.body.classList.remove('graft-menu-open');
       for(const el of muted)el.removeAttribute('inert');
     };
-  },[open,compact]);
+  },[open,compact,sub]);
   const show = (i: number, el: HTMLElement) => { trigger.current=el; const r = el.getBoundingClientRect(); setPos({ left: Math.max(4, Math.min(r.left, window.innerWidth - 260)), top: r.bottom + 2 }); setOpen(i); };
   const run = (it: MenuItem) => { setOpen(null);trigger.current?.focus(); it.onClick(); };
-  const item = (it: MenuItem) => (
-    <button key={it.label} role={it.checked===undefined?'menuitem':'menuitemcheckbox'} aria-checked={it.checked} onClick={() => run(it)}>
-      <span className="mi">{it.icon ? <Icon d={ICONS[it.icon]} size={16} /> : <i className="mi-gap" />}{it.label}</span>
+  const item = (it: MenuItem,index:number) => (
+    <button key={index+'-'+it.label} disabled={it.disabled} role={it.checked===undefined?'menuitem':'menuitemcheckbox'} aria-checked={it.checked} onClick={() => run(it)}>
+      <span className="mi">{it.icon ? <Icon d={ICONS[it.icon]} size={16} /> : <i className="mi-gap" />}{it.detail?<span className="snapshot-label"><strong>{it.label}</strong><small>{it.detail}</small></span>:it.label}</span>
       {it.checked !== undefined ? (it.checked ? <Icon d={ICONS.check} size={14} /> : null) : it.kbd && <kbd>{it.kbd}</kbd>}
     </button>);
 
@@ -81,8 +82,8 @@ export function MenuBar({ menus, compact = false }: { menus: Menu[]; compact?: b
       {open !== null && createPortal(<div className="graft-menu-layer">
         <div className="backdrop" onClick={() => setOpen(null)} />
         <div className="msheet" ref={panel} role="menu" aria-label="Main menu">
-          <div className="msheet-head"><b>Menu</b><button aria-label="Close menu" onClick={() => {setOpen(null);trigger.current?.focus();}}><Icon d={ICONS.close} size={18} /></button></div>
-          {menus.map((m) => <div key={m.label} className="msheet-group"><div className="lbl">{m.label}</div>{m.items.map(item)}</div>)}
+          <div className="msheet-head"><b>{sub===null?'Menu':menus[sub].label}</b><button aria-label="Close menu" onClick={() => {setOpen(null);trigger.current?.focus();}}><Icon d={ICONS.close} size={18} /></button></div>
+          {sub!==null?<><button role="menuitem" onClick={()=>setSub(null)}>← All menus</button>{menus[sub].items.map(item)}</>:menus.map((m,i) => m.separate?<button key={m.label} role="menuitem" onClick={()=>setSub(i)}>{m.label} →</button>:<div key={m.label} className="msheet-group"><div className="lbl">{m.label}</div>{m.items.map(item)}</div>)}
         </div></div>,document.body)}
     </nav>);
 

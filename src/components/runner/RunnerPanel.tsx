@@ -1,5 +1,6 @@
+import {isDataset} from '../../services/dataset';
 import { useEffect,useRef,useState } from 'react';
-import {nativeInputs} from '../../languages/sourceTree';
+import {importedEntry,nativeInputs} from '../../languages/sourceTree';
 import type { CodeLine } from '../../types';
 import {sameOutput,diagnosticLine,breakpointLines} from './runtime';
 import {debugStep,onDebugPause,type DebugPause,type DebugAction, canRunNative, installedRuntimeTools, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
@@ -23,8 +24,10 @@ const PRESETS: Record<string, Config[]> = {
 const split = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 
 export function RunnerPanel({ original, sources, langId, entry, lines, expected, onError, stdin, onStdin, extra }: { original?:string; sources: { path: string; text: string }[]; extra: { name: string; content: string }[]; stdin: string; onStdin: (s: string) => void; langId: string; entry: string; lines: CodeLine[]; expected?: string; onError: (blockId: string) => void }) {
-  const [sourcePath, setSourcePath] = useState('');
-  const source = sources.find(f => f.path === sourcePath);
+  const [choice, setSourcePath] = useState<string>();
+  const sourcePath = choice ?? importedEntry(langId,sources,original)?.path ?? '';
+  const runnable = sources.filter(f=>!isDataset(f.path));
+  const source = runnable.find(f => f.path === sourcePath);
   const code = source?.text ?? lines.map((l) => l.text).join('\n');
   const [live, setLive] = useState('');
   const key = `graft-runner-${langId}`;
@@ -125,10 +128,10 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
   if (!canRunNative()) return <p className="hint">Native run needs the desktop app.</p>;
   return (
     <div className="list form">
-      {!!sources.length && <label>Run from
+      {!!runnable.length && <label>Run from
         <select disabled={busy} value={source?.path ?? ''} onChange={e => { setSourcePath(e.target.value); setResult(null); }}>
           <option value="">Generated blocks</option>
-          {sources.map(f => <option key={f.path} value={f.path}>{f.path}</option>)}
+          {runnable.map(f => <option key={f.path} value={f.path}>{f.path}</option>)}
         </select>
       </label>}
       {source && <p className="hint">Runs the imported source tree in a temporary folder. Block edits are separate. Only run code you trust.</p>}

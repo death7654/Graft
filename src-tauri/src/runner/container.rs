@@ -97,9 +97,8 @@ fn create(exe: &Path, req: &RunRequest, input: &Path, image: &str) -> Result<Com
         cmd.arg(format!("./{}", req.entry));
     }
     if compile {
-        let ext = Path::new(&req.entry).extension();
         for f in &req.extra {
-            if Path::new(&f.name).extension() == ext {
+            if staging::companion(Path::new(&req.entry), Path::new(&f.name)) {
                 cmd.arg(format!("./{}", f.name));
             }
         }

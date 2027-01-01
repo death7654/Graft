@@ -118,3 +118,35 @@ it('keeps multiple executables automatic until a target is selected and saved',(
   expect(()=>chooseEntry(pinned,1,'helper')).toThrow(/already has/);
   expect(()=>chooseEntry(files,2,'missing')).toThrow(/unique function/);
 });
+import {importedEntry} from '../src/languages/sourceTree';
+
+it.skipIf(!compiler)('links nested packages with mixed C++ sources and transitive headers',{timeout:30000},()=>{
+  const files=[
+    {path:'app/src/main.cpp',text:'#include <maths/sum.hpp>\nint main(){return sum()!=42;}'},
+    {path:'packages/math library/public/maths/sum.hpp',text:'#include "base.hh"\nint sum();'},
+    {path:'packages/core/internal/base.hh',text:'#include <config/number.hxx>\nint base();'},
+    {path:'packages/constants/include/config/number.hxx',text:'#define VALUE 41'},
+    {path:'packages/core/base.cc',text:'#include "base.hh"\nint base(){return VALUE;}'},
+    {path:'packages/math library/sum.cxx',text:'#include <maths/sum.hpp>\nint sum(){return base()+1;}'},
+  ];
+  const selected=importedEntry('cpp',files,'demo/app/src/main.cpp');
+  expect(selected).toBe(files[0]);
+  const {attachments,flags}=nativeInputs('cpp',files,undefined,selected,[]);
+  const cwd=mkdtempSync(join(tmpdir(),'graft-nested-'));
+  try{
+    for(const f of files){
+      mkdirSync(dirname(join(cwd,f.path)),{recursive:true});
+      writeFileSync(join(cwd,f.path),f.text);
+    }
+    const exe=join(cwd,'out.exe');
+    const units=attachments.filter(f=>/\.(cc|cpp|cxx)$/.test(f.name));
+    execFileSync(compiler!,[...flags,selected!.path,...units.map(f=>f.name),'-o',exe],{cwd});
+    execFileSync(exe,[],{cwd});
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+});
+
+it('does not guess between duplicate private headers',()=>{
+  const main={path:'main.c',text:'#include "config.h"'};
+  const files=[main,...['a','b'].map(dir=>({path:dir+'/config.h',text:''}))];
+  expect(nativeInputs('c',files,undefined,main,[]).flags).toEqual(['-I','.']);
+});

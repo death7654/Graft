@@ -19,3 +19,7 @@
 .graft-menu-layer .dropdown { padding:6px; max-height:70vh; border-radius:12px }
 .graft-menu-layer .dropdown button { padding:8px 12px; border-radius:8px }
 .graft-menu-layer button:focus-visible { outline:2px solid var(--acc); outline-offset:-2px }
+.graft-menu-layer .snapshot-label { display:grid; gap:3px; text-align:left; max-width:min(280px,70vw) }
+.graft-menu-layer .snapshot-label strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600 }
+.graft-menu-layer .snapshot-label small { color:var(--mute); font-size:12px; white-space:normal }
+.graft-menu-layer button:disabled { color:var(--mute); cursor:default }

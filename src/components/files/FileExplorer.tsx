@@ -1,3 +1,4 @@
+import {isDataset} from '../../services/dataset';
 import { useState, type ReactNode } from 'react';
 import type { OutputFile, SourceFile } from '../../languages/project';
 
@@ -98,7 +99,8 @@ export function FileExplorer({ packages=[],refreshPackages,cached,project, files
             </div>
           ))}
         </Folder>
-        {other.length > 0 && <Folder label="Text files">{page(text).map(({ file: f, index: i }) => <button key={f.path} className="leaf fn" title={f.reason} onClick={() => onOther(i)}>{f.path}</button>)}</Folder>}
+        {page(text).some(x=>isDataset(x.file.path))&&<Folder label="Datasets">{page(text).filter(x=>isDataset(x.file.path)).map(({file,index})=><button className="leaf fn" key={file.path} onClick={()=>onOther(index)}>{file.path}</button>)}</Folder>}
+        {page(text).some(x=>!isDataset(x.file.path)) && <Folder label="Text files">{page(text).filter(x=>!isDataset(x.file.path)).map(({ file: f, index: i }) => <button key={f.path} className="leaf fn" title={f.reason} onClick={() => onOther(i)}>{f.path}</button>)}</Folder>}
         {libs.length > 0 && <Folder label={`Libraries in ${files[active].name}`}>{libs.map((x) => <div key={x} className="tree-row"><span className="leaf fn">{x}</span><button className="del" title="Remove library" onClick={() => onRemoveLibrary(x)}>×</button></div>)}</Folder>}
         <Folder label="Generated code">{generated(tree(page(code)))}</Folder>
       </Folder>

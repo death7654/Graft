@@ -1,3 +1,4 @@
+import {isDataset} from '../services/dataset';
 import type { LanguageConfigJSON } from '../types';
 import { parseCode } from './parser';
 import type { SourceFile } from './project';
@@ -8,7 +9,7 @@ import type {BlockPresenceReport} from './contracts';
 export interface Imported { reports:BlockPresenceReport[];references:Reference[]; language: string; files: SourceFile[]; active: number; other: ForeignFile[] }
 
 const SKIP = /(^|\/)(node_modules|target|dist|build|venv|__pycache__|\.[^/]+)(\/|$)/;
-const TEXT = /\.(py|c|h|hh|ipp|inl|tpp|inc|cpp|hpp|cc|js|mjs|ts|tsx|jsx|lua|rs|java|go|rb|sh|json|toml|yaml|yml|md|txt|html|css|csv|tsv|xml|sql|ini|cfg|properties|proto|graphql|cmake|cxx|hxx|kt|swift|dart|cs|php|scala|jl|hs|lhs|asm|s|m|mm|ex|exs|erl|clj|zig|nim|ml|fs|f90|cob|pl|ps1|sol|groovy|gradle|svelte|vue)$|(^|\/)(Makefile|Dockerfile|LICENSE|README|Gemfile)$/i;
+const TEXT = /\.(py|c|h|hh|ipp|inl|tpp|inc|cpp|hpp|cc|js|mjs|ts|tsx|jsx|lua|rs|java|go|rb|sh|json|toml|yaml|yml|md|txt|html|css|csv|tsv|arff|xml|sql|ini|cfg|properties|proto|graphql|cmake|cxx|hxx|kt|swift|dart|cs|php|scala|jl|hs|lhs|asm|s|m|mm|ex|exs|erl|clj|zig|nim|ml|fs|f90|cob|pl|ps1|sol|groovy|gradle|svelte|vue)$|(^|\/)(Makefile|Dockerfile|LICENSE|README|Gemfile)$/i;
 const STANDARD = /<(stdio\.h|string\.h|stdlib\.h|iostream|string|vector)>/;
 const ext = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
 export function languageIndex(langs: LanguageConfigJSON[]) {
@@ -44,6 +45,7 @@ function* convert(picked: Picked[], langs: LanguageConfigJSON[], prefer?: Langua
       other.push({ ...f, reason: 'Project metadata' });
       continue;
     }
+    if(isDataset(f.path)){other.push({...f,reason:'Dataset'});continue;}
     const own = index.get(ext(f.path));
     if (!own) { other.push({ ...f, reason: 'Graft has no blocks for this file type' }); continue; }
     if (f.text.length > 500_000) { other.push({ ...f, reason: 'Large source kept as text' }); continue; }

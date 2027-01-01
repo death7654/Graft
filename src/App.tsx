@@ -6,7 +6,7 @@ import {withEntry,requiresStart,chooseEntry} from './languages/startPoint';
 import {cleanSavedFiles,withoutCommentBlocks} from './languages/comments';
 import {completionIndex} from './languages/complete';
 import {installedPackages} from './services/tauriBridge';
-import StartHere from './components/learn/StartHere';
+import StartHere,{LearningGuide,type GuidePage} from './components/learn/StartHere';
 import {VectorPlot} from './components/lab/VectorPlot';
 import {BlockDesigner} from './components/code/BlockDesigner';
 import {SourceRegions} from './components/code/SourceRegions';
@@ -53,6 +53,7 @@ import { UdfPanel } from './components/udf/UdfPanel';
 import { useUdfs } from './hooks/useUdfs';
 import { draftOwner, draftSlot, switchDraft, listDrafts, type DraftSummary, saveDraft, snapshotOf, sameSnapshot, type Draft } from './services/drafts';
 import {reviewArchive} from './services/reviewArchive';
+import {isDataset} from './services/dataset';
 import { sourceTree } from './languages/sourceTree';
 import { projectZip, validPath } from './services/archive';
 import { library, selectedLibrary } from './languages/libraries';
@@ -72,6 +73,7 @@ import { ComplexityPanel, LearnPanel, QualityPanel } from './components/analysis
 import type { PanelId, Stmt, WorkspaceLayout } from './types';
 
 const DEFAULT_LAYOUT: WorkspaceLayout = { swapped: false, split: 0.58, dock: ['learn', 'files', 'exec', 'tasks', 'bigo', 'mem', 'console', 'quality', 'native', 'projects', 'udf', 'lang', 'theme'] };
+const RECENT_LIMIT = 5;
 const TITLES: Record<PanelId, string> = { exec: 'Run & Debug', native: 'Native Run', tasks: 'Challenges', udf: 'My Functions', projects: 'Projects', files: 'Explorer', mem: 'Memory', console: 'Console', learn: 'Learn', quality: 'Code Quality', bigo: 'Big-O', lang: 'Language', theme: 'Appearance' };
 const storedLang = () => { try { return localStorage.getItem('graft-lang') ?? 'python'; } catch { return 'python'; } };
 registerBreakpointMenu();
@@ -295,7 +297,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [swap, play, step, reset, playing]);
 
-  const [recent, setRecent] = useState<{ at: string; language: string; program: Stmt[]; project?:Draft }[]>(() => { try { return JSON.parse(localStorage.getItem('graft-recent') ?? '[]'); } catch { return []; } });
+  const [recent, setRecent] = useState<{ at: string; language: string; program: Stmt[]; project?:Draft }[]>(() => { try { const items=JSON.parse(localStorage.getItem('graft-recent') ?? '[]'); return Array.isArray(items)?items.filter(r=>r&&typeof r.at==='string'&&typeof r.language==='string'&&Array.isArray(r.program)).slice(0,RECENT_LIMIT):[]; } catch { return []; } });
   // Only publish file metadata and reset playback after staging and live
   // conversion both succeed. Code Apply lets the editor display errors inline.
   const applyFile=(edit:FileEdit)=>{
@@ -314,7 +316,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   const remember = (project?:Draft) => {
     if(editors.size())project={...(project??current),editors:editors.snapshot(),regions:editors.regionSnapshot()};
     if (!program.length&&!project) return;
-    const next = [{ at: new Date().toLocaleString(), language: lang.id, program:project?.files[project.active]?.program??program, project }, ...recent].slice(0, 5);
+    const next = [{ at: new Date().toLocaleString(), language: lang.id, program:project?.files[project.active]?.program??program, project }, ...recent].slice(0, RECENT_LIMIT);
     setRecent(next); try { localStorage.setItem('graft-recent', JSON.stringify(next)); } catch { setToast('Recent snapshot available only until you close Graft.'); }
   };
   const rememberWorkspace=()=>{
@@ -685,6 +687,9 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     if (got.files.length) { setLangId(got.language); show(got.files, got.active); }
     else { setLangId(got.language); show([{ name: 'main', program: [] }], 0); }
     setView('files');
+    if(!got.files.length&&got.other.length&&isDataset(got.other[0].path)){
+      setViewing(0);setTab('code');if(display==='blocks')setDisplay('split');
+    }
     setToast(`Converted ${got.files.length} of ${picked.length} files to blocks${got.other.length ? '; the rest are text files in the Explorer' : ''}`);
     return true;
   };
@@ -697,7 +702,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     catch (error) { setToast(String(error)); }
   };
   const openProject = async () => {
-    const picked = await pickText(['.json', ...Array.from(suffixes.keys(), x => '.' + x)].join(','), true);
+    const picked = await pickText(['.json','.csv','.tsv','.arff', ...Array.from(suffixes.keys(), x => '.' + x)].join(','), true);
     if (picked.length === 1 && picked[0].name.endsWith('.json')) loadProject(picked[0].text, picked[0].name);
     else await loadSources(picked.map((f) => ({ path: f.name, text: f.text, encoding:f.encoding }))).catch(e=>setToast(String(e)));
   };
@@ -748,17 +753,21 @@ export default function App({ draft }: { draft?: Draft } = {}) {
   };
   const [preview,setPreview]=useState<{plan:ReturnType<typeof reviewSource>;files:typeof saved;attachments:typeof other;output:typeof lines;index:number}|null>(null);
   const [scratch,setScratch] = useState(false);
-  const inspectSource=async()=>{
+  const inspectSource=async(dataset=false)=>{
     try{
-      const file=await chooseSource();
+      const file=await chooseSource(dataset?'.csv,.tsv,.arff':'');
+      if(file&&dataset&&!isDataset(file.name))throw Error('Choose a CSV, TSV or ARFF dataset.');
       if(!file)return;
       if(!validPath(file.name))throw Error('This filename cannot be saved in a Graft project.');
       const target=importTarget();
       if(!target)return;
       const paths=[...target.saved.map(f=>f.original?.path),...target.other.map(f=>f.path)];
-      if(paths.some(p=>p?.toLowerCase()===file.name.toLowerCase()))throw Error('A source with this filename is already in the project.');
+      const existing=paths.filter((p):p is string=>!!p);
+      const root=existing[0]?.split('/')[0]+'/';
+      const path=isDataset(file.name)&&existing.length&&existing.every(p=>p.startsWith(root))?root+file.name:file.name;
+      if(paths.some(p=>p?.toLowerCase()===path.toLowerCase()))throw Error('A source with this filename is already in the project.');
       if(!target.editProject({kind:'attachment',attachments:{at:target.other.length,drop:0,
-        add:[{path:file.name,text:file.text,encoding:file.encoding,reason:'Imported as '+(file.encoding??'UTF-8')+' source'}]}}))return;
+        add:[{path,text:file.text,encoding:file.encoding,reason:isDataset(path)?'Dataset':'Imported as '+(file.encoding??'UTF-8')+' source'}]}}))return;
       setViewing(target.other.length);setView('files');setTab('code');
       if(display==='blocks')setDisplay('split');
     }catch(e){setToast(String(e));}
@@ -812,13 +821,27 @@ export default function App({ draft }: { draft?: Draft } = {}) {
     setSlot(key);
     setWindowDrafts(undefined);
   };
+  const [guide,setGuide]=useState<GuidePage|null>(null);
+  const openGuide=(page:GuidePage)=>{setPlaying(false);setGuide(page);};
+  useEffect(()=>{
+    const help=(e:KeyboardEvent)=>{
+      if(e.key!=='F1'||document.querySelector('dialog[open]'))return;
+      e.preventDefault();setPlaying(false);setGuide('help');
+    };
+    window.addEventListener('keydown',help);
+    return ()=>window.removeEventListener('keydown',help);
+  },[]);
   const menus: Menu[] = [
+    ...(mobile?[{label:'Getting started',items:[
+      {label:'Start tutorial',onClick:()=>openGuide('tutorial')},
+      {label:'Help',onClick:()=>openGuide('help')}
+    ]}]:[]),
     { label: 'Scratch', items: [{label:'Import or export .sb3',icon:'download',onClick:() => setScratch(true)}] },
     { label: 'File', items: [
       { label: 'New workspace', icon: 'file', onClick: requestNew },
       ...(projectHistory.peek()?[{label:'Undo project: '+projectHistory.peek()!.label,onClick:()=>editProject('undo')}]:[]),
       ...(projectHistory.peek(true)?[{label:'Redo project: '+projectHistory.peek(true)!.label,onClick:()=>editProject('redo')}]:[]),
-      { label:'Window drafts', icon:'file', onClick:browseWindows }, ...SAMPLES.map((x, i) => ({ label: `Sample: ${x.title}`, icon: 'sparkle' as const, onClick: () => sample(i) })), { label:'Add any UTF-8 source file',icon:'upload',onClick:inspectSource }, { label: 'Open folderÃ¢â‚¬Â¦', icon: 'upload', onClick: openAnyFolder }, { label: 'Open project or filesÃ¢â‚¬Â¦', icon: 'upload', onClick: openProject }, ...recent.map((r) => ({ label: `Recent: ${r.at}`, icon: 'file' as const, onClick: () => reopen(r) })), { label: 'Load language packÃ¢â‚¬Â¦', icon: 'upload', onClick: loadPack },
+      { label:'Window drafts', icon:'file', onClick:browseWindows }, ...SAMPLES.map((x, i) => ({ label: `Sample: ${x.title}`, icon: 'sparkle' as const, onClick: () => sample(i) })), { label:'Add any UTF-8 source file',icon:'upload',onClick:()=>inspectSource() }, {label:'Add dataset',icon:'upload',onClick:()=>inspectSource(true) }, { label: 'Open folderÃ¢â‚¬Â¦', icon: 'upload', onClick: openAnyFolder }, { label: 'Open project or filesÃ¢â‚¬Â¦', icon: 'upload', onClick: openProject }, { label: 'Load language packÃ¢â‚¬Â¦', icon: 'upload', onClick: loadPack },
       ...(saved[active].original ? [{label:'Review original source edits', onClick:()=>{
           try {
             const original=saved[active].original!;
@@ -832,6 +855,11 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       { label: 'Save project folder', icon: 'download', onClick: saveFolder }, { label: 'Export code', icon: 'download', onClick: async () => { for (const o of built()) await saveText(o.name, o.lines.map((l) => l.text).join('\n')); } },
       { label: 'Export project (ZIP)', icon: 'download', onClick: exportArchive },
       { label: 'Export project (JSON)', icon: 'download', onClick: () => saveText('project.json', projectJson()) } ] },
+    { label:'Recent', separate:true, items:recent.length?recent.map(r=>({
+      label:r.project?.name||'File snapshot',
+      detail:(langs.find(l=>l.id===r.language)?.name??r.language)+' · '+r.at,
+      icon:r.project?'projects':'file',onClick:()=>reopen(r)
+    })):[{label:'No recent snapshots yet',disabled:true,onClick:()=>{}}] },
     { label:'Lab',items:modes.map(mode=>({label:mode,onClick:()=>{setPlaying(false);setLab(mode);}})) },
     { label: 'View', items: [
       { label:'Navigate project',kbd:'Ctrl+K',onClick:()=>setNavigate(true) },
@@ -841,6 +869,11 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       { label: 'Side panel', icon: 'panel', checked: view !== null, onClick: () => {setFocusMode(false);setView(v=>v?null:'exec');} } ] },
     { label: 'Run', items: [{ label: 'Run', icon: 'play', kbd: 'F5', onClick: play }, { label: 'Step', icon: 'step', kbd: 'F10', onClick: step }, { label: 'Step back', icon: 'stepBack', onClick: back },
       { label: 'Pause', icon: 'pause', onClick: () => setPlaying(false) }, { label: 'Reset', icon: 'reset', kbd: 'Shift+F5', onClick: reset }] },
+    ...(!mobile?[{label:'Help',items:[
+      {label:'Start tutorial',onClick:()=>openGuide('tutorial')},
+      {label:'Search help',kbd:'F1',onClick:()=>openGuide('help')},
+      {label:'Guided lessons',onClick:()=>{setFocusMode(false);setPlaying(false);setCourse(true);setView('learn');}}
+    ]}]:[]),
   ];
 
   const practice=(program:Stmt[])=>{
@@ -900,6 +933,7 @@ export default function App({ draft }: { draft?: Draft } = {}) {
       <MemoryVisualizer mem={cur?.memory} prev={steps[idx - 1]?.memory} /></>,
     console: <>{cur?.plot&&<VectorPlot values={cur.plot}/>}<pre className="console">{(cur?.output ?? []).join('\n') || 'Output appears here when your program prints.'}</pre></>,
     learn: <>
+      <div className="learning-links"><button onClick={()=>openGuide('tutorial')}>First program</button><button onClick={()=>openGuide('help')}>Help</button></div>
       <div className="learn-switch" role="group" aria-label="Learning mode">
         <button aria-pressed={!course} onClick={()=>setCourse(false)}>My program</button>
         <button aria-pressed={course} onClick={()=>{setPlaying(false);setCourse(true);}}>Lessons</button>
@@ -998,7 +1032,17 @@ export default function App({ draft }: { draft?: Draft } = {}) {
           <button title="Reset (Shift+F5)" aria-label="Reset" onClick={reset} disabled={idx < 0 && !playing}><Icon d={ICONS.reset} size={16} /></button>
         </div>
       </div></div>
-      {!mobile && <StartHere canRun={!!steps.length} onExample={() => sample()} onRun={play} onStep={step} onGuide={() => { setPlaying(false); setLab('Block guide'); }} />}
+      <StartHere open={openGuide}/>
+      {guide&&<LearningGuide initial={guide} close={()=>setGuide(null)} practice={program=>{
+        const prefix=crypto.randomUUID();
+        walkStmts(program,s=>{s.id=prefix+'-'+s.id;});
+        setViewing(null);practice(program);
+      }} action={a=>{
+        setFocusMode(false);
+        if(a==='guide'){setLab('Block guide');return;}
+        if(a==='lessons')setCourse(true);
+        setView(({lessons:'learn',step:'exec',output:'console',memory:'mem',files:'files',projects:'projects'} as const)[a]);
+      }}/>}
       <div className="shell">
         {!mobile && <ActivityBar order={layout.dock} active={view} titles={TITLES} onSelect={select} />}
         {!mobile && view && <aside aria-label={TITLES[view]} className="sidebar" style={{flexBasis:"min("+geometry.width+"px,42vw)"}}><div className="sidehead"><Icon d={ICONS[view]} size={14} />{TITLES[view]}<span className="spacer" />

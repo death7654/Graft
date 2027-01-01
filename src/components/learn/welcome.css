@@ -1,0 +1,73 @@
+.app .welcome {
+  flex:none; display:flex; align-items:center; gap:10px; padding:10px 20px;
+  background:linear-gradient(105deg,color-mix(in srgb,var(--acc) 10%,var(--bg)),var(--side));
+  border-bottom:1px solid var(--line);
+}
+.welcome .seed { display:grid; place-items:center; width:36px;height:36px;border-radius:50%;background:var(--bg);color:var(--acc);font-size:24px }
+.welcome strong {font-size:15px;letter-spacing:-.02em}
+.welcome small {display:block;color:var(--mute);margin-top:2px;font-size:12px}
+.welcome div {margin-right:auto}
+.app .welcome button,.learning-links button,.app .learning-guide button {
+  background:var(--bg);color:var(--fg);font:600 13px var(--sans);border:1px solid var(--line);
+  min-height:36px;padding:7px 13px;border-radius:10px;cursor:pointer
+}
+.app .welcome button:last-child,.app .learning-guide header button:last-child {font-size:20px;background:transparent;border-color:transparent;padding:4px 9px}
+.app .welcome button.primary,.app .learning-guide button.primary {color:#fff;background:var(--btn);border-color:transparent}
+.app .welcome button:hover,.app .learning-guide button:hover:not(:disabled),.learning-links button:hover {border-color:var(--acc);box-shadow:0 2px 8px #17284414}
+.app .learning-guide button:disabled {opacity:.52;cursor:default}
+.learning-links {display:flex;gap:6px;margin-bottom:12px}
+.learning-links button:first-child {flex:1}
+.app .learning-guide {
+  position:fixed; inset:0; margin:auto; padding:0; width:min(540px,94vw); max-width:94vw;
+  max-height:90dvh;overflow:auto;color:var(--fg);background:var(--bg);border:1px solid var(--line);
+  border-radius:20px;box-shadow:0 28px 80px #0b15384a;font:15px/1.5 var(--sans);text-align:left
+}
+.learning-guide::backdrop {background:#10193380;backdrop-filter:blur(4px)}
+.learning-guide header,.guide-actions,.learning-guide form,.guide-progress {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.learning-guide header {position:sticky;top:0;background:var(--side);padding:12px 18px;border-bottom:1px solid var(--line)}
+.app .learning-guide header button[aria-pressed=true] {background:var(--hover);color:var(--acc);border-color:var(--acc)}
+.learning-guide header button:last-child,.guide-actions button:last-child {margin-left:auto}
+.guide-body {padding:clamp(16px,4vw,28px)}
+.guide-body h2 {font:600 28px/1.15 var(--display);margin:0 0 16px;outline:none}
+.guide-progress {color:var(--mute);font-size:13px}
+.guide-progress i {height:5px;flex:1;background:var(--line);border-radius:8px}
+.guide-progress i[data-active=true] {background:var(--acc)}
+.guide-stack {display:grid;justify-items:start;gap:3px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/14px 14px,var(--side);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+.guide-stack div {--tone:var(--g1,var(--acc));padding:7px 14px;border-radius:8px;background:color-mix(in srgb,var(--tone) 14%,var(--bg));border-left:4px solid var(--tone);font-weight:500}
+.guide-stack .guide-loop {--tone:var(--g3,var(--acc))}
+.guide-stack>div:last-child {--tone:var(--g2,var(--acc))}
+.guide-stack .guide-loop div {margin:6px 0 2px 10px}
+.guide-stack b {background:var(--bg);border-radius:5px;padding:2px 6px;font-family:var(--mono)}
+.learning-guide input,.learning-guide select {background:var(--bg);color:var(--fg);padding:8px;border-radius:8px;border:1px solid var(--line);font:inherit}
+.learning-guide form label {display:flex;align-items:center;gap:10px;flex:1}
+.learning-guide form input {width:65px}
+.learning-guide input[type=search] {width:100%;margin-bottom:14px}
+.guide-actions {margin:20px 0 10px}
+.guide-note {font-size:13px;color:var(--mute)}
+.learning-guide details {border-bottom:1px solid var(--line)}
+.learning-guide summary {padding:13px 0;cursor:pointer;font-weight:600}
+.learning-guide details p {margin:0 0 12px}
+.learning-guide details button {margin-bottom:14px}
+.learning-guide [role=status] strong {display:block;color:var(--acc);margin-bottom:4px}
+.app .navbar button,.app .work-controls .runbar button {border-radius:10px}
+.app .navbar h2 {font-weight:650;font-size:12px}
+.app .navbar button[aria-pressed=true] {color:var(--fg)}
+@media(min-width:1050px) and (max-width:1200px) {
+  .app .navbar {flex-basis:148px}
+  .app .navbar span,.app .navbar h2 {display:block}
+  .app .navbar button {justify-content:flex-start;padding-inline:8px}
+}
+@media(max-width:960px) {
+  .app .welcome {padding:5px 8px;gap:5px;flex-wrap:nowrap;justify-content:center}
+  .welcome .seed,.welcome div {display:none}
+  .app .welcome button,.app .learning-guide button {min-height:42px}
+}
+@media(max-height:500px) {
+  .app .welcome {display:none}
+  .learning-guide header {position:static}
+}
+@media(max-width:440px) {
+  .learning-guide form label {flex-basis:100%;justify-content:space-between}
+  .learning-guide form button {width:100%}
+  .guide-body h2 {font-size:24px}
+}

@@ -170,6 +170,25 @@ pub(crate) fn validate(req: &RunRequest) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn companion(entry: &Path, other: &Path) -> bool {
+    let cpp = |p: &Path| {
+        matches!(
+            p.extension().and_then(|s| s.to_str()),
+            Some("cpp" | "cc" | "cxx" | "C" | "CPP" | "CXX" | "CC")
+        )
+    };
+    if cpp(entry) {
+        return cpp(other);
+    }
+    if matches!(
+        entry.extension().and_then(|s| s.to_str()),
+        Some("h" | "hh" | "hpp" | "hxx" | "ipp" | "inl" | "tpp" | "inc")
+    ) {
+        return false;
+    }
+    entry.extension() == other.extension()
+}
+
 pub fn prepare(req: &RunRequest, dir: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
     validate(req)?;
     let write = |name: &str, body: &str| -> Result<PathBuf, String> {
@@ -188,7 +207,7 @@ pub fn prepare(req: &RunRequest, dir: &Path) -> Result<(PathBuf, Vec<PathBuf>), 
     let mut sources = Vec::new();
     for f in &req.extra {
         let path = write(&f.name, &f.content)?;
-        if path.extension() == src.extension() {
+        if companion(&src, &path) {
             sources.push(path);
         }
     }
@@ -238,6 +257,25 @@ mod tests {
             assert_eq!(dir.path().read_dir().unwrap().count(), 0);
         }
     }
+    #[test]
+    fn mixed_translation_units_exclude_headers() {
+        let mut req = request();
+        req.entry = "src/main.cpp".into();
+        for name in ["src/a.cc", "lib/b.cxx", "lib/c.cpp", "lib/d.hpp", "lib/e.h"] {
+            req.extra.push(Extra {
+                name: name.into(),
+                content: String::new(),
+            });
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (_, units) = prepare(&req, dir.path()).unwrap();
+        assert_eq!(
+            units,
+            ["src/a.cc", "lib/b.cxx", "lib/c.cpp"].map(|name| dir.path().join(name))
+        );
+        assert!(dir.path().join("lib/d.hpp").is_file());
+    }
+
     #[test]
     fn private_runs_cleanup_and_refuse_overwrites() {
         let root = tempfile::tempdir().unwrap();

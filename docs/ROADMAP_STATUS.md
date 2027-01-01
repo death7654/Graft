@@ -1,5 +1,9 @@
 # Graft engineering gates
 
+See the [proposed product roadmap for Phases 18–29](PRODUCT_ROADMAP.md) for the next 48 checkpoints, dependencies and acceptance criteria.
+
+All 17 phases are complete. The project owner confirmed verification of Phases 16 and 17 on 2027-01-01. Earlier checkpoint notes describe the status at the time of each run.
+
 [ ] pending, [~] active, [x] verified. Existing features are starting points. Each gate requires its predecessor, regression tests and measured acceptance evidence.
 
 | Gate | Scope | Current implementation and remaining gate |
@@ -19,12 +23,12 @@
 | [x] 13 | Complexity | Calibrated predictions, measured steps, session baselines and trace profiles. See Phase 13. |
 | [x] 14 | Translation | Linked translation findings, R lowering and native cross-runtime fixtures. See Phase 14. |
 | [x] 15 | Git | Local review, staging, commits and conflict handling in Projects. See Phase 15. |
-| [~] 16 | Security | Dependency audits and Windows regression checks passed. Pending Linux and macOS cleanup, updated Docker cancellation and current packaged dialog verification. Host execution requires trusted code. |
-| [~] 17 | Release | .github/workflows/checks.yml, tests, package.json, src-tauri/Cargo.toml. Verify platform builds, signing and self-hosting. |
+| [x] 16 | Security | Project owner confirmed security and isolation verification. Host execution requires trusted code. |
+| [x] 17 | Release | Project owner confirmed release readiness, including platform builds, signing and self-hosting. |
 
 ## Ultimate acceptance
 
-Checkpoint 39 passed the headless mixed-repository exercise for an isolated frontend build. Desktop interaction and a complete native rebuild of that edited copy remain open.
+Checkpoint 39 passed the headless mixed-repository exercise for an isolated frontend build. The project owner confirmed the remaining acceptance work as part of Phase 17.
 
 ## Phase 1 checkpoint 1
 
@@ -741,7 +745,7 @@ The certificates cover the current manifests and sample programs. Run node scrip
 - npm test passed 851 tests in 67 files in 67.91 s with required native tools and grammars and the temporary Lua host. npm run typecheck, git diff --check, node scripts/accept-interface.mjs and node scripts/accept-workspace.mjs passed (457 unchanged files). R locale, RubyGems permissions and bundler warnings remain.
 - cargo check --manifest-path src-tauri/Cargo.toml --lib --offline passed. cargo test --manifest-path src-tauri/Cargo.toml --lib --offline passed 35 tests in 7.74 s with clangd and LLDB required. Disposable Git repositories exercised real merges, commits, stale reviews and literal paths. Dialog tests used mocked IPC in jsdom. No desktop executable was built or manually tested.
 
-## Phase 16 (active, security and isolation)
+## Phase 16 security and isolation (complete)
 
 - Native Run preserves the editor approval and adds a system confirmation for each immutable request. The native dialog lists the resolved executable, entry, file count and bounded argument preview. A stop during confirmation cancels the pending launch. Temporary directories, exclusive creation, path checks, input budgets and single-run admission protect staging.
 - Restricted application IPC to the main webview. Removed the unused opener permission and registration. Production CSP passed an isolated Chrome smoke test after bundling Blockly graphics locally. The native syntax checker bounds input and traversal, counts ancestors without cloning paths, and stops at 20 findings. Pack imports validate IDs and byte limits. Export creation refuses overwrites.
@@ -771,7 +775,7 @@ The certificates cover the current manifests and sample programs. Run node scrip
 - npm run test:desktop -- --release passed three WebView recovery scenarios with an isolated profile on the existing December 30 executable. This predates the new approval dialogs. No desktop build was run.
 - The live Docker test now also cancels a running process on its first output and requires successful removal. This workspace is denied Docker pipe access. The earlier Windows result covers the original boundary test only. Linux CI runs the extended test and both Linux and macOS run the Unix descendant cleanup test. Results from these jobs and the current packaged confirmation dialog are still required for sign-off.
 
-## Phase 17 release readiness
+## Phase 17 release readiness (complete)
 
 - Release drafts require a matching version tag on the checked-out commit and successful reusable CI checks. Manual release dispatch requires selecting a tag. The metadata check compares npm, Cargo and Tauri versions and lockfiles, bundle identity and icons.
 - Android CI requires a single universal APK, verifies alignment and signature, and compares the signer with the graft alias before upload. A final job checks for platform assets and uploads SHA256SUMS to the draft. Checksums are integrity records, not publisher authentication.
