@@ -75,7 +75,7 @@ fn install_hint(command: &str) -> &'static str {
     }
 }
 
-fn exec(cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: u64, live: &Live) -> Result<RunResult, String> {
+pub(crate) fn exec(cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: u64, live: &Live) -> Result<RunResult, String> {
     exec_with_stop(cmd, stage, stdin, limit, Some(stop), live)
 }
 
@@ -96,7 +96,10 @@ fn stale_run_is_rejected_but_cleanup_can_finish() {
 }
 
 fn exec_with_stop(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: Option<u64>, live: &Live) -> Result<RunResult, String> {
-    let cancelled = || stop.is_some_and(|generation| STOP.load(Ordering::SeqCst) != generation);
+    let cancelled = || stop.is_some_and(|generation| {
+        let token=if stage=="terminal"{&crate::terminal::CANCEL}else{&STOP};
+        token.load(Ordering::SeqCst)!=generation
+    });
     if cancelled() { return Err("Stopped by you".into()); }
     #[cfg(windows)]
     let job = crate::job::ProcessJob::new().map_err(|e|format!("Cannot create a process job: {e}"))?;

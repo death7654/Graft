@@ -235,7 +235,7 @@ export async function onDebugPause(callback:(pause:DebugPause)=>void){
 
 export type GitChange={path:string;xy:string;conflict:boolean};
 export type GitRepo={session:number;root:string;branch:string;changes:GitChange[];history:string};
-export type GitPreview={text:string;revision:string;blocked:string|null};
+export type GitPreview={sides?:[string,string]|null;text:string;revision:string;blocked:string|null};
 export type GitEdit='stage'|'unstage'|'commit';
 export const localGit={
   pick:()=>desktop<GitRepo|null>('git_pick',{}),
@@ -245,3 +245,20 @@ export const localGit={
   apply:(session:number,action:GitEdit,path:string,revision:string,message:string)=>
     desktop<GitRepo>('git_action',{session,action,path,revision,message}),
 };
+export const terminal={
+  pick:()=>desktop<import('./buildProfiles').Folder|null>('terminal_pick',{}),
+  close:(session:number,forget=true)=>desktop<void>('terminal_close',{session,forget}),
+  run:(session:number,folder:string,program:string,args:string[],input:string)=>
+    desktop<Omit<RunResult,'stage'>>('terminal_run',{session,folder,program,args,input}),
+  async listen(session:number,append:(chunk:string)=>void){
+    const {listen}=await import('@tauri-apps/api/event');
+    return listen<[number,string]>('terminal-output',e=>{if(e.payload[0]===session)append(e.payload[1]);});
+  }
+};
+
+export async function openStudyPanel(id:string){
+  if(inTauri())return invoke<void>('open_study_panel',{id});
+  if(!id)return;
+  const url=new URL(location.href);url.hash=id;
+  if(!window.open(url,'graft-study','popup,width=600,height=720'))throw Error('Allow pop-ups to open the study panel.');
+}

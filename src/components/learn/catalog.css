@@ -1,0 +1,8 @@
+.extension-catalog,.missing-pack{padding:12px;overflow-wrap:anywhere;font-size:14px;line-height:1.45;color:var(--fg);background:var(--side)}
+.extension-catalog summary{cursor:pointer;font-weight:600;padding:7px 0}
+.extension-catalog article{padding:12px 0;border-bottom:1px solid var(--line)}
+.extension-catalog fieldset{border:0;margin:0;padding:0;min-width:0}
+.extension-catalog :is(input,textarea),.missing-pack input{box-sizing:border-box;width:100%;padding:9px;color:inherit;background:var(--side);border:1px solid var(--line);border-radius:8px;margin:6px 0}
+.extension-catalog .btn,.missing-pack .btn{white-space:normal;height:auto;margin:4px 4px 4px 0}
+.extension-catalog code{font-size:12px}
+.missing-pack{height:100dvh;overflow:auto;max-width:720px;margin:auto}

@@ -8,6 +8,7 @@ mod pack_transaction;
 mod contracts;
 mod parser;
 mod runner;
+mod terminal;
 mod runtime_tools;
 mod workspace;
 mod git;
@@ -192,9 +193,10 @@ fn save_text(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = unique_path(&dir, &name);
     use std::io::Write;
-    let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&path)
-        .map_err(|e|format!("Cannot create a new export: {e}"))?;
+    let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
     file.write_all(&workspace::encode(&content, encoding)).map_err(|e|e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
+    file.persist_noclobber(&path).map_err(|e| format!("Cannot publish export: {e}"))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -205,7 +207,26 @@ fn root_dir(app: &AppHandle, root: &str) -> Result<PathBuf, String> {
     Ok(app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(|e| e.to_string())?.join("Graft"))
 }
 
-/// The system folder dialog. None when it is cancelled.
+/// A display-only study window has no main workspace IPC permissions.
+#[tauri::command]
+async fn open_study_panel(app:AppHandle,id:String)->Result<(),String>{
+    #[cfg(desktop)]
+    {
+        if id.is_empty(){
+            if let Some(old)=app.get_webview_window("study"){old.close().map_err(|e|e.to_string())?;}
+            return Ok(());
+        }
+        let token=id.strip_prefix("study-").ok_or("Invalid panel")?;
+        if token.len()!=36||!token.bytes().all(|c|c.is_ascii_hexdigit()||c==b'-'){return Err("Invalid panel".into());}
+        if let Some(old)=app.get_webview_window("study"){old.close().map_err(|e|e.to_string())?;}
+        tauri::WebviewWindowBuilder::new(&app,"study",tauri::WebviewUrl::App(format!("index.html#{id}").into()))
+            .title("Graft study panel").inner_size(600.0,720.0).build().map_err(|e|e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(desktop))]
+    {let _=(app,id);Err("Pop-out panels require a desktop".into())}
+}
+
 #[tauri::command]
 async fn pick_folder(app: AppHandle) -> Option<String> {
     #[cfg(desktop)]
@@ -404,6 +425,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             workspace::configure_recovery(app.path().app_local_data_dir()?);
+            if let Some(main)=app.get_webview_window("main"){
+                let handle=app.handle().clone();
+                main.on_window_event(move |event|{
+                    if matches!(event, tauri::WindowEvent::Destroyed){
+                        terminal::CANCEL.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+                        if let Some(panel)=handle.get_webview_window("study"){let _=panel.close();}
+                    }
+                });
+            }
             #[cfg(desktop)]
             launch_workspace(app.handle())?;
             #[cfg(mobile)]
@@ -426,7 +456,8 @@ pub fn run() {
             remove_language_pack,
             save_text,
             save_project,
-            pick_folder,
+            pick_folder, open_study_panel,
+            terminal::terminal_pick, terminal::terminal_close, terminal::terminal_run,
             git::git_pick, git::git_action,
             list_projects,
             load_project, previous_project,

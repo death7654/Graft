@@ -1,11 +1,11 @@
 export const isDataset=(path:string)=>/\.(csv|tsv|arff)$/i.test(path);
 type Field={value:string;quoted:boolean};
 type Column={name:string;type:string;fallback?:string};
-const limit=500, width=256;
+const width=256;
 
 // CSV uses doubled quotes. ARFF also allows single quotes and backslash escapes.
 function* records(text:string,sep:string,arff=false,cut=false):Generator<Field[],undefined>{
-  let fields:Field[]=[],value='',quote='',quoted=false,closed=false;
+  let fields:Field[]=[],value='',quote='',quoted=false,closed=false,single=false;
   function push(){
     if(fields.length>=width)throw Error('Table preview supports up to '+width+' columns.');
     fields.push({value:arff&&!quoted?value.trim():value,quoted});
@@ -23,7 +23,7 @@ function* records(text:string,sep:string,arff=false,cut=false):Generator<Field[]
       else value+=c;
     }else if(c===sep)push();
     else if(c==='\n'||c==='\r'){
-      if(fields.length||value||quoted){push();yield fields;fields=[];}
+      if(fields.length||value||quoted||single&&i<text.length){push();single=!arff&&fields.length===1;yield fields;fields=[];}
       if(c==='\r'&&text[i+1]==='\n')i++;
     }else if(!closed&&(c==='"'||arff&&c==="'")&&(!value||arff&&!value.trim())){
       quoted=true;quote=c;value='';
@@ -43,16 +43,18 @@ function arffLine(line:string){
   return line.trim();
 }
 
-export function previewDataset(path:string,source:string,header=true,delimiter?:string){
+export function previewDataset(path:string,source:string,header=true,delimiter?:string,full=false){
   const arff=/\.arff$/i.test(path);
-  const max=2_000_000;
+  const limit=full?Infinity:500;
+  const max=full?source.length:2_000_000;
   const cut=source.length>max;
   const text=source.slice(0,max).replace(/^\uFEFF/,'');
   const columns:Column[]=[],rows:(string|null)[][]=[];
   let relation='',truncated=cut;
   function add(fields:Field[]){
     if(fields.length!==columns.length)throw Error('Row '+(rows.length+1)+' has '+fields.length+' fields. Expected '+columns.length+'.');
-    rows.push(fields.map(f=>arff?(!f.quoted&&f.value==='?'?null:f.value):f.value||null));
+    if(full&&(rows.length+1)*columns.length>3_000_000)throw Error("Full tables support up to three million cells.");
+    rows.push(fields.map(f=>arff?(!f.quoted&&f.value==='?'?null:f.value):f.quoted?f.value:f.value||null));
   }
   if(!arff){
     const sep=delimiter??(/\.tsv$/i.test(path)?'\t':',');

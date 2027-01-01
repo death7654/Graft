@@ -415,7 +415,19 @@ export function structuralPatch(source:string,doc:Document,edited:Stmt[],lang:La
     const inserted:string[]=[];
     const movedFrom:number[]=[];
     for(let i=from;i<to;i++){
-      const stmt=after[i],text=generated.get(stmt.id);
+      const stmt=after[i];
+      let text=generated.get(stmt.id);
+      // Independently parsed fragments may reuse statement IDs. Resolve a
+      // collision only if a unique generated row has the same parsed content.
+      if(text===null&&editableLeaf(stmt)){
+        const module=generatedModule();
+        const matches=module&&lines.filter((line,index)=>{
+          if(line.blockId!==stmt.id||line.scaffold)return false;
+          const parsed=module.rows.get(index+1);
+          return parsed&&canonical(parsed)===canonical(stmt);
+        });
+        if(matches?.length===1)text=matches[0].text.trimStart();
+      }
       const origin=origins.get(stmt);
       if(origin){
         if(!append&&hasLeadingDirective(anchor.line))return false;

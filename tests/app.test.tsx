@@ -75,7 +75,7 @@ it('mounts the studio with the Blockly canvas, switches languages and opens Big 
     expect(host.querySelector('[aria-label="Reset zoom and center blocks"]')).toBeTruthy();
     await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Light')!.click());
     for(const [label,id] of [['Paper','paper'],['Midnight','midnight'],['Dark','dark-plus'],['Light','light-plus']]){
-      await act(async()=>Array.from(host.querySelectorAll<HTMLButtonElement>('button.item')).find(b=>b.textContent===label)!.click());
+      await act(async()=>Array.from(host.querySelectorAll<HTMLButtonElement>('button.item')).find(b=>b.textContent?.startsWith(label))!.click());
       expect(document.documentElement.dataset.theme).toBe(id);
       expect(localStorage.getItem('theme')).toBe(id);
       expect(workspace.getTheme().name).toContain(id);
@@ -115,7 +115,7 @@ it('mounts the studio with the Blockly canvas, switches languages and opens Big 
     await toolbar('Undo');
     const projectAction=async(label:string)=>{
       await act(async()=>Array.from(host.querySelectorAll<HTMLButtonElement>('.menu > button')).find(b=>b.textContent==='File')!.click());
-      await act(async()=>Array.from(document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')).find(b=>b.textContent===label)!.click());
+      await act(async()=>Array.from(document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')).find(b=>b.textContent?.startsWith(label))!.click());
     };
     const fileName=()=>host.querySelector<HTMLInputElement>('[aria-label="File name"]')!.value;
     const initialName=fileName();
@@ -155,7 +155,7 @@ it('mounts the studio with the Blockly canvas, switches languages and opens Big 
     }
     const guide=host.querySelector('.guide')!;
     expect(guide.querySelector('textarea')).toBeTruthy();
-    const clickGuide=async(label:string)=>act(async()=>Array.from(guide.querySelectorAll('button')).find(b=>b.textContent===label)!.click());
+    const clickGuide=async(label:string)=>act(async()=>Array.from(guide.querySelectorAll('button')).find(b=>b.textContent?.startsWith(label))!.click());
     await clickGuide('Check answer');
     expect(guide.querySelector('[role=status]')?.textContent).toContain('line 1');
     await clickGuide('Show solution');

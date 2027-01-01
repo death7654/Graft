@@ -1,7 +1,7 @@
 // Exercise Graft's own working tree without changing any user source files.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
-import {lstat,readFile,mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {readdir,lstat,readFile,mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {dirname,join,resolve,relative,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
@@ -98,6 +98,17 @@ try{
     await mkdir(dirname(dest),{recursive:true});
     await writeFile(dest,exported.get(path)??original,{flag:'wx'});
   }
+  // Keep grammar URLs inside Vite's root. Parent imports become /@fs/
+  // URLs that cannot be opened relative to the isolated test process.
+  for(const pkg of ['tree-sitter-c','tree-sitter-cpp','tree-sitter-javascript',
+    'tree-sitter-python','tree-sitter-rust','@tree-sitter-grammars/tree-sitter-lua']){
+    const folder=join('node_modules',pkg);
+    await mkdir(join(copy,folder),{recursive:true});
+    for(const name of await readdir(join(root,folder))){
+      if(name==='package.json'||name.endsWith('.wasm'))
+        await writeFile(join(copy,folder,name),await readFile(join(root,folder,name)),{flag:'wx'});
+    }
+  }
   // Use the same local TypeScript and Vite entry points as npm run build.
   for(const tool of ['typescript/bin/tsc','vite/bin/vite.js']){
     execFileSync(process.execPath,[join(root,'node_modules',tool),...(tool.startsWith('vite')?['build']:[])],
@@ -126,6 +137,27 @@ try{
       assert.deepEqual(failures,[]);
       console.log('PASS production CSP in Chrome');
     }finally{await browser?.close();host.httpServer.close();}
+  }
+  if(process.env.GRAFT_COPY_TESTS==='1'){
+    const runner=join(root,'node_modules/vitest/vitest.mjs');
+    const report=join(copy,'mutation.json');
+    // Increasing the history bound intentionally violates the release contract.
+    // Require both independent checks to catch it, and reject unrelated failures.
+    const result=spawnSync(process.execPath,[runner,'run','tests/projectHistory.test.ts',
+      '--reporter=json','--outputFile='+report],{cwd:copy,stdio:'inherit'});
+    assert.equal(result.status,1);
+    const data=JSON.parse(await readFile(report,'utf8'));
+    const caught=data.testResults.flatMap(t=>t.assertionResults.filter(a=>a.status==='failed').map(a=>a.title));
+    assert.deepEqual(caught.sort(),[
+      'discards damaged, incompatible or stale journals without changing the files',
+      'keeps rejected edits out of history and bounds retained steps'
+    ]);
+    console.log('PASS history mutation detected by both boundary tests');
+    assert((await readFile(join(copy,target))).equals(exported.get(target)));
+    await writeFile(join(copy,target),snapshot.get(target));
+    execFileSync(process.execPath,[runner,'run'],{cwd:copy,stdio:'inherit'});
+    assert((await readFile(join(copy,target))).equals(snapshot.get(target)));
+    await writeFile(join(copy,target),exported.get(target));
   }
   for(const [path,original] of snapshot){
     assert((await readFile(join(copy,path))).equals(path===target?exported.get(path):original),'Build changed '+path);

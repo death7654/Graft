@@ -85,3 +85,14 @@ it('retries a quota failure with the live draft and keeps history in memory',asy
     expect((await new DraftSession(owner.slot).restore())?.journal).toEqual(next.journal);
   }finally{put.mockRestore();}
 });
+
+it('recovers deleted rows without changing the active revision after a failed transaction',async()=>{
+  const owner=new DraftSession('window-delta');
+  const a=draft('before'),b={...draft('after'),files:[a.files[0]],other:[]};
+  await owner.save(a);
+  await owner.save(b);
+  const broken={...a,files:[{...a.files[0],bad:()=>0}]};
+  await expect(owner.save(broken)).rejects.toBeDefined();
+  expect(await new DraftSession(owner.slot).restore(true)).toEqual(a);
+  expect(await new DraftSession(owner.slot).restore()).toEqual(b);
+});

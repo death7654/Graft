@@ -1,0 +1,27 @@
+.data-lab{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;font-size:13px;padding:0 4px 16px;overflow-wrap:anywhere}
+.data-lab>*{flex-shrink:0}
+.data-lab .region-tools{margin:0}
+.data-lab select,.data-lab textarea{color:inherit;background:var(--side);border:1px solid var(--line);padding:7px;border-radius:7px;max-width:100%}
+.data-lab [aria-pressed=true]{color:var(--acc);background:var(--hl);outline:1px solid var(--acc)}
+.data-lab .data-grid{overflow:auto;min-height:205px;max-height:760px;flex:1 0 240px;overflow-anchor:none}
+.data-lab .data-grid td{padding:0;border:0;white-space:nowrap}
+.data-grid td:first-child,.data-grid th:first-child{min-width:48px;padding-left:6px;color:var(--mute)}
+.data-grid td button{display:block;background:transparent;border:0;color:inherit;text-align:left;height:38px;width:100%;max-width:240px;min-width:110px;padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font:inherit}
+.data-grid td button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.data-grid td button[aria-invalid=true]{box-shadow:inset 0 -2px #cb653e}
+.data-lab table:not(.data-grid table){width:100%;text-align:left}
+.data-lab table th{overflow-wrap:anywhere}
+.data-lab button:disabled{cursor:default}
+.data-lab output{display:block;padding:6px;color:var(--acc)}
+.data-grid tr[aria-hidden] td{min-width:0!important;line-height:0;padding:0!important}
+
+
+.model-lab fieldset,.model-lab details{display:grid;gap:8px;min-width:0}
+.model-lab label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.model-lab fieldset{border:1px solid var(--line);border-radius:12px;padding:12px}
+.model-lab fieldset details{max-height:165px;overflow:auto}
+.model-lab input,.model-lab select{min-width:0;max-width:65%}
+.model-lab section{overflow:auto;border-top:1px solid var(--line)}
+.tensor-flow{display:flex;flex-wrap:wrap;gap:8px}
+.tensor-flow span{flex:1;padding:8px;border-radius:9px;background:var(--hl);text-align:center;font-weight:600}
+.model-lab svg[role=img]{max-height:170px}

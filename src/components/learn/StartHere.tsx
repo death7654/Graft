@@ -13,6 +13,11 @@ const topics:[string,string,Action,string][]=[
   ['Where will a new block go?','Select the last instruction in a stack before opening block search. A compatible statement can connect below it. Values and function definitions start separately. Drag a value into a matching socket.','guide','Explore connections'],
   ['Where is a function defined?','Place the cursor on its name in Code and press F12 or choose Definition. Pick a signature and file if more than one matches. Apply new source declarations first. During indexing, you can cancel the scan and retry it later.','guide','Browse blocks'],
   ['How do I complete library calls?','Choose Create API blocks for your language and select a supported library declaration file. In Code, type the module name and a dot, or press Ctrl+Space. A package name alone does not describe its functions.','guide','Browse blocks'],
+  ['How do I explore a dataset?','Open a CSV, TSV or ARFF file in the project. Load all rows before editing. Select a cell in Sheet or preview a sequence in Data blocks. Statistics uses the whole loaded table. Charts follows the display filter. Export CSV copy keeps the original file unchanged. Edit text changes the project source directly.','guide','Browse blocks'],
+  ['How do I use the keyboard to edit blocks?','Tab to the block editor. Up and down select blocks, left and right select fields, and Enter opens the field editor. Press slash to insert a block. Use the toolbar to undo, zoom or fit the workspace.','guide','Browse blocks'],
+  ['How do I resume a lesson?','Choose Continue lessons on Home. Open My learning dashboard for placement and optional badges. After reviewing the answer you can export a standalone replay of the built-in lesson.','guide','Browse blocks'],
+  ['How can I train a model?','Open a dataset and choose Models. Pick a target, then choose numeric inputs. Compare test results with the baseline before adding hidden units.','guide','Browse blocks'],
+  ['How do I add a language extension?','Open Languages and review a local bundle in the catalog. Check the author and digest before installing. Restore a missing extension before editing dependent files.','guide','Browse blocks'],
   ['How do I build a program?','Pick a category in the block toolbox. Drag a block onto the canvas and snap another one below it. Read the stack from top to bottom.','guide','Browse blocks'],
   ['Where do I see the result?','Run plays your program. A print block sends a value to Output. Setting a variable alone doesn’t print anything.','output','Open output'],
   ['What is a variable?','A variable gives a value a name. Set score to 2, then change it by 1. The new value is 3. Use Next line to watch the value change.','memory','Watch variables'],
@@ -33,6 +38,7 @@ const glossary=[
   ['Array','A list of values in order. In many languages, position 0 holds the first value.'],
   ['Input','A value supplied to the program, such as a name you type or a number read from a file.'],
 ];
+export const offlineTopics=[...topics,...glossary].map(([title,body])=>({title,body}));
 const lessons=[
   ['Give a number a name','A variable remembers a value. Here we call it score. Print shows that value in the output.'],
   ['Change the score','Change adds to the value you saved. Start with 2 points and collect one more.'],
@@ -65,14 +71,14 @@ export default function StartHere({open,home}:{home:()=>void;open:(page:GuidePag
   </section>;
 }
 
-export function LearningGuide({initial,close,action,practice}:{initial:GuidePage;close:()=>void;action:(a:Action)=>void;practice:(program:Stmt[])=>void}){
+export function LearningGuide({initial,close,action,practice,searchText=''}:{searchText?:string;initial:GuidePage;close:()=>void;action:(a:Action)=>void;practice:(program:Stmt[])=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   const [page,setPage]=useState(initial);
   const [step,go]=useState(()=>progress()%3);
   const [turns,setTurns]=useState(3);
   const [guess,predict]=useState('');
   const [answer,show]=useState('');
-  const [query,search]=useState('');
+  const [query,search]=useState(searchText);
   const [done,finish]=useState(false);
   const title=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{

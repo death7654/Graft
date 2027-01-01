@@ -5,7 +5,7 @@ import {revealBlock} from './viewport';
 type Props={workspace:WorkspaceSvg;selected:string|null;close:()=>void};
 function label(block:BlockSvg){
   const name=block.getFieldValue('NAME');
-  return block.type==='program_entry'?'Main':name?block.type.replaceAll('_',' ')+' · '+String(name):block.toString(64);
+  return block.type==='program_entry'?'Main':name?block.type.replace(/_/g,' ')+' · '+String(name):block.toString(64);
 }
 export function BlockOverview({workspace,selected,close}:Props){
   const dialog=useRef<HTMLDialogElement>(null);

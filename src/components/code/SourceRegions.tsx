@@ -31,7 +31,7 @@ function RegionEditor({text,region,save,cancel,recovered,onDraft}:Recovery&{text
 type Props=Recovery&{file:ForeignFile;save:(text:string,typing:boolean)=>boolean|void;convert:()=>void};
 export function SourceRegions(props:Props){
   const {path,text}=props.file;
-  return isDataset(path)&&!props.recovered?<DatasetView key={path} path={path} text={text} save={props.save}/>:<TextRegions {...props}/>;
+  return isDataset(path)&&!props.recovered?<DatasetView owner={props.file} key={path} path={path} text={text} save={props.save}/>:<TextRegions {...props}/>;
 }
 function TextRegions({file,save,convert,recovered,onDraft}:Props){
   const {text,path}=file;

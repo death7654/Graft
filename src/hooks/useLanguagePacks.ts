@@ -1,3 +1,4 @@
+import {verifyBundle,type Bundle} from '../languages/bundle';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {stagePackBlocks} from '../components/blockly/customBlocks';
 import { BUILTIN,blockRegistry } from '../languages/builtin';
@@ -25,26 +26,34 @@ function compatiblePack(value:unknown):PackReport{
 export function useLanguagePacks() {
   const writing=useRef(false);
   const [user, setUser] = useState<LanguageConfigJSON[]>([]);
+  const [bundles,setBundles]=useState<Bundle[]>([]);
   const [ready, setReady] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
 
   useEffect(() => {
     let alive = true;
-    packStore.list().then(items => {
+    packStore.list().then(async items => {
+      const active:Bundle[]=[];
       const ok: LanguageConfigJSON[] = []; const bad: string[] = [];
       for (const it of items) {
         try {
-          const r=compatiblePack(readPackFile(it.text).value);
+          const raw=readPackFile(it.text).value;
+          const verified=raw&&typeof raw==='object'&&'sdk' in raw?await verifyBundle(it.text):undefined;
+          const r=compatiblePack(verified?.pack??raw);
           if(!r.pack)throw Error(r.errors[0]);
           const id=r.pack.id.toLowerCase();
           if(id.length>64||ok.some(p=>p.id.toLowerCase()===id)||
             BUILTIN.some(p=>p.id.toLowerCase()===id&&p.id!==r.pack!.id))
             throw Error('Invalid or conflicting language id '+r.pack.id);
           stagePackBlocks([r.pack],[...BUILTIN,...ok]);
+          if(verified){
+            r.pack.contractBase=verified.bundle.base;
+            active.push(verified.bundle);
+          }
           ok.push(r.pack);
         }catch(e){bad.push(it.file+': '+String(e));}
       }
-      if (alive) { setUser(ok); setProblems(bad); setReady(true); }
+      if (alive) { for(const b of active)blockRegistry.bindDialect(b.id,b.base);setBundles(active);setUser(ok); setProblems(bad); setReady(true); }
      }).catch(error=>{if(alive){setProblems([String(error)]);setReady(true);}});
     return () => { alive = false; };
   }, []);
@@ -55,12 +64,13 @@ export function useLanguagePacks() {
     return [...merged, ...[...byId.values()].filter((p) => !BUILTIN.some((b) => b.id === p.id))];
   }, [user]);
 
-  const install=useCallback(async (files:{text:string;name:string}[]):Promise<InstallReport>=>{
+  const install=useCallback(async (files:{text:string;name:string}[],approvedDigest?:string):Promise<InstallReport>=>{
     const errors:string[]=[],warnings:string[]=[];
     const failed={installed:[],errors,warnings};
     if(!ready||writing.current)return {...failed,errors:['Wait for the current language operation to finish.']};
     writing.current=true;
     try{
+      const incoming=new Map<string,Bundle>();
       const installed:LanguageConfigJSON[]=[];
       let remaining=packLimits.batchBytes;
       let count=0;
@@ -71,7 +81,11 @@ export function useLanguagePacks() {
         try{
           const {value:raw,bytes}=readPackFile(file.text,remaining);
           remaining-=bytes;
-          const list=Array.isArray(raw)?raw:[raw];
+          const verified=raw&&typeof raw==='object'&&'sdk' in raw?await verifyBundle(file.text):undefined;
+          if(verified&&verified.bundle.sha256!==approvedDigest)throw Error('Review this bundle in the Extension catalog first.');
+          if(verified)incoming.set(verified.bundle.id,verified.bundle);
+          if(Array.isArray(raw)&&raw.some(value=>value?.sdk))throw Error('Review each bundle separately in the Extension catalog.');
+          const list=verified?[verified.pack]:Array.isArray(raw)?raw:[raw];
           count+=list.length;
           if(count>packLimits.files)throw Error('Too many language packs in one install');
           if(!list.length)errors.push(file.name+': empty language list');
@@ -81,7 +95,9 @@ export function useLanguagePacks() {
             errors.push(...r.errors.map(e=>label+': '+e));
             warnings.push(...r.warnings.map(w=>label+': '+w));
             if(!r.pack)return;
+            if(verified)r.pack.contractBase=verified.bundle.base;
             const key=r.pack.id.toLowerCase();
+            if(bundles.some(b=>b.id===r.pack!.id)&&!verified){errors.push('Use a verified bundle to update this language.');return;}
             if(ids.has(key)||(known.has(key)&&known.get(key)!==r.pack.id))
               errors.push(label+': conflicting language id '+r.pack.id);
             else if(key.length>64)errors.push(label+': language id exceeds 64 characters');
@@ -91,27 +107,31 @@ export function useLanguagePacks() {
       }
       if(errors.length||!installed.length)return failed;
       stagePackBlocks(installed,langs);
-      const serialized=installed.map((p):[string,string]=>[p.id,JSON.stringify(p)]);
+      const serialized=installed.map((p):[string,string]=>[p.id,JSON.stringify(incoming.get(p.id)??p)]);
       // Validation adds generated definitions. Check the actual stored form too.
       for(const [,text] of serialized)readPackFile(text);
       await packStore.saveAll(serialized);
+      for(const b of incoming.values())blockRegistry.bindDialect(b.id,b.base);
+      setBundles(old=>[...old.filter(b=>!incoming.has(b.id)),...incoming.values()]);
       setUser(old=>[...old.filter(p=>!ids.has(p.id.toLowerCase())),...installed]);
       return {installed,errors,warnings};
     }catch(error){
       errors.push(String(error));
       return failed;
     }finally{writing.current=false;}
-  },[ready,langs]);
+  },[ready,langs,bundles]);
 
   const remove=useCallback(async (id:string)=>{
     if(!ready||writing.current)throw Error('Wait for the current language operation to finish.');
     writing.current=true;
     try{
       await packStore.remove(id);
+      blockRegistry.unbindDialect(id);
+      setBundles(old=>old.filter(b=>b.id!==id));
       setUser(old=>old.filter(p=>p.id!==id));
     }finally{writing.current=false;}
   },[ready]);
   const isUser = useCallback((id: string) => user.some((p) => p.id === id), [user]);
   const isBuiltin = useCallback((id: string) => BUILTIN.some((p) => p.id === id), []);
-  return { langs, ready, problems, install, remove, isUser, isBuiltin };
+  return { langs, ready, problems, install, remove, isUser, isBuiltin,bundles };
 }

@@ -52,17 +52,28 @@ export class DraftSession {
   constructor(slot=primary){this.key=slot;}
   get slot(){return this.key;}
 
-  async restore():Promise<Draft|undefined>{
+  async restore(previous=false):Promise<Draft|undefined>{
     const db=await open();
     return new Promise((resolve,reject)=>{
       const tx=db.transaction(['files','other','meta']);
       const meta=tx.objectStore('meta').get(this.key);
+      const undo=previous?tx.objectStore('meta').get('undo:'+this.key):undefined;
       const summary=tx.objectStore('meta').get(summaryPrefix+this.key);
       const files=tx.objectStore('files').getAll(rows(this.key));
       const other=tx.objectStore('other').getAll(rows(this.key));
       tx.onabort=()=>reject(tx.error);
       tx.oncomplete=()=>{
         if(!meta.result||!files.result[meta.result.active])return resolve(undefined);
+        if(previous){
+          const delta=undo?.result;
+          if(!delta||delta.revision!==summary.result?.revision)return resolve(undefined);
+          const old={...delta.meta,files:files.result,other:other.result};
+          for(const key of ['files','other']){
+            old[key].length=delta[key].length;
+            for(const [i,value] of delta[key].changed)old[key][i]=value;
+          }
+          return resolve(old);
+        }
         this.revision=summary.result?.revision??0;
         this.previous={...meta.result,files:files.result,other:other.result};
         resolve(this.previous);
@@ -114,6 +125,16 @@ export class DraftSession {
             slot='window-'+crypto.randomUUID();
             baseline=undefined;
             revision=1;
+          }
+          // Keep only changed old rows. The revision and inverse delta commit atomically.
+          if(baseline){
+            const {files,other,journal,histories,...prior}=baseline;
+            const diff=(old:unknown[],next:unknown[])=>{
+              const changed:[number,unknown][]=[];
+              if(old!==next)old.forEach((value,i)=>{if(value!==next[i])changed.push([i,value]);});
+              return {length:old.length,changed};
+            };
+            meta.put({revision,meta:prior,files:diff(files,draft.files),other:diff(other,draft.other)},'undo:'+slot);
           }
           for(const key of ['files','other'] as const){
             if(baseline?.[key]===draft[key])continue;

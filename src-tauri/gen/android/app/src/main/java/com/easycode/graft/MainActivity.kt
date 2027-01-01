@@ -1,6 +1,7 @@
 package com.easycode.graft
 
 import android.os.Bundle
+import android.content.res.Configuration
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
@@ -9,6 +10,16 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     protectWorkspace(window)
     enterFullscreen(window)
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    window.decorView.post {
+      if (!isFinishing && !isDestroyed) {
+        enterFullscreen(window)
+        window.decorView.requestApplyInsets()
+      }
+    }
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {

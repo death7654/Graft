@@ -99,6 +99,7 @@ export interface CollectionPolicy {
   negativeIndex?:boolean;
 }
 export interface LanguageConfigJSON {
+  contractBase?:string;
   collections?:CollectionPolicy;
   /** JSON format revision. Independent of the author's release version. */
   schema_version?:number;

@@ -1,0 +1,15 @@
+# Dataset workbench
+
+Open a CSV, TSV or ARFF project file. Pick headers and delimiter before editing. Edit text changes the project source directly. The spreadsheet keeps a separate in-memory working copy. Switching tabs can restore it while the same project file object and settings remain loaded. Export before changing the source, import settings or project, or closing Graft.
+
+- **Sheet** renders a window of rows. Select a cell to edit it or mark it missing. Choose a column to change its type. Numeric, integer and ISO calendar date fields are validated. ARFF nominal domains and custom date formats are retained as labels without domain enforcement.
+- **Statistics** analyzes the selected column across the loaded table, independent of the display filter. Missing and invalid values are counted separately. Only valid numeric values contribute to numeric statistics. Spread includes range and population standard deviation. The frequency list shows the top 20.
+- **Data blocks** previews one operation or a connected stack of up to 32 operations in a dedicated Blockly workspace. Column numbers refer to each intermediate result, starting at 1. Group and count returns two columns. Normalize maps the minimum and maximum to 0 and 1, with constant columns mapped to 0. The preview counts changed row positions and shows up to four examples. Apply commits one undoable change. Stack definitions are temporary.
+- **Charts** uses the visible row filter. Bar and line plots use source order. Scatter uses numeric X and Y coordinates. These three plots show up to 80 qualifying rows. Histograms use all filtered numeric observations and up to ten equal intervals. Open Chart data for keyboard selection or export the figure as SVG.
+- **Export CSV copy** writes a new UTF-8 CSV with headers. It includes the complete working table, regardless of the search filter. Sparse ARFF becomes dense CSV. Attribute metadata, comments and original quoting are not preserved. Missing values use empty fields and literal empty strings use quoted empty fields. Import untrusted CSV as text in external spreadsheet applications to avoid formula interpretation.
+
+## Limits and deferred acceptance scenarios
+
+Preview reads at most 500 rows and two million characters. Use Load all rows for full statistics and editing. The worker caps full tables at three million cells and 256 columns. Input file limits also apply. Parsing, statistics and transform jobs can be cancelled. Copying worker data, filtering and export still use browser memory and some main-thread time. Undo depth is bounded by table size.
+
+At Phase 29, run the data lab and existing dataset tests with the consolidated suite. Exercise a long quoted field, a sparse nominal column, partial preview cancellation, scrolling and editing beyond row 500, invalid numbers, undo, stack reordering, switching files, CSV reimport and SVG download. Compare plotted values with the accessible table on desktop and Android. Confirm that closing a worker does not apply an old result.

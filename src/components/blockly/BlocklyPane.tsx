@@ -407,10 +407,10 @@ export function blockCatalog(w:Blockly.WorkspaceSvg,l:LanguageConfigJSON,library
       const def=custom.get(state.type);
       const name=String(state.fields?.NAME??state.fields?.N??'');
       const id=JSON.stringify([state.type,state.fields??{},state.extraState??null,state.inputs??{}]);
-      const base=def?.message??blockTitles[state.type]??state.type.replaceAll('_',' ');
+      const base=def?.message??blockTitles[state.type]??state.type.replace(/_/g,' ');
       const title=name?base+' · '+name:base;
       const description=def?.tooltip??tips[state.type]??'';
-      const keywords=[title,category.name,state.type.replaceAll('_',' '),description].join(' ').toLowerCase();
+      const keywords=[title,category.name,state.type.replace(/_/g,' '),description].join(' ').toLowerCase();
       const separate=!!def?.topLevel||['function_def','rust_function_def','cpp_namespace_function'].includes(state.type);
       items.set(id,{id,title,description,category:category.name,keywords,state,separate});
     }
@@ -735,6 +735,40 @@ export function BlocklyPane({ viewKey,beginner=false,blockScale=100,onPickBlock,
     workspace.getToolbox()?.clearSelection();
     showPicker({workspace,anchor,initial,items:blockCatalog(workspace,lang,library),file:fileIndex,pack:lang});
   };
+  const [announcement,announce]=useState('');
+  const fieldCursor=useRef({block:'',index:-1});
+  const hold=useRef<{timer:number;x:number;y:number} | null>(null);
+  const releaseHold=()=>{if(hold.current)clearTimeout(hold.current.timer);hold.current=null;};
+  useEffect(()=>releaseHold,[fileIndex,compact]);
+  function blockKey(event:React.KeyboardEvent<HTMLDivElement>){
+    const w=ws.current;
+    if(!w||event.target!==host.current||event.altKey||event.metaKey||event.ctrlKey)return;
+    const key=event.key;
+    if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter','Delete','Home','End'].includes(key))return;
+    event.preventDefault();event.stopPropagation();
+    const blocks=w.getAllBlocks(true).filter(b=>!b.isShadow());
+    if(!blocks.length){announce('Empty workspace. Press slash to insert a block.');return;}
+    const index=blocks.findIndex(b=>b.id===selected.current);
+    if(key==='Delete'){
+      if(index>=0&&blocks[index].isDeletable()){del();announce('Deleted block. Use Undo to restore.');}
+      return;
+    }
+    const i=key==='End'?blocks.length-1:key==='Home'?0:Math.max(0,Math.min(blocks.length-1,
+      index+(key==='ArrowDown'?1:key==='ArrowUp'?-1:0)));
+    const block=blocks[i];
+    if(index!==i){block.select();selected.current=block.id;revealBlock(w,block);}
+    const fields=block.inputList.flatMap(input=>input.fieldRow).filter(f=>f.isCurrentlyEditable());
+    const description='Block '+(i+1)+' of '+blocks.length+'. '+block.toString(120);
+    if(!fields.length||!['Enter','ArrowLeft','ArrowRight'].includes(key)){
+      fieldCursor.current={block:block.id,index:-1};
+      announce(description+'. '+fields.length+' editable fields.');return;
+    }
+    const old=fieldCursor.current.block===block.id?fieldCursor.current.index:-1;
+    const next=key==='Enter'?Math.max(0,old):key==='ArrowRight'?(old+1)%fields.length:old<=0?fields.length-1:old-1;
+    fieldCursor.current={block:block.id,index:next};
+    announce(description+'. Field '+(next+1)+' of '+fields.length+'. '+fields[next].getText());
+    if(key==='Enter')fields[next].showEditor();
+  }
   const restore = (it: Bin) => {
     const w = ws.current; if (!w) return;
     const v = w.getMetricsManager().getViewMetrics(true); const j = { ...it.json, x: v.left + 40, y: v.top + 40 };
@@ -772,7 +806,21 @@ export function BlocklyPane({ viewKey,beginner=false,blockScale=100,onPickBlock,
             </linearGradient>)}
         </defs>
       </svg>
-      <div ref={host} className="blockly-host" />
+      <div ref={host} className="blockly-host" tabIndex={0} role="group"
+        aria-label="Block editor. Up and down select blocks. Left and right select fields. Enter edits. Slash inserts. Delete removes."
+        onKeyDownCapture={blockKey}
+        onPointerDownCapture={e=>{
+          releaseHold();
+          if(e.pointerType!=='touch'||!e.isPrimary||!(e.target instanceof Element)||!e.target.closest('.blocklyMainBackground'))return;
+          hold.current={x:e.clientX,y:e.clientY,timer:window.setTimeout(()=>{
+            hold.current=null;
+            if(!ws.current||ws.current.isDragging())return;
+            Blockly.hideChaff();openPicker();
+          },650)};
+        }}
+        onPointerMoveCapture={e=>{if(hold.current&&Math.hypot(hold.current.x-e.clientX,hold.current.y-e.clientY)>9)releaseHold();}}
+        onPointerUpCapture={releaseHold} onPointerCancelCapture={releaseHold}/>
+      <span role="status" style={{position:'absolute',width:1,height:1,overflow:'hidden',clipPath:'inset(50%)'}}>{announcement}</span>
       <div ref={dragTip} className="drag-guidance" role="status" aria-live="polite" hidden/>
       {editing && <ArrayEditor block={editing} close={()=>setEditing(null)}
         current={()=>ws.current?.getBlockById(editing.id)===editing}/>}

@@ -18,7 +18,7 @@ it.each(BUILTIN)('runs the progressive $id lessons with independent expected ans
   for(const n of [1,2,3,4,5,6]){
     const answers:Record<string,number[]>={
       state:[n+2],choice:[Number(n%2===0)],count:Array.from({length:n},(_,i)=>n-i),
-      sum:[n*(n+1)/2],list:[n*n],recursion:[[1,2,6,24,120,720][n-1]],repair:[n+1]
+      sum:[n*(n+1)/2],list:[n*n],recursion:[[1,2,6,24,120,720][n-1]],repair:[n+1],parity:[Number(n%2!==0)]
     };
     for(const lesson of path){
       if(!lesson.build&&n!==1)continue;
@@ -34,6 +34,8 @@ it.each(BUILTIN)('runs the progressive $id lessons with independent expected ans
     }
   }
   expect(checkRepair('<',lang)).toBe('');
+  expect(checkRepair('==',lang,true)).toBe('');
+  expect(checkRepair('!=',lang,true)).toContain('Input 1');
   for(const wrong of ['<=','>','=='])expect(checkRepair(wrong,lang)).toContain('Input 1');
 });
 it('shows the first mismatched line without revealing the answer',()=>{

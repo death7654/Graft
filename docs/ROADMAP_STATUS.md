@@ -862,3 +862,56 @@ The certificates cover the current manifests and sample programs. Run node scrip
 ## Phase 22 - Algorithm demonstrations
 
 Lab > Algorithms adds insertion sort, binary search, recursive factorial, in-order tree traversal and breadth-first graph search. These are independent demonstrations with editable inputs and playback, separate from project execution. Graph connections and tree shape are generated from the input length. Added algorithm trace fixtures. Phase 22 implementation checkpoint reached, pending Phase 29 verification. Phase 23 is next.
+
+## Phase 23 - Dataset analysis and visualization
+
+Implementation checkpoint reached for 23.1 through 23.4. Added a virtualized editable working copy, cancellable full-data jobs and statistics, previewable Blockly operation stacks, four interactive charts, SVG and CSV copy export, in-app help and regression fixtures. See DATASET_WORKBENCH.md for limits and pending acceptance scenarios.
+
+No builds, tests or application checks were run. Verification remains deferred until the end of Phase 29.
+
+## Phase 24 - Command palette and navigation
+
+- Ctrl+Shift+P opens commands. Ctrl+K opens symbols. Use the project navigator on touch devices to switch categories. Arrow keys select results and Enter opens them.
+- Added applied statement search, generated code lookup for the active output, project attachments, offline help and glossary lookup. File pins and the last 100 file visits are scoped to the open project session. Navigation tracks block files by original path or file name, not cursor positions.
+- Added file history regression cases. Checks remain deferred until Phase 29.
+- Remaining Phase 24 work includes build profiles and dependency discovery, terminal controls, templates, Git and recovery workflows.
+
+## Phase 24 - Implementation checkpoint
+
+- Extended command navigation with cancellable project source and attachment search.
+- Added desktop folder inspection, CMake, Make and Cargo build profiles, dependency navigation and command review.
+- Added a command-at-a-time terminal with explicit native approval, stop controls, bounded output and session cleanup.
+- Added project templates, Git block comparisons, workspace restore previews, manual snapshots and project journal shortcuts.
+- Added TypeScript and Rust regression fixtures. No checks, tests or builds were run. Acceptance is deferred until Phase 29. See PHASE_24.md for limits and acceptance scenarios.
+
+Next implementation phase is 25.
+
+## Phase 25 - Personalized learning and challenges
+
+Implemented learning objectives, prerequisite recommendations, optional placement, progressive hints, loop and branch repairs, linked comparisons, per-language resume and optional achievements. Built-in examples can be exported as offline HTML with written narration and trace playback.
+
+## Phase 26 - Personalization and accessibility
+
+Extended existing resizing, independent scaling and fullscreen support with study settings, panel restoration, a read-only desktop mirror, adjustable toolbar, remappable shortcuts, alternative palettes, keyboard block navigation, field editing, focus handling and mobile controls. Added learning and shortcut fixtures.
+
+Implementation checkpoints reached. No tests, builds, or device checks were run. See STUDY_AND_ACCESSIBILITY.md for limits and deferred Phase 29 acceptance. Next implementation phase is 27.
+
+## Phases 27 and 28
+
+- 27 implemented. Model Lab includes local seeded training, baseline comparisons, a dense network, held-out metrics and recipe replay. See [Model Lab](MODEL_LAB.md).
+- 28 implemented for offline declarative dialects using installed grammars. Includes SDK tooling, fixture validation, review, catalog lifecycle and missing-pack recovery. See [Extension SDK](EXTENSION_SDK.md).
+- Acceptance pending. At the end of Phase 29 run the consolidated suite including learningModels and bundle tests. Exercise recipe replay, offline install, upgrade, rollback and missing-pack recovery in the UI. Test supported versions separately.
+
+## Phase 29 verification — Graft 1.0.3
+
+Windows 10.0.26300, Intel Core i5-14450HX, 16 logical CPUs, 23.77 GiB memory, Node 24.22.3, Cargo 1.101.0. See [reproduction and limitations](RELEASE_REFINEMENT.md).
+
+- npm run release:check passed for v1.0.3. npm run build passed after fixing ES2020 compatibility and symbol typing. Corrected the C++ generic function field contract, call cache invalidation after append, and safe handling of colliding IDs during R insertion. The four failing Vitest files passed on rerun (20 tests). Browser expectations now distinguish call frames from their events and cover the expanded tutorial.
+- cargo check --manifest-path src-tauri/Cargo.toml passed. cargo test --manifest-path src-tauri/Cargo.toml --lib passed 52, ignored 1. No new desktop binary. node scripts/desktop-recovery.mjs --release passed restart, undo/redo, unfinished text and two-process conflicts on the existing December 30 binary. This cannot validate newer native export changes.
+- node scripts/accept-interface.mjs passed desktop, touch, phone rotation, overlay, tutorial, preferences, theme and module lifecycle scenarios. node scripts/accept-refinement.mjs restored 5,000 files and rendered 120 active statements in 3,987.8 ms including splash at 2x CPU slowdown. Offline report redaction passed after disabling networking. No real reports sent.
+- node scripts/accept-scale.mjs passed. Chrome startup including splash 3,528 ms, sampled JS heap 148.23 MiB. 50,000 distinct CSV values parsed and analyzed in 56.4 ms. Suggestions p95 0.1 ms. Million-statement reader 3,573.1 ms vs prior 3,917.9. Background index 1,175.4 ms vs 2,081.2 in 245 bounded batches. Search p95 unchanged at 0.2 ms, edit 0.8 vs 1 ms. Cold 137-file import 208.6 vs 168 ms. Dataset top frequencies now retain only 20 ranked candidates while still counting distinct values exactly.
+- node scripts/accept-arrays.mjs passed edit, cancel, undo, redo and simulation. 19,000 values took median 0.6 ms to generate and 0.3 ms to simulate. node scripts/accept-sync.mjs passed, median 110.7 ms for 10,000 patches and 32.4 ms for 501.
+
+- node scripts/graft.mjs bench passed. Concurrent checks gave 224.03 ms for 100,000 files. Repeating without concurrent builds gave 101.65 ms vs the recorded 143.35 ms. Median syntax fresh 6.70 ms, incremental 5.01 ms. Single observations are sensitive to machine load.
+- GRAFT_CHECK_CSP=1 GRAFT_COPY_TESTS=1 GRAFT_REQUIRE_GRAMMARS=1 node scripts/accept-workspace.mjs passed. Imported 514 files, edited the maxSteps block in memory, reviewed ZIP, built and launched the isolated frontend under production CSP. Both intended boundary failures detected. After restoring the limit, all 91 files passed with 932 passing tests, 14 skipped and zero failures in 57.79 s. Compared 603 untouched files byte for byte. No user project edits. The exercise used the block model programmatically, not a manual drag on the Graft repository.
+- Remaining release gate 29.4. adb devices returned no attached devices. Physical Android navigation and a current desktop binary remain unverified. No publisher key supplied. Offline signed help verified with a test key only. Recovery tests exercise transactional rollback, not physical power loss. The R locale, RubyGems permissions, unused Tauri opener and bundler warnings were nonblocking. Do not treat skipped tests as passing.

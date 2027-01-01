@@ -1,3 +1,4 @@
+import {blockRegistry} from './contracts';
 import {codeOnly,isComment,nextCode} from './comments';
 import {parseVector} from './modules/rust/typeBlocks';
 import type { Node } from 'web-tree-sitter';
@@ -27,6 +28,9 @@ import type {Tree} from 'web-tree-sitter';
 
 type Lowered={prog?:Stmt[];error?:{line:number;msg:string}};
 export function parseCode(text:string,l:LanguageConfigJSON,ranges?:Map<string,SourceRange>,session?:SyntaxSession,options:ParseOptions={},capture?:(root:Node)=>void,compilerCapture?:import('./syntax').CompilerCapture,captureSource?:(code:string)=>void) {
+  if(l.contractBase&&blockRegistry.get(l.contractBase)&&!blockRegistry.get(l.id)&&blockRegistry.get(l.contractBase)?.grammar===syntaxOf(l)?.grammar){
+    blockRegistry.bindDialect(l.id,l.contractBase);
+  }
   const spec=syntaxOf(l);
   let tree:Tree|null=null;
   try{

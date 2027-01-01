@@ -87,6 +87,8 @@ Acceptance: compare each animation against recorded execution events. Check recu
 
 Depends on 19 and 21. Extend src/services/dataset.ts and src/components/code/DatasetView.tsx beyond the existing CSV, TSV and ARFF preview.
 
+Implementation checkpoint reached. Verification is deferred to Phase 29. See [Dataset workbench](DATASET_WORKBENCH.md) for workflow, limits and acceptance scenarios.
+
 - [ ] 23.1 Add virtualized spreadsheet editing, column types, validation, undo and export to a new file. Support quoted values, sparse records and missing data.
 - [ ] 23.2 Compute counts, missing values, min/max, mean, median, spread and category frequencies in a cancellable worker. Distinguish preview statistics from full-data calculations.
 - [ ] 23.3 Add blocks for selecting, filtering, sorting, grouping, transforming, cleaning and normalizing data. Preview affected rows before applying a change.
@@ -97,6 +99,8 @@ Acceptance: compare results with known CSV and dense/sparse ARFF fixtures. Verif
 ## 24 · Professional IDE and build systems
 
 Depends on 20–21. Extend project search, Native Run, Git and project history.
+
+Implementation checkpoint reached for 24.1 through 24.4. Acceptance remains pending Phase 29. See [Project tools](PHASE_24.md).
 
 - [ ] 24.1 Add Ctrl+Shift+P and a touch-accessible command palette. Search commands, blocks, code, files, symbols and offline documentation. Support pinned editor tabs and navigation history.
 - [ ] 24.2 Add a dependency graph and build profiles for CMake, Make and Cargo. Discover targets, include directories, libraries, toolchains and missing dependencies. Preview the exact build command and working directory.
@@ -109,6 +113,8 @@ Acceptance: build a multi-target C++ fixture with nested headers and a Rust work
 
 Depends on 18, 20 and 22. Extend the eight lessons per shipped pack, prediction and debugging activities.
 
+Implementation checkpoint reached. Acceptance remains deferred to Phase 29. See [Study and accessibility](STUDY_AND_ACCESSIBILITY.md).
+
 - [ ] 25.1 Define learning objectives, prerequisites and optional placement exercises. Recommend a next lesson from completed work and allow free exploration.
 - [ ] 25.2 Add graded predict-the-output and repair challenges with progressive hints, edge cases, explanations and unlimited retries.
 - [ ] 25.3 Compare equivalent programs in two languages with linked statements, output and translation limitations.
@@ -119,6 +125,8 @@ Acceptance: complete a path offline, restart, resume, reset progress and replay 
 ## 26 · Personalization and accessibility
 
 Depends on 18–19 and 24.
+
+Implementation checkpoint reached. Acceptance remains deferred to Phase 29. See [Study and accessibility](STUDY_AND_ACCESSIBILITY.md).
 
 - [ ] 26.1 Add distraction-free study layouts, resizable panels, desktop pop-out panels, dock restoration and a customizable toolbar.
 - [ ] 26.2 Add independent block and text scaling, colorblind-friendly palettes, high contrast, non-color status indicators and optional transitions.
@@ -131,6 +139,8 @@ Acceptance: complete the tutorial and edit a project with keyboard only, screen 
 
 Depends on 22–23.
 
+Implementation checkpoint reached. See [MODEL_LAB](MODEL_LAB.md). Acceptance checks deferred to the end of Phase 29.
+
 - [ ] 27.1 Add feature and target selection, seeded train/test splitting and reusable preprocessing fitted only on training data.
 - [ ] 27.2 Add pipeline blocks for fitting, predicting and evaluating simple baseline models. Report runtime and dependency requirements before execution.
 - [ ] 27.3 Visualize neural network layers, tensor dimensions, activations and training history. Connect compatible ActFunction and NueralNetwork examples.
@@ -141,6 +151,8 @@ Acceptance: reproduce a seeded experiment, detect leakage and shape mismatches, 
 ## 28 · Language extension SDK and marketplace
 
 Depends on 21 and 24.
+
+Implementation checkpoint reached. See [EXTENSION_SDK](EXTENSION_SDK.md). Acceptance checks deferred to the end of Phase 29.
 
 - [ ] 28.1 Package grammar bindings, manifests, block contracts, generators, diagnostics, docs and fixtures into a versioned SDK with a starter pack and validation CLI.
 - [ ] 28.2 Support local installation, upgrades, migration, disable, removal and rollback without rebuilding Graft. Preserve projects when packs are missing.
@@ -153,9 +165,11 @@ Acceptance: install an independently authored language, edit and run its support
 
 Depends on all preceding phases.
 
-- [ ] 29.1 Benchmark startup, memory, large-workspace rendering, background indexing, autocomplete and dataset operations against recorded baselines. Add progress, cancellation and bounded caches where measurements show stalls.
-- [ ] 29.2 Stress-test crash recovery, concurrent windows, autosave failures, interrupted exports and migrations. Offer a recovery preview and preserve the last readable copy.
-- [ ] 29.3 Add opt-in feedback, bug reports with redacted previews, offline documentation updates and signed update notifications. Require consent before sending reports or installing software.
+Implementation and automated verification recorded in [Phase 29 evidence](ROADMAP_STATUS.md). Full release sign-off awaits device and current desktop verification.
+
+- [x] 29.1 Benchmark startup, memory, large-workspace rendering, background indexing, autocomplete and dataset operations against recorded baselines. Add progress, cancellation and bounded caches where measurements show stalls.
+- [x] 29.2 Stress-test crash recovery, concurrent windows, autosave failures, interrupted exports and migrations. Offer a recovery preview and preserve the last readable copy.
+- [x] 29.3 Add opt-in feedback, bug reports with redacted previews, offline documentation updates and signed update notifications. Require consent before sending reports or installing software.
 - [ ] 29.4 Run the complete regression and release matrix. Reopen Graft inside Graft, edit a source file visually, rebuild an isolated copy, launch it and compare tests and untouched files.
 
 Acceptance: record hardware, OS, versions, timings, memory and pass/fail evidence. Exercise desktop, browser and Android, including offline and low-resource scenarios. Document unresolved limits before release.

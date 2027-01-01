@@ -21,11 +21,11 @@ export function placementHint(choice:BlockChoice|undefined,selected:Blockly.Bloc
   if(typeof placement==='number'){
     const input=selected.inputList[placement];
     if(!input?.connection||input.connection.isConnected())return 'This socket is no longer empty.';
-    return 'Target: '+input.name.toLowerCase().replaceAll('_',' ')+' on '+selected.type.replaceAll('_',' ')+'. Only a compatible block can be inserted.';
+    return 'Target: '+input.name.toLowerCase().replace(/_/g,' ')+' on '+selected.type.replace(/_/g,' ')+'. Only a compatible block can be inserted.';
   }
   if(!selected.nextConnection)return 'This block has no next connection. Starts separately.';
   if(selected.nextConnection.isConnected())return 'The next connection is occupied. Starts separately.';
-  return 'Compatible statements connect below '+selected.type.replaceAll('_',' ')+'. Values start separately.';
+  return 'Compatible statements connect below '+selected.type.replace(/_/g,' ')+'. Values start separately.';
 }
 // Never splice an existing chain, replace a value, or attach a definition.
 export function insertChoice(ws:Blockly.WorkspaceSvg,choice:BlockChoice,anchor:string|null,placement:Placement='auto'){
@@ -121,7 +121,7 @@ export function BlockPicker({workspace,anchor,language,items,initial,close}:Prop
         <option value="auto">Below selection if possible</option>
         <option value="separate">Separate block</option>
         {selected.inputList.map((input,i)=>input.connection&&!input.connection.isConnected()&&
-          <option key={i} value={i}>Into {input.name.toLowerCase().replaceAll('_',' ')||'input '+(i+1)}</option>)}
+          <option key={i} value={i}>Into {input.name.toLowerCase().replace(/_/g,' ')||'input '+(i+1)}</option>)}
       </select></label>}
     <small aria-live="polite">{placementHint(matches[position],selected,placement)}</small>
     {temporary&&<small role="status">Storage unavailable. Favorites may not persist.</small>}

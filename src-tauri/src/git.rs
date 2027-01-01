@@ -149,6 +149,7 @@ pub struct Repo {
 }
 #[derive(Serialize)]
 pub struct Preview {
+    sides: Option<(String,String)>,
     text: String,
     revision: String,
     blocked: Option<String>,
@@ -235,6 +236,7 @@ fn review(dir: &Path, action: Action, path: &str) -> Answer<Preview> {
     hash.update([action as u8]);
     hash.update(format!("{branch}\0{head}\0{path}\0"));
     let mut blocked = None;
+    let mut sides=None;
     let mut args = vec![
         "diff",
         "--no-ext-diff",
@@ -277,10 +279,16 @@ fn review(dir: &Path, action: Action, path: &str) -> Answer<Preview> {
         hash.update(row.xy.as_bytes());
         hash.update(git(dir, &["ls-files", "--stage", "-z", "--", path])?);
         args.extend(["--", path]);
+        // Only the reviewed path. Git blob reads bypass filters and checkout hooks.
+        let blob=|prefix:&str|git(dir,&["cat-file","blob",&format!("{prefix}:{path}")]).ok()
+            .filter(|s|s.len()<=262144&&!s.contains('\0'));
         if action == Action::Unstage {
             if row.conflict || row.xy.starts_with([' ', '?']) {
                 return Err("No staged file to unstage.".into());
             }
+            let left=if row.xy.starts_with('A'){Some(String::new())}else{blob("HEAD")};
+            let right=if row.xy.starts_with('D'){Some(String::new())}else{blob("")};
+            sides=left.zip(right);
             git(dir, &args)?
         } else {
             if row.xy.ends_with(' ') && !row.conflict {
@@ -330,6 +338,10 @@ fn review(dir: &Path, action: Action, path: &str) -> Answer<Preview> {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e.to_string()),
             };
+            if !row.conflict&&content.as_ref().map_or(true,|s|s.len()<=262144){
+                let left=if row.xy=="??"{Some(String::new())}else{blob("")};
+                sides=left.map(|old|(old,content.clone().unwrap_or_default()));
+            }
             if row.conflict {
                 let entries = git(dir, &["ls-files", "--unmerged", "-z", "--", path])?;
                 let mut text = String::new();
@@ -360,6 +372,7 @@ fn review(dir: &Path, action: Action, path: &str) -> Answer<Preview> {
     };
     hash.update(text.as_bytes());
     Ok(Preview {
+        sides,
         text,
         revision: hash.finalize().iter().map(|b| format!("{b:02x}")).collect(),
         blocked,
@@ -495,6 +508,7 @@ mod tests {
         fs::write(d.join(p), "first\n").unwrap();
         fs::write(d.join("-file a.txt"), "unrelated\n").unwrap();
         let first = review(d, Action::Stage, p).unwrap();
+        assert_eq!(first.sides,Some((String::new(),"first\n".into())));
         fs::write(d.join(p), "second\n").unwrap();
         assert!(apply(d, Action::Stage, p, &first.revision, "").is_err());
         assert!(review(d, Action::Stage, "../other").is_err());
@@ -504,7 +518,9 @@ mod tests {
         assert!(d.join(p).exists());
         accept(d, Action::Stage, p);
         let before = review(d, Action::Commit, "").unwrap();
+        assert!(before.sides.is_none());
         fs::write(d.join(p), "third\n").unwrap();
+        assert_eq!(review(d,Action::Stage,p).unwrap().sides,Some(("second\n".into(),"third\n".into())));
         accept(d, Action::Stage, p);
         assert!(apply(d, Action::Commit, "", &before.revision, "stale").is_err());
         accept(d, Action::Commit, "");

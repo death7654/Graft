@@ -41,7 +41,7 @@ export function observeDrag(ws:Blockly.WorkspaceSvg,tip:HTMLElement){
       if(ignored.has(b.id)||b.isInsertionMarker()||b.isShadow()||!b.rendered)continue;
       include(b.nextConnection,'next instruction');
       if(!b.isCollapsed())for(const input of b.inputList)
-        include(input.connection,input.name.toLowerCase().replaceAll('_',' ')||'input');
+        include(input.connection,input.name.toLowerCase().replace(/_/g,' ')||'input');
     }
     const fallback=block.outputConnection?'Move the value to a matching input.':'Move below an instruction or into a loop.';
     function update(){

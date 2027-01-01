@@ -73,6 +73,16 @@ export class LanguageRegistry {
     }
     this.modules.set(m.language_id,m);
   }
+  private aliases=new Set<string>();
+  bindDialect(id:string,base:string){
+    const source=this.modules.get(base);
+    if(!source||this.aliases.has(base)||this.modules.has(id)&&!this.aliases.has(id))throw Error('Invalid grammar alias');
+    this.modules.set(id,{...source,language_id:id,execution_support:'Interpreted'});
+    this.aliases.add(id);
+  }
+  unbindDialect(id:string){
+    if(this.aliases.delete(id))this.modules.delete(id);
+  }
   get(id:string){return this.modules.get(id);}
   all(){return [...this.modules.values()];}
 }

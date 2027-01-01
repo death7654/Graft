@@ -5,7 +5,7 @@ import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const usage='graft certify [language] | coverage [language] | matrix [language] | blocks source [--strict-manifest] | syntax source [pack.json] | outline source | lsp | dap | bench | index folder database | find database symbol | languages | validate pack.json | analyze source-or-folder | diff source [revision] [report.html] | convert source target [output] | api module-or-header [output.json]';
+const usage='graft bundle starter|seal|verify [input] [output] | certify [language] | coverage [language] | matrix [language] | blocks source [--strict-manifest] | syntax source [pack.json] | outline source | lsp | dap | bench | index folder database | find database symbol | languages | validate pack.json | analyze source-or-folder | diff source [revision] [report.html] | convert source target [output] | api module-or-header [output.json]';
 const [command,input,target,output]=process.argv.slice(2);
 
 async function main(server) {
@@ -60,6 +60,21 @@ async function main(server) {
   }
   await loadSyntax(readAsset);
   setCustomIndex(BUILTIN);
+  if(command==='bundle'){
+    const {starter,seal,verifyBundle,appVersion}=await load('languages/bundle');
+    const {readPackFile}=await load('languages/packLimits');
+    if(input==='starter'){
+      const sample=await starter();
+      await verifyBundle(json(sample));
+      return save(target??null,json(sample));
+    }
+    if(!target||!['seal','verify'].includes(input))throw Error(usage);
+    const text=await readFile(target,'utf8');
+    const source=input==='seal'?json(await seal(readPackFile(text).value)):text;
+    const {bundle,warnings}=await verifyBundle(source);
+    if(input==='seal')return save(output??null,source);
+    return save(null,json({id:bundle.id,release:bundle.release,appVersion,sha256:bundle.sha256,fixtures:bundle.fixtures.length,warnings}));
+  }
   if(command==='certify'||command==='coverage'||command==='matrix'){
     const {certifyPack}=await load('languages/certification');
     const coverage=command!=='certify'?(await load('languages/coverageReport')).coverageReport:null;

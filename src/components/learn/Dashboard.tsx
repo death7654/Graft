@@ -1,3 +1,5 @@
+import {lessons} from './curriculum';
+import type {LanguageConfigJSON} from '../../types';
 import {useEffect,useRef,useState} from 'react';
 import {experiences,type Experience} from '../layout/Geometry';
 import {Icon,ICONS} from '../layout/Icons';
@@ -21,6 +23,7 @@ const modes={
   Professional:['Code first','Start in the editor with output collapsed. Open Native Run for compiler and debugger settings.']
 };
 interface Props {
+  language?:LanguageConfigJSON;
   initial:HomePage;
   current?:Experience;
   project:string;
@@ -30,7 +33,18 @@ interface Props {
   action:(id:HomeAction)=>void;
   example:(index:number)=>void;
 }
-export default function Dashboard({initial,current,project,recent,close,apply,action,example}:Props){
+export default function Dashboard({language,initial,current,project,recent,close,apply,action,example}:Props){
+  const [resume]=useState(()=>{
+    if(!language)return;
+    try{
+      const key='graft-course-v1:'+language.id;
+      const saved=JSON.parse(localStorage.getItem(key)??'[]');
+      const path=lessons(language);
+      const title=path.find(l=>l.id===localStorage.getItem(key+':resume'))?.title;
+      if(!title||!Array.isArray(saved))return;
+      return {title,total:path.length,count:path.filter(l=>saved.includes(l.id)).length};
+    }catch{return;}
+  });
   const dialog=useRef<HTMLDialogElement>(null);
   const [page,visit]=useState(initial);
   const [mode,preview]=useState<Experience>(current??'Beginner');
@@ -60,6 +74,10 @@ export default function Dashboard({initial,current,project,recent,close,apply,ac
           <button key={id} onClick={()=>run(()=>action(id))}><Icon d={ICONS[homeActions[id].icon]} size={18}/>{homeActions[id].label}</button>)}
           <button onClick={()=>visit('Workspace')}><Icon d={ICONS.theme} size={18}/>{current??'Choose workspace'}</button>
         </div>
+        {resume&&<button className="home-row" onClick={()=>run(()=>action('lessons'))}>
+          <strong>Resume · {resume.title}</strong>
+          <small>{language?.name} · {resume.count} of {resume.total} solved</small>
+        </button>}
         <h3>Recent snapshots</h3>
         {recent.length?recent.map((item,i)=><button className="home-row" key={i} onClick={()=>run(item.onClick)}>
           <strong>{item.label}</strong><small>{item.detail}</small>

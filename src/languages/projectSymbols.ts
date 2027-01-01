@@ -122,7 +122,7 @@ export function identifierAt(text:string,caret:number,language:LanguageConfigJSO
 // script path must match exactly. An ambiguous Python module stays ambiguous.
 export function applyNamedImports(table:SymbolTable,paths:string[],active:number,text:string,language:string){
   if(!text||!['python','javascript','typescript'].includes(language))return table;
-  const visible=table.visible??(table.visible=new Map());
+  const visible:NonNullable<SymbolTable['visible']>=table.visible??(table.visible=new Map());
   const normalize=(path:string)=>{
     const parts:string[]=[];
     for(const bit of path.replace(/\\/g,'/').split('/')){

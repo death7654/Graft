@@ -24,10 +24,10 @@ const signature=(fn:Fn)=>fn.name+'/'+fn.params.length;
 // Rebind cached call sites against the current provider map on every edit.
 // Renames, removals and changed overloads cannot reuse a stale resolution.
 const moduleCalls=new WeakMap<Stmt[],Stmt[]>();
-const callSites=new WeakMap<Stmt[],{first:Map<string,Expr[]>;arities:Map<string,Expr[]>}>();
+const callSites=new WeakMap<Stmt[],{length:number;first:Map<string,Expr[]>;arities:Map<string,Expr[]>}>();
 function calls(program: Stmt[],samples:Map<string,Expr[]>,identity=program) {
   const cached=callSites.get(identity);
-  if(cached){
+  if(cached&&cached.length===program.length){
     for(const [key,args] of cached.arities)if(!samples.has(key))samples.set(key,args);
     return cached.first;
   }
@@ -59,7 +59,7 @@ function calls(program: Stmt[],samples:Map<string,Expr[]>,identity=program) {
     }
   }
   for(const stmt of program)visit(stmt);
-  callSites.set(identity,{first,arities});
+  callSites.set(identity,{length:program.length,first,arities});
   return first;
 }
 const moduleName = (n: string) => { const m = n.replace(/\W/g, '_').replace(/^(\d)/, '_$1'); return m === 'main' ? 'main_file' : m || 'module'; };

@@ -52,9 +52,22 @@ export function repairLoop(op:string,n:number):Stmt[]{
   return [set('count',num(0)),{id:'loop',kind:'while',cond:bin(op,read('count'),num(n)),
     body:[{id:'inc',kind:'change',name:'count',value:num(1)}]},show(read('count'))];
 }
-export function checkRepair(op:string,lang:LanguageConfigJSON){
+export function repairParity(op:string,n:number):Stmt[]{
+  return [set('value',num(n)),{id:'test',kind:'if',cond:bin(op,bin('%',read('value'),num(2)),num(0)),
+    body:[show(num(1))],orelse:[{...show(num(0)),id:'other'}]}];
+}
+export function checkRepair(op:string,lang:LanguageConfigJSON,parity=false){
+  if(parity){
+    if(!['==','!=','<','>'].includes(op))return 'Choose a comparison.';
+    for(const n of [1,2,0,5]){
+      const steps=runProgram(repairParity(op,n),100,simLookup,[],false,undefined,undefined,lang.collections,undefined,lang.id);
+      if(steps[steps.length-1]?.output[0]!==String(Number(n%2===0)))
+        return 'Input '+n+' took the wrong branch. Check its remainder.';
+    }
+    return '';
+  }
   if(!['<','<=','>','=='].includes(op))return 'Choose a comparison.';
-  for(const n of [1,3,6]){
+  for(const n of [1,3,6,0]){
     const steps=runProgram(repairLoop(op,n),100,simLookup,[],false,undefined,undefined,lang.collections,undefined,lang.id);
     const value=steps[steps.length-1]?.output[0];
     if(value!==String(n))return 'Input '+n+' printed '+value+'. The counter should stop as soon as it reaches '+n+'.';
@@ -65,6 +78,10 @@ common.push({id:'repair',level:'Advanced',title:'Fix an extra iteration',repair:
   hint:'Should the loop body run when count already equals the input?',
   explanation:'Strictly less than stops before the unwanted increment. Less than or equal lets the body run once more.',
   build:n=>repairLoop('<=',n)});
+common.push({id:'parity',level:'Intermediate',title:'Repair an inverted branch',repair:true,
+  hint:'Which remainder means that a number is even?',
+  explanation:'The even branch prints 1. Testing for equality to zero selects that branch for every even number, including zero.',
+  build:n=>repairParity('!=',n)});
 export function lessons(lang:LanguageConfigJSON):Lesson[]{
   return [...common,...(lang.customBlocks??[]).flatMap(b=>b.lesson?
     [{...b.lesson,id:'pack-'+b.id,level:lang.name}]:[])];

@@ -1,3 +1,4 @@
+import {GitBlocks} from './GitBlocks';
 import {useEffect,useRef,useState} from 'react';
 import {localGit,canRunNative,type GitRepo,type GitPreview,type GitEdit} from '../../services/tauriBridge';
 import './git.css';
@@ -89,6 +90,7 @@ export function GitDialog({close,dirty}:{close:()=>void;dirty:boolean}){
           {!review?<><h3>Recent commits</h3><pre>{repo.history||'No commits yet'}</pre></>:<>
             <h3>{commit?'All staged changes':review.path}</h3>
             {review.resolve&&<p>Save your resolution on disk, then refresh and review the working file. Staging accepts its current contents or deletion.</p>}
+            {review.sides&&<GitBlocks path={review.path} sides={review.sides}/>}
             <pre tabIndex={0} aria-label="Git preview">{review.text||'(Empty file)'}</pre>
             {review.blocked&&<p role="alert">{review.blocked}</p>}
             {commit&&<label>Commit message<input value={message} maxLength={4096} onChange={e=>write(e.target.value)}/></label>}
