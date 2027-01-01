@@ -57,9 +57,13 @@ fn git(dir: &Path, args: &[&str]) -> Answer<String> {
     }
     #[cfg(windows)]
     let job = crate::job::ProcessJob::new().map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    crate::process_group::configure(&mut cmd);
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Cannot launch Git. Check Git on PATH. {e}"))?;
+    #[cfg(unix)]
+    let _group = crate::process_group::Group::track(&child);
     #[cfg(windows)]
     if let Err(e) = job.attach(&child) {
         let _ = child.kill();

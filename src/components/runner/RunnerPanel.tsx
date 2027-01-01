@@ -4,7 +4,7 @@ import type { CodeLine } from '../../types';
 import {sameOutput,diagnosticLine,breakpointLines} from './runtime';
 import {debugStep,onDebugPause,type DebugPause,type DebugAction, canRunNative, installedRuntimeTools, runNative, type RunResult, onRunOutput, stopNative } from '../../services/tauriBridge';
 
-interface Config { command: string; flags: string; libs: string; compiled: boolean; timeout: number; project?: boolean }
+interface Config { containerImage?:string; command: string; flags: string; libs: string; compiled: boolean; timeout: number; project?: boolean }
 const c = (command: string, flags = '', libs = '', compiled = false): Config => ({ command, flags, libs, compiled, timeout: 5 });
 
 /** Commands live here and in the user's settings, never in language packs, so a downloaded pack cannot choose what runs. */
@@ -57,13 +57,16 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
 
   const update = (patch: Partial<Config>) => {
     const next = { ...cfg, ...patch }; setCfg(next);
+    setResult(null);setError('');
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage unavailable */ }
   };
   const [points,setPoints]=useState('');
   const [condition,setCondition]=useState('');
   const [paused,setPaused]=useState<DebugPause>();
   const [ran,setRan]=useState<{code:string;entry:string;expected?:string;stdin:string}>();
-  const canDebug=['c','cpp'].includes(langId)&&cfg.compiled&&!cfg.project&&/(^|[\\/])clang(\+\+)?(\.exe)?$/i.test(cfg.command.trim());
+  const isolated=cfg.containerImage!==undefined;
+  const image=typeof cfg.containerImage==='string'?cfg.containerImage.trim():'';
+  const canDebug=!isolated&&['c','cpp'].includes(langId)&&cfg.compiled&&!cfg.project&&/(^|[\\/])clang(\+\+)?(\.exe)?$/i.test(cfg.command.trim());
   const debug=canDebug&&points.trim()!=='';
   const breaks=debug?breakpointLines(points,code):[];
   const session=useRef('');
@@ -85,11 +88,11 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
     let unpause:(()=>void)|undefined;
     let off: (() => void) | undefined;
     try {
-      const id=debug?crypto.randomUUID():'';
+      const id=crypto.randomUUID();
       session.current=id;
       off = await onRunOutput((chunk) => setLive((s) => (s + chunk).slice(-65536)));
+      if(session.current!==id)return;
       if(debug){
-        if(session.current!==id)return;
         unpause=await onDebugPause(snapshot=>{
           if(snapshot.session!==id||session.current!==id)return;
           setPaused(snapshot);
@@ -103,7 +106,7 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
         if(session.current!==id)return;
       }
       const {attachments,flags}=nativeInputs(langId,sources,original,source,extra);
-      const done: RunResult = await runNative({ debug:debug?{session:id,lines:breaks,condition}:undefined,code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: [...split(cfg.flags),...(cfg.compiled&&!cfg.project?flags:[])], libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
+      const done: RunResult = await runNative({ containerImage:isolated?image:undefined,debug:debug?{session:id,lines:breaks,condition}:undefined,code, entry: source?.path ?? entry, project: !!cfg.project, command: cfg.command.trim(), flags: [...split(cfg.flags),...(cfg.compiled&&!cfg.project?flags:[])], libs: split(cfg.libs), compiled: cfg.compiled, stdin, timeoutSecs: cfg.timeout, extra: attachments });
       setResult(done);
       const row=diagnosticLine(entry,done.stderr);
       if(!source&&row&&row<=lines.length&&done.code!==0){
@@ -135,7 +138,7 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
           <option value="">Custom</option>
           {presets.filter((p) => p.command).map((p) => <option key={p.command} value={p.command}>{p.command}</option>)}
         </select></label>
-      {presets.some(p=>p.command)&&<>
+      {!isolated&&presets.some(p=>p.command)&&<>
         <button type="button" className="btn" disabled={busy||searching} onClick={()=>void findTools()}>
           {searching?'Searching...':'Find installed tools'}
         </button>
@@ -155,7 +158,19 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
           <p className="hint">Choosing a tool loads its preset. Review the path and flags before running. Versions have not been checked.</p>
         </>}
       </>}
-      <label>Compiler or interpreter (name or full path)<input value={cfg.command} onChange={(e) => update({ command: e.target.value })} /></label>
+      <label>Execution environment
+        <select disabled={busy} value={isolated?'docker':'host'}
+          onChange={e=>update({containerImage:e.target.value==='docker'?'':undefined})}>
+          <option value="host">Host · trusted code only</option>
+          <option value="docker">Docker · offline Linux container</option>
+        </select>
+      </label>
+      {isolated&&<>
+        <label>Local image<input value={cfg.containerImage} placeholder="e.g. python:3.13-alpine"
+          onChange={e=>update({containerImage:e.target.value})}/></label>
+        <p className="hint">Choose a trusted local image containing your tool, /bin/sh and cp. Graft never pulls an image or retries on the host. Debugging is unavailable here.</p>
+      </>}
+      <label>{isolated?'Tool name in image':'Compiler or interpreter (name or full path)'}<input value={cfg.command} onChange={(e) => update({ command: e.target.value })} /></label>
       <label className="check"><input type="checkbox" checked={cfg.compiled} onChange={(e) => update({ compiled: e.target.checked })} /> Compiles to a binary (uses -o)</label>
       <label>Flags<input value={cfg.flags} onChange={(e) => update({ flags: e.target.value })} /></label>
       <label>{cfg.compiled ? 'Libraries (after the source file)' : 'Program arguments'}<input value={cfg.libs} onChange={(e) => update({ libs: e.target.value })} /></label>
@@ -172,11 +187,13 @@ export function RunnerPanel({ original, sources, langId, entry, lines, expected,
         </>}
       </>}
       </fieldset>
-      <p className="hint">Native programs and build scripts can access local files and the network with your permissions. Windows limits each managed process group to 2 GiB.</p>
+      <p className="hint">{isolated
+        ?'No network. Staged files are read-only. Changes in the container are discarded. Compilation and execution share one timeout, 1 CPU and 1 GiB of memory.'
+        :'Native programs and build scripts can access local files and the network with your permissions. Windows limits each managed process group to 2 GiB.'}</p>
       <label className="check"><input type="checkbox" checked={trusted} disabled={busy}
         onChange={e=>approve(e.target.checked?{cfg,stdin,points,condition,code,entry,sourcePath,sources,extra}:undefined)} />
-        I trust these files and this command for one run</label>
-      <button className="primary" disabled={!trusted || (debug&&(!breaks.length||!!stdin)) || busy || !code.trim() || !cfg.command.trim()} onClick={() => void run()}>{busy ? paused?'Paused':'Running...' : debug?'Compile and debug':'Compile and run'}</button>
+        I reviewed these files and this command. Confirm once more in the system dialog.</label>
+      <button className="primary" disabled={!trusted || (isolated&&!image) || (debug&&(!breaks.length||!!stdin)) || busy || !code.trim() || !cfg.command.trim()} onClick={() => void run()}>{busy ? paused?'Paused':'Running...' : debug?'Compile and debug':'Compile and run'}</button>
       {paused&&<>
         <strong role="status">{paused.reason} · line {paused.frames[0]?.line}</strong>
         <div className="row" style={{flexWrap:'wrap'}}>

@@ -126,6 +126,8 @@ try{
     await phone.setViewportSize({width,height});
     await bar.waitFor();
     await phone.locator('.blockly-host .blocklySvg').first().waitFor();
+    const atBottom=()=>bar.evaluate(el=>Math.abs(el.getBoundingClientRect().bottom-innerHeight)<=1);
+    assert(await atBottom(),'Bottom navigation reaches the viewport edge at '+width);
     assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
       [...document.querySelectorAll('.bottomnav button,.runbar button,.hamburger')].every(el=>{
         const r=el.getBoundingClientRect();
@@ -138,6 +140,7 @@ try{
     await tap('Expand panel');
     await phone.waitForFunction(()=>document.querySelector('.msheet-panel')?.dataset.expanded==='true');
     const after=await panel.boundingBox();
+    assert(await atBottom(),'Expanded panel keeps the bottom edge at '+width);
     assert(after.height>before.height||after.width>before.width,'Expandable panel at '+width);
     await tap('Collapse panel');
     await bar.getByRole('button',{name:'Code'}).tap();

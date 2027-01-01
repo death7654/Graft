@@ -11,6 +11,14 @@ const target='src/services/projectHistory.ts';
 const paths=execFileSync('git',['ls-files','-z','--cached','--others','--exclude-standard'],{
   cwd:root,encoding:'utf8'
 }).split('\0').filter(Boolean);
+// Locally generated grammars are ignored by git. Include them in release
+// acceptance so the edited copy cannot quietly ship with fewer languages.
+if(process.env.GRAFT_REQUIRE_GRAMMARS==='1'){
+  for(const id of ['java','ruby','csharp','r']){
+    const path='src/languages/modules/'+id+'/parser.local/'+id+'.wasm';
+    if(!paths.includes(path))paths.push(path);
+  }
+}
 const server=await createServer({root,configFile:false,envDir:false,appType:'custom',
   server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}});
 const load=name=>server.ssrLoadModule('/src/'+name+'.ts');
@@ -94,6 +102,30 @@ try{
   for(const tool of ['typescript/bin/tsc','vite/bin/vite.js']){
     execFileSync(process.execPath,[join(root,'node_modules',tool),...(tool.startsWith('vite')?['build']:[])],
       {cwd:copy,stdio:'inherit'});
+  }
+  if(process.env.GRAFT_CHECK_CSP==='1'){
+    const {chromium}=await import('playwright-core');
+    const {preview}=await import('vite');
+    const csp=JSON.parse(await readFile(join(root,'src-tauri/tauri.conf.json'),'utf8')).app.security.csp;
+    const host=await preview({root:copy,configFile:false,preview:{host:'127.0.0.1',port:0,open:false,headers:{'Content-Security-Policy':csp}}});
+    let browser;
+    try{
+      browser=await chromium.launch({channel:process.env.GRAFT_BROWSER??'chrome'});
+      const page=await browser.newPage();
+      const failures=[];
+      page.on('pageerror',error=>failures.push(error.message));
+      await page.addInitScript(()=>{
+        window.violations=[];
+        document.addEventListener('securitypolicyviolation',event=>window.violations.push([event.effectiveDirective,event.blockedURI]));
+      });
+      await page.goto(host.resolvedUrls.local[0]);
+      await page.locator('.blockly-host .blocklySvg').first().waitFor({timeout:15000});
+      await page.getByRole('button',{name:'Code',exact:true}).first().click();
+      await page.locator('.ed-input').first().waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.violations),[]);
+      assert.deepEqual(failures,[]);
+      console.log('PASS production CSP in Chrome');
+    }finally{await browser?.close();host.httpServer.close();}
   }
   for(const [path,original] of snapshot){
     assert((await readFile(join(copy,path))).equals(path===target?exported.get(path):original),'Build changed '+path);

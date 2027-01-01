@@ -6,20 +6,31 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
 
 jobs:
+  verify:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/checks.yml
+
   # One job creates the draft, so the parallel builds can't create duplicates.
   create-release:
+    needs: verify
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     outputs:
       id: ${{ steps.release.outputs.id }}
       tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm run release:check -- "$GITHUB_REF_NAME"
       - name: Create or reuse draft release
         id: release
         env:
@@ -30,6 +41,8 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match app version $TAG"
             exit 1
           fi
+          git fetch origin "refs/tags/$TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --target "$GITHUB_SHA" \
               --title "Graft $TAG" --generate-notes
@@ -43,6 +56,8 @@ jobs:
 
   desktop:
     needs: create-release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -94,6 +109,8 @@ jobs:
 
   android:
     needs: create-release
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -127,14 +144,49 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+          : "${KEYSTORE_BASE64:?Missing Android keystore}" "${KEYSTORE_PASSWORD:?Missing Android password}"
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          APK=$(find src-tauri/gen/android -name '*universal*release*.apk' | head -n 1)
+          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*universal*release*.apk')
+          test "${#apks[@]}" -eq 1
+          APK="${apks[0]}"
           "$TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
           "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias graft \
             --ks-pass env:KEYSTORE_PASSWORD --out "graft-$TAG-android.apk" "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/zipalign" -c -p 4 "graft-$TAG-android.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs "graft-$TAG-android.apk" > "$RUNNER_TEMP/signers.txt"
+          expected=$(keytool -exportcert -alias graft -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+          grep -Fxi "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/signers.txt"
       - name: Upload APK to draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.create-release.outputs.tag }}
         run: gh release upload "$TAG" "graft-$TAG-android.apk" --clobber
+
+  checksums:
+    needs: [create-release, desktop, android]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.create-release.outputs.tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify and inventory draft assets
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true
+          mkdir assets
+          gh release download "$TAG" --dir assets
+          cd assets
+          test -s "graft-$TAG-android.apk"
+          for pattern in '*.exe' '*.dmg' '*.deb'; do
+            compgen -G "$pattern" >/dev/null
+          done
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber

@@ -1,8 +1,25 @@
 name: Graft checks
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm audit --audit-level=high
+      - if: always()
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --file src-tauri/Cargo.lock
   web:
     strategy:
       fail-fast: false
@@ -26,16 +43,26 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends lua5.4 ruby r-base-core
+          sudo apt-get install -y --no-install-recommends lua5.4 ruby r-base-core libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm ci
       - run: npm run grammars
       - run: npm run build
-      - run: npm test
+      - run: npm run release:check
+      - run: npm test -- --maxWorkers=3
         env:
           GRAFT_REQUIRE_GRAMMARS: '1'
           GRAFT_REQUIRE_NATIVE: ${{ runner.os == 'Linux' && '1' || '0' }}
+      - if: runner.os == 'Linux'
+        run: node scripts/accept-workspace.mjs
+        env:
+          GRAFT_CHECK_CSP: '1'
+          GRAFT_REQUIRE_GRAMMARS: '1'
       - run: node scripts/graft.mjs bench
       - run: npm run graft -- languages
       - run: npm run graft -- validate examples/language-packs/lua.json
-      - if: runner.os == 'Windows'
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml
+      - if: runner.os == 'Linux'
+        name: Verify offline native isolation and timeout cleanup
+        run: |
+          docker pull python:3.13-alpine
+          cargo test --locked --lib --manifest-path src-tauri/Cargo.toml runner::container::tests::linux_container_boundary -- --ignored --exact

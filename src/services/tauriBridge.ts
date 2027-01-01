@@ -11,7 +11,7 @@ const download = (filename: string, content: BlobPart) => {
   a.download = filename; a.click(); URL.revokeObjectURL(a.href);
 };
 
-export interface RunRequest { debug?:DebugSettings; code: string; entry: string; project: boolean; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
+export interface RunRequest { containerImage?:string; debug?:DebugSettings; code: string; entry: string; project: boolean; command: string; flags: string[]; libs: string[]; compiled: boolean; stdin: string; timeoutSecs: number; extra: { name: string; content: string }[] }
 export interface RunResult { stage: 'compile' | 'run'; code: number | null; stdout: string; stderr: string }
 export const canRunNative = inTauri;
 export const installedRuntimeTools=(language:string)=>inTauri()

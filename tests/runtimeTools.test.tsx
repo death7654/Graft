@@ -100,3 +100,31 @@ it('requires fresh trust for debug changes and resumes only the current stop',as
     expect(off).toHaveBeenCalled();
   }finally{close();}
 });
+
+it('requires new approval for container mode and never retries a failed container on the host',async()=>{
+  const close=mount();
+  vi.mocked(runNative).mockRejectedValueOnce(Error('Docker unavailable'));
+  try{
+    const approval=host.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1];
+    const mode=host.querySelector<HTMLSelectElement>('option[value=docker]')!.parentElement as HTMLSelectElement;
+    const button=Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Compile and run')!;
+    act(()=>approval.click());
+    act(()=>{mode.value='docker';mode.dispatchEvent(new Event('change',{bubbles:true}));});
+    expect(approval.checked).toBe(false);
+    act(()=>approval.click());
+    expect(button.disabled).toBe(true);
+    const input=host.querySelector<HTMLInputElement>('input[placeholder*="python:"]')!;
+    act(()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'gcc:14');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    expect(approval.checked).toBe(false);
+    act(()=>approval.click());
+    await act(async()=>button.click());
+    expect(runNative).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runNative).mock.calls[0][0]).toMatchObject({containerImage:'gcc:14',command:'gcc'});
+    expect(host.textContent).toContain('Docker unavailable');
+    expect(approval.checked).toBe(false);
+    expect(mode.value).toBe('docker');
+  }finally{close();}
+});

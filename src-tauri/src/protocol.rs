@@ -19,7 +19,15 @@ pub fn frame(input: &mut impl BufRead) -> Result<Value, String> {
         }
         if let Some((key, value)) = line.split_once(':') {
             if key.eq_ignore_ascii_case("Content-Length") {
-                length = value.trim().parse::<usize>().ok()
+                if length.is_some() {
+                    return Err("Duplicate Content-Length".into());
+                }
+                length = Some(
+                    value
+                        .trim()
+                        .parse::<usize>()
+                        .map_err(|_| "Invalid Content-Length")?,
+                );
             }
         }
     }
@@ -29,4 +37,20 @@ pub fn frame(input: &mut impl BufRead) -> Result<Value, String> {
     let mut buf = vec![0; n];
     input.read_exact(&mut buf).map_err(|e| e.to_string())?;
     serde_json::from_slice(&buf).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_ambiguous_truncated_or_large_frames() {
+        for payload in [
+            "Content-Length: 1\r\ncontent-length: 2\r\n\r\n{}",
+            "Content-Length: 3\r\n\r\n{}",
+            "Content-Length: 2000001\r\n\r\n",
+        ] {
+            assert!(frame(&mut payload.as_bytes()).is_err());
+        }
+        assert!(frame(&mut "Content-Length: 2\r\n\r\n{}".as_bytes()).is_ok());
+    }
 }

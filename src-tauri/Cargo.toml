@@ -18,6 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+tempfile = "3.27"
 sha2 = "0.11"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
@@ -36,6 +37,9 @@ tree-sitter-lua = "=0.4.1"
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.release]
 codegen-units = 1

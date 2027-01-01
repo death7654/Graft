@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod process_group;
 mod protocol;
 mod debugger;
 mod editor_lsp;
@@ -24,6 +26,7 @@ fn packs_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .app_config_dir()
         .map_err(|e| e.to_string())?
         .join("languages");
+    workspace::check_path(&dir)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
@@ -36,6 +39,7 @@ fn safe_stem(id: &str) -> Result<String, String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if ok {
+        workspace::safe_rel(id)?;
         Ok(id.to_string())
     } else {
         Err(format!("\"{id}\" is not a valid language id"))
@@ -53,6 +57,7 @@ fn safe_file_name(name: &str) -> Result<String, String> {
     if base.is_empty() || base.starts_with('.') {
         Err(format!("\"{name}\" is not a valid file name"))
     } else {
+        workspace::safe_rel(&base)?;
         Ok(base)
     }
 }
@@ -60,7 +65,7 @@ fn safe_file_name(name: &str) -> Result<String, String> {
 /// `program.py` -> `program (1).py` when the name is already taken.
 fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
-    if !first.exists() {
+    if !first.is_symlink() && !first.exists() {
         return first;
     }
     let p = Path::new(name);
@@ -72,7 +77,7 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
         .unwrap_or_default();
     (1..)
         .map(|n| dir.join(format!("{stem} ({n}){ext}")))
-        .find(|c| !c.exists())
+        .find(|c| !c.is_symlink() && !c.exists())
         .expect("an unused name always exists")
 }
 
@@ -87,6 +92,22 @@ fn pending_pack_install(app: AppHandle) -> Result<Option<String>, String> {
     Ok(stage.exists().then(|| stage.to_string_lossy().into_owned()))
 }
 
+const PACK_BYTES:usize=2*1024*1024;
+fn validate_pack_batch(packs:&[(String,String)])->Result<(),String>{
+    if packs.is_empty() || packs.len()>64 || packs.iter().any(|(_,text)|text.len()>PACK_BYTES)
+        || packs.iter().map(|(_,text)|text.len()).sum::<usize>()>8*1024*1024 {
+        return Err("Choose 1–64 language packs up to 2 MiB each and 8 MiB total.".into());
+    }
+    for (id,text) in packs{
+        safe_stem(id)?;
+        let data:serde_json::Value=serde_json::from_str(text).map_err(|e|e.to_string())?;
+        if data.get("id").and_then(|v|v.as_str())!=Some(id.as_str()){
+            return Err("Language pack id does not match its file name.".into());
+        }
+    }
+    Ok(())
+}
+
 /// Returns `(file name, file text)` for every `*.json` in the packs folder, sorted by name.
 /// Unreadable files are skipped; the front end validates what it receives.
 #[tauri::command]
@@ -98,6 +119,7 @@ async fn list_language_packs(app: AppHandle) -> Result<Vec<(String, String)>, St
 fn read_language_packs(dir: &Path) -> Result<Vec<(String, String)>, String> {
     let _guard = pack_transaction::lock(dir)?;
     let mut out = Vec::new();
+    let mut remaining=64*1024*1024usize;
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let path = match entry {
             Ok(e) => e.path(),
@@ -106,12 +128,19 @@ fn read_language_packs(dir: &Path) -> Result<Vec<(String, String)>, String> {
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        if let (Some(name), Ok(text)) = (
-            path.file_name().and_then(|n| n.to_str()),
-            fs::read_to_string(&path),
-        ) {
-            out.push((name.to_string(), text));
+        use std::io::Read;
+        if workspace::check_path(&path).is_err() || !path.is_file(){continue;}
+        let Some(name)=path.file_name().and_then(|n|n.to_str()) else{continue;};
+        let mut text=String::new();
+        let Ok(file)=fs::File::open(&path) else{continue;};
+        if file.take((PACK_BYTES+1) as u64).read_to_string(&mut text).is_err(){continue;}
+        if text.len()>PACK_BYTES{
+            // Preserve isolation: report an invalid pack without losing healthy siblings.
+            out.push((name.to_owned(),String::new()));
+            continue;
         }
+        remaining=remaining.checked_sub(text.len()).ok_or("Installed language packs exceed 64 MiB")?;
+        out.push((name.to_string(),text));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
@@ -125,6 +154,7 @@ async fn save_language_pack(app: AppHandle, id: String, content: String) -> Resu
 #[tauri::command]
 async fn save_language_packs(app: AppHandle, packs: Vec<(String, String)>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        validate_pack_batch(&packs)?;
         pack_transaction::save(&packs_dir(&app)?, &packs)
     }).await.map_err(|e| e.to_string())?
 }
@@ -161,7 +191,10 @@ fn save_text(
         .map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = unique_path(&dir, &name);
-    fs::write(&path, workspace::encode(&content, encoding)).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&path)
+        .map_err(|e|format!("Cannot create a new export: {e}"))?;
+    file.write_all(&workspace::encode(&content, encoding)).map_err(|e|e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -241,17 +274,33 @@ async fn remove_project(app: AppHandle, root: String, name: String) -> Result<bo
 /// Runs on a worker thread, in a fresh folder that is removed afterwards.
 #[tauri::command]
 async fn run_native(app: AppHandle, request: runner::RunRequest) -> Result<runner::RunResult, String> {
-    let stamp = std::time::UNIX_EPOCH.elapsed().map_err(|e| e.to_string())?.as_nanos();
-    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join(format!("run-{stamp}"));
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stop = runner::STOP.load(std::sync::atomic::Ordering::SeqCst);
+    let approval=app.clone();
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     let handle=app.clone();
     let paused: debugger::Notify=Box::new(move |snapshot|handle.emit("debug-paused",snapshot).map_err(|e|e.to_string()));
     let live: runner::Live = std::sync::Arc::new(move |chunk: &str| {
         let _ = app.emit("run-output", chunk);
     });
     tauri::async_runtime::spawn_blocking(move || {
-        let result = runner::run(&request, &dir, live, paused);
-        let _ = fs::remove_dir_all(&dir);
+        let _lease = runner::staging::acquire()?;
+        use tauri_plugin_dialog::{DialogExt,MessageDialogButtons,MessageDialogKind};
+        runner::staging::validate(&request)?;
+        let tool=runner::staging::tool(&request)?;
+        let description=runner::staging::review(&request,&tool);
+        let cancelled=||runner::STOP.load(std::sync::atomic::Ordering::SeqCst)!=stop;
+        if cancelled() || !approval.dialog().message(description).title("Graft · Native Run")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Run once".into(),"Cancel".into()))
+            .blocking_show() || cancelled(){
+            return Err("Native run cancelled".into());
+        }
+        let dir = runner::staging::create(&cache)?;
+        let result = runner::run_approved(&request, dir.path(), live, paused, &tool, stop);
+        if let Err(error) = dir.close() {
+            return Err(format!("{}. Temporary file cleanup failed: {error}",
+                result.err().unwrap_or_else(|| "Run finished".into())));
+        }
         result
     })
     .await
@@ -337,10 +386,21 @@ fn launch_workspace(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// Application commands are separate from plugin capabilities.
+fn main_only<F>(dispatch:F)->impl Fn(tauri::ipc::Invoke<tauri::Wry>)->bool + Send + Sync + 'static
+where F: Fn(tauri::ipc::Invoke<tauri::Wry>)->bool + Send + Sync + 'static {
+    move |invoke| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke.resolver.reject("Only the main workspace can issue application commands");
+            return true;
+        }
+        dispatch(invoke)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             workspace::configure_recovery(app.path().app_local_data_dir()?);
@@ -350,7 +410,7 @@ pub fn run() {
             reveal_workspace(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(main_only(tauri::generate_handler![
             workspace_ready,
             packages::installed_packages,
             editor_lsp::editor_lsp,
@@ -374,7 +434,7 @@ pub fn run() {
             stop_native,
             debugger::debug_step,
             check_syntax
-        ])
+        ]))
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -390,6 +450,15 @@ mod tests {
         assert_eq!(splash_hold(Some("0"), D::ZERO), D::ZERO);
         assert_eq!(splash_hold(Some("3500"), D::from_secs(4)), D::ZERO);
         assert_eq!(splash_hold(Some("3500"), D::from_secs(1)), D::from_millis(2500));
+    }
+
+    #[test]
+    fn pack_ipc_verifies_size_and_identity(){
+        let pack=("demo".to_owned(),r#"{"id":"demo"}"#.to_owned());
+        assert!(validate_pack_batch(std::slice::from_ref(&pack)).is_ok());
+        assert!(validate_pack_batch(&[("other".into(),pack.1.clone())]).is_err());
+        assert!(validate_pack_batch(&vec![pack;65]).is_err());
+        assert!(validate_pack_batch(&[("demo".into(),"x".repeat(PACK_BYTES+1))]).is_err());
     }
 
     #[test]

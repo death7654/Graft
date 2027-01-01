@@ -11,6 +11,14 @@ use std::path::{Component, Path, PathBuf};
 
 const LIST: &str = ".graft-files";
 
+// Windows interprets device names even when they have file extensions.
+fn reserved(part:&str)->bool{
+    let stem=part.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"CONIN$"|"CONOUT$") ||
+        (stem.starts_with("COM")||stem.starts_with("LPT")) &&
+        matches!(&stem[3..],"1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"\u{b9}"|"\u{b2}"|"\u{b3}")
+}
+
 /// A relative path made of ordinary, non-hidden names.
 pub fn safe_rel(name: &str) -> Result<PathBuf, String> {
     let ok = !name.is_empty()
@@ -22,6 +30,7 @@ pub fn safe_rel(name: &str) -> Result<PathBuf, String> {
         && Path::new(name)
             .components()
             .all(|c| matches!(c, Component::Normal(p) if !p.to_string_lossy().starts_with('.')));
+    if name.split('/').any(reserved){return Err("Reserved Windows device path".into());}
     if ok {
         Ok(PathBuf::from(name))
     } else {
@@ -40,10 +49,13 @@ fn project(root: &Path, name: &str) -> Result<PathBuf, String> {
     {
         return Err("Use only letters, digits, - and _ in the project name".into());
     }
-    Ok(root.join(name))
+    safe_rel(name)?;
+    let folder=root.join(name);
+    check_path(&folder)?;
+    Ok(folder)
 }
 
-fn check_path(path: &Path) -> Result<(), String> {
+pub(crate) fn check_path(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             #[cfg(windows)]
@@ -421,7 +433,8 @@ pub fn list(root: &Path) -> Vec<String> {
         .flatten()
         .flatten()
         .filter(|e| {
-            e.path().join(LIST).is_file() || (e.path().is_dir() && recovery::pending(&e.path()))
+            check_path(&e.path()).is_ok() && e.path().is_dir() &&
+                ((check_path(&e.path().join(LIST)).is_ok() && e.path().join(LIST).is_file()) || recovery::pending(&e.path()))
         })
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();

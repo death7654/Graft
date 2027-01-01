@@ -284,6 +284,8 @@ pub fn launch(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
+    #[cfg(unix)]
+    crate::process_group::configure(&mut cmd);
     let mut child = cmd
         .current_dir(bin.parent().ok_or("Invalid executable path")?)
         .stdin(Stdio::piped())
@@ -291,6 +293,8 @@ pub fn launch(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let _group = crate::process_group::Group::track(&child);
     let result = (|| {
         #[cfg(windows)]
         job.attach(&child).map_err(|e| e.to_string())?;
@@ -352,6 +356,7 @@ mod tests {
                 std::env::temp_dir().join(format!("graft-dap-{}-{entry}", std::process::id()));
             std::fs::create_dir(&dir).unwrap();
             let req = RunRequest {
+                container_image: None,
                 command: cmd.into(),
                 entry: entry.into(),
                 code: "int main(void) {\n  int value = 41;\n  value += 1;\n  return value;\n}\n"

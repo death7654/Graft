@@ -3,8 +3,14 @@
   "private": true,
   "version": "1.0.3",
   "type": "module",
+  "overrides": {
+    "blockly": {
+      "jsdom": "^27.4.0"
+    }
+  },
   "scripts": {
     "test": "vitest run",
+    "release:check": "node scripts/release.mjs",
     "test:desktop": "node scripts/desktop-recovery.mjs",
     "typecheck": "tsc --noEmit",
     "graft": "node scripts/graft.mjs",

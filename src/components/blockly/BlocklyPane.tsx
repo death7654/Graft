@@ -318,6 +318,7 @@ const customItem = (l: LanguageConfigJSON, d: CustomBlockDef) => {
     sh('num',{V:Number(a.default??0)});
   return { kind: 'block', type: typeFor(l.id, d.id), ...(Object.keys(inputs).length ? { inputs } : {}) };
 };
+const media=import.meta.env.DEV?'/node_modules/blockly/media/':'/blockly-media/';
 const blockItem = (l: LanguageConfigJSON, id: string) => { const d = l.customBlocks?.find((x) => x.id === id); return d ? customItem(l, d) : { kind: 'block', type: id, ...(PRESETS[id] ?? {}) }; };
 const CAT_ICON: Record<string, IconName> = { flow: 'flow', vars: 'vars', math: 'math', io: 'console' };
 
@@ -397,7 +398,7 @@ function BinPreview({ items, themeId, dark, onPick }: { items: Bin[]; themeId?:s
   const map = useRef(new Map<string, Bin>()); const wsr = useRef<Blockly.WorkspaceSvg | null>(null);
   const [h, setH] = useState(120);
   useEffect(() => {
-    const w = Blockly.inject(el.current!, { readOnly: true, renderer: 'zelos', theme: mkTheme(dark,themeId), sounds: false, zoom: { startScale: 0.8, controls: false, wheel: false, pinch: false },
+    const w = Blockly.inject(el.current!, { media, readOnly: true, renderer: 'zelos', theme: mkTheme(dark,themeId), sounds: false, zoom: { startScale: 0.8, controls: false, wheel: false, pinch: false },
       move: { scrollbars: { horizontal: true, vertical: true }, drag: true, wheel: true } });
     wsr.current = w; map.current.clear(); let y = 8;
     for (const it of items) {
@@ -453,7 +454,7 @@ export function BlocklyPane({ blockScale=100,onPickBlock,onClear,fileIndex=0,com
   useEffect(() => {
     registerPacks(packsRef.current); injectIconCss(langRef.current.categories);
     const prev = ws.current ? Blockly.serialization.workspaces.save(ws.current) : null;
-    const w = Blockly.inject(host.current!, { plugins:{connectionChecker:TypeChecker,flyoutsVerticalToolbox:ToolboxFlyout},toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current,themeId), sounds: false,
+    const w = Blockly.inject(host.current!, { media, plugins:{connectionChecker:TypeChecker,flyoutsVerticalToolbox:ToolboxFlyout},toolbox: toolbox(langRef.current), renderer: 'zelos', theme: mkTheme(darkRef.current,themeId), sounds: false,
       grid: { spacing: 24, length: 2, colour: 'rgba(128,128,128,.18)', snap: true },
       zoom: { controls: false, wheel: !compact, pinch: true, startScale: initialZoom(compact)*blockScale/100, minScale: 0.3, maxScale: 2, scaleSpeed: 1.2 },
       move: { scrollbars: true, drag: true, wheel: !compact }, trashcan: false });

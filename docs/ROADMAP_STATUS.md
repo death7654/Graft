@@ -19,8 +19,8 @@
 | [x] 13 | Complexity | Calibrated predictions, measured steps, session baselines and trace profiles. See Phase 13. |
 | [x] 14 | Translation | Linked translation findings, R lowering and native cross-runtime fixtures. See Phase 14. |
 | [x] 15 | Git | Local review, staging, commits and conflict handling in Projects. See Phase 15. |
-| [ ] 16 | Security | src-tauri/src/{job,workspace,runner}.rs. Audit capability boundaries and isolation across platforms. |
-| [ ] 17 | Release | .github/workflows/checks.yml, tests, package.json, src-tauri/Cargo.toml. Verify platform builds, signing and self-hosting. |
+| [~] 16 | Security | Dependency audits and Windows regression checks passed. Pending Linux and macOS cleanup, updated Docker cancellation and current packaged dialog verification. Host execution requires trusted code. |
+| [~] 17 | Release | .github/workflows/checks.yml, tests, package.json, src-tauri/Cargo.toml. Verify platform builds, signing and self-hosting. |
 
 ## Ultimate acceptance
 
@@ -740,3 +740,40 @@ The certificates cover the current manifests and sample programs. Run node scrip
 - Select trusted repositories only. Git can execute filters and hooks. Reviews are revalidated before mutation, with a remaining race against concurrent external writers. Git operates on disk independently of editor buffers. Remote operations, branch management, submodule management, large or binary previews and multi-step rebase workflows remain external.
 - npm test passed 851 tests in 67 files in 67.91 s with required native tools and grammars and the temporary Lua host. npm run typecheck, git diff --check, node scripts/accept-interface.mjs and node scripts/accept-workspace.mjs passed (457 unchanged files). R locale, RubyGems permissions and bundler warnings remain.
 - cargo check --manifest-path src-tauri/Cargo.toml --lib --offline passed. cargo test --manifest-path src-tauri/Cargo.toml --lib --offline passed 35 tests in 7.74 s with clangd and LLDB required. Disposable Git repositories exercised real merges, commits, stale reviews and literal paths. Dialog tests used mocked IPC in jsdom. No desktop executable was built or manually tested.
+
+## Phase 16 (active, security and isolation)
+
+- Native Run preserves the editor approval and adds a system confirmation for each immutable request. The native dialog lists the resolved executable, entry, file count and bounded argument preview. A stop during confirmation cancels the pending launch. Temporary directories, exclusive creation, path checks, input budgets and single-run admission protect staging.
+- Restricted application IPC to the main webview. Removed the unused opener permission and registration. Production CSP passed an isolated Chrome smoke test after bundling Blockly graphics locally. The native syntax checker bounds input and traversal, counts ancestors without cloning paths, and stops at 20 findings. Pack imports validate IDs and byte limits. Export creation refuses overwrites.
+- Language servers use per-query temporary folders. Unix native commands, language servers, debugger and Git use separate process groups for cleanup. Windows uses process jobs. Neither mechanism confines filesystem or network access. Only use trusted programs, tools, Git repositories and dependencies.
+- Windows verification used a writable copy of the offline Cargo cache. cargo check --manifest-path src-tauri/Cargo.toml --lib --offline --locked passed after fixing the handler type and parser borrow. cargo test --manifest-path src-tauri/Cargo.toml --lib --offline --locked passed all 45 tests in 5.96 s with live clangd and LLDB required.
+- Strict npm test passed 852 of 854 tests across 69 files with native tools, grammars and a temporary Lua host. Restored the editor approval after two failures. npm test -- tests/runtimeTools.test.tsx tests/toolbox.test.ts passed 42 tests on retry. npm run typecheck, git diff --check and node scripts/accept-interface.mjs passed. GRAFT_CHECK_CSP=1 node scripts/accept-workspace.mjs passed on retry with 506 unchanged files and the production content policy enabled.
+- Outstanding verification includes Unix process cleanup on Linux and macOS, CI npm and Rust advisory audits, and native dialog and WebView tests on packaged builds. No desktop executable was built. The code still needs OS-enforced filesystem and network isolation before running untrusted programs. Windows attachment occurs after spawn, and Unix descendants may leave the process group. Workspace paths are checked but custom working roots can still be entered manually.
+
+### Phase 16 offline container execution
+
+- Native Run now offers opt-in Docker execution with a trusted local Linux image. Both compilation and execution use staged inputs, a read-only root, temporary writable storage, disabled networking and resource limits. Image changes require approval. Container errors never retry on the host. Debugging remains host-only.
+- Windows verification passed npm run typecheck, node scripts/accept-interface.mjs and GRAFT_CHECK_CSP=1 node scripts/accept-workspace.mjs (production build, 507 files unchanged). Offline locked cargo check and cargo test for the Tauri library passed with 47 tests and one ignored live Docker test.
+- Strict npm test passed 854 of 855 across 69 files. The LSP subprocess stopped after 15.14 seconds under load. Increased the subprocess allowance to 30 seconds and propagated spawn errors. npm test -- tests/protocol.test.mjs passed all four in 3.75 seconds. Full parallel suite pending another CI run.
+- Three container unit tests passed in the restricted workspace. Docker denied this session engine access. The user ran runner::container::tests::linux_container_boundary in Windows PowerShell with Docker Desktop and reported 1 passed, 0 failed, 48 filtered out in 3.10 s. The test covers UID 65534, loopback-only networking, read-only staged input, temporary writes, stdin and timeout handling.
+- Linux CI verification, Unix process cleanup, dependency audits and packaged WebView and dialog checks remain open. Host mode remains for trusted code only. No desktop executable was built.
+
+### Phase 16 cancellation and dependency follow-up
+
+- Stop now waits for the bounded Docker create step to return its ID and prevents a cancelled run from starting. Repeated stops cannot interrupt bounded removal. A create timeout before the ID arrives can still leave a container behind. Added a Unix regression for a background child retaining the output pipe after its parent exits.
+- Blockly's Node adapter uses an npm override for jsdom 27.4.0. The lockfile resolves parse5 8.1.1 and ws 8.23.4. npm reported zero vulnerabilities after updating 115 audited packages. Node 24.22.3 was used. Rust advisory checks remain pending in CI because cargo-audit is absent here.
+- Windows offline locked Rust library tests passed 49 with one ignored. The live Docker result above predates the cancellation change. TypeScript passed. With grammars required, npm test passed 840, skipped 14 and timed out once in the app mount test. The unchanged test passed alone in 2.52 seconds. Parallel suite stability, Unix cleanup and packaged UI verification remain open.
+
+### Phase 16 verification update
+
+- Updated Cargo.lock to address seven RustSec findings across serde_json, zbus and zvariant, and replaced yanked releases. cargo-audit 0.23.0 passed with 1,722 advisories and 454 dependencies. Four unmaintained warnings remain for chrono, zbus_names, zvariant and zvariant_derive. Revisit these with upstream dependency upgrades.
+- cargo test --manifest-path src-tauri/Cargo.toml --locked --lib passed 49 tests in 5.27 seconds, with one live Docker test ignored. With GRAFT_REQUIRE_GRAMMARS=1, npm test -- --maxWorkers=3 passed 841 tests in 69 files, 14 skipped, in 51.33 seconds. No app test timeout.
+- npm run test:desktop -- --release passed three WebView recovery scenarios with an isolated profile on the existing December 30 executable. This predates the new approval dialogs. No desktop build was run.
+- The live Docker test now also cancels a running process on its first output and requires successful removal. This workspace is denied Docker pipe access. The earlier Windows result covers the original boundary test only. Linux CI runs the extended test and both Linux and macOS run the Unix descendant cleanup test. Results from these jobs and the current packaged confirmation dialog are still required for sign-off.
+
+## Phase 17 release readiness
+
+- Release drafts require a matching version tag on the checked-out commit and successful reusable CI checks. Manual release dispatch requires selecting a tag. The metadata check compares npm, Cargo and Tauri versions and lockfiles, bundle identity and icons.
+- Android CI requires a single universal APK, verifies alignment and signature, and compares the signer with the graft alias before upload. A final job checks for platform assets and uploads SHA256SUMS to the draft. Checksums are integrity records, not publisher authentication.
+- Local verification passed npm run release:check -- v1.0.3 and both release tests. Both workflow YAML files parsed. The isolated source edit and frontend rebuild passed with GRAFT_REQUIRE_GRAMMARS=1 and GRAFT_CHECK_CSP=1, including the four generated grammars and Chrome CSP checks. 513 files were unchanged.
+- Pending hosted platform builds, actual signing and installer verification, and a full native rebuild of an edited copy. Windows and macOS signing credentials and notarization are not configured by this change. No release was created.

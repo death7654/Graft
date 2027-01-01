@@ -7,14 +7,18 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub(crate) mod staging;
+pub(crate) mod container;
+
 const CAP: usize = 64 * 1024;
 /// Bumped by Stop; a run ends when the number changes under it.
 pub static STOP: AtomicU64 = AtomicU64::new(0);
 pub type Live = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunRequest {
+    pub container_image: Option<String>,
     pub code: String,
     pub entry: String,
     pub project: bool,
@@ -71,10 +75,33 @@ fn install_hint(command: &str) -> &'static str {
     }
 }
 
-fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: u64, live: &Live) -> Result<RunResult, String> {
-    if STOP.load(Ordering::SeqCst) != stop { return Err("Stopped by you".into()); }
+fn exec(cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: u64, live: &Live) -> Result<RunResult, String> {
+    exec_with_stop(cmd, stage, stdin, limit, Some(stop), live)
+}
+
+#[test]
+fn stale_run_is_rejected_but_cleanup_can_finish() {
+    let command = || {
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--list", "stale_run_is_rejected"]);
+        cmd
+    };
+    let live: Live = std::sync::Arc::new(|_| {});
+    let stale = STOP.load(Ordering::SeqCst).wrapping_add(1);
+    let limit = Duration::from_secs(5);
+    assert!(matches!(exec(command(), "run", "", limit, stale, &live), Err(e) if e == "Stopped by you"));
+    let cleaned = exec_with_stop(command(), "cleanup", "", limit, None, &live).unwrap();
+    assert_eq!(cleaned.code, Some(0));
+    assert!(cleaned.stdout.contains("stale_run_is_rejected"));
+}
+
+fn exec_with_stop(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, stop: Option<u64>, live: &Live) -> Result<RunResult, String> {
+    let cancelled = || stop.is_some_and(|generation| STOP.load(Ordering::SeqCst) != generation);
+    if cancelled() { return Err("Stopped by you".into()); }
     #[cfg(windows)]
     let job = crate::job::ProcessJob::new().map_err(|e|format!("Cannot create a process job: {e}"))?;
+    #[cfg(unix)]
+    crate::process_group::configure(&mut cmd);
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -88,6 +115,8 @@ fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, sto
                 format!("Could not start \"{name}\": {e}")
             }
         })?;
+    #[cfg(unix)]
+    let _group = crate::process_group::Group::track(&child);
     #[cfg(windows)]
     if let Err(e) = job.attach(&child) {
         if !matches!(child.try_wait(), Ok(Some(_))) {
@@ -106,7 +135,7 @@ fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, sto
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
             break Some(s);
         }
-        if start.elapsed() >= limit || STOP.load(Ordering::SeqCst) != stop {
+        if start.elapsed() >= limit || cancelled() {
             let _ = child.kill();
             let _ = child.wait();
             break None;
@@ -115,55 +144,35 @@ fn exec(mut cmd: Command, stage: &'static str, stdin: &str, limit: Duration, sto
     };
     #[cfg(windows)]
     drop(job);
+    #[cfg(unix)]
+    drop(_group);
     let wait = Duration::from_secs(1);
     let mut stderr = err.recv_timeout(wait).unwrap_or_default();
     if status.is_none() {
-        stderr.push_str(if STOP.load(Ordering::SeqCst) != stop { "\nStopped by you" } else { "\nStopped: time limit" });
+        stderr.push_str(if cancelled() { "\nStopped by you" } else { "\nStopped: time limit" });
     }
     Ok(RunResult { stage, code: status.and_then(|s| s.code()), stdout: out.recv_timeout(wait).unwrap_or_default(), stderr })
 }
 
+#[cfg(test)]
 pub fn run(req: &RunRequest, dir: &Path, live: Live, paused: crate::debugger::Notify) -> Result<RunResult, String> {
     let stop = STOP.load(Ordering::SeqCst);
-    if req.command.trim().is_empty() {
-        return Err("Choose a compiler or interpreter first".into());
+    run_approved(req,dir,live,paused,&staging::tool(req)?,stop)
+}
+
+pub fn run_approved(req:&RunRequest,dir:&Path,live:Live,paused:crate::debugger::Notify,
+                    executable:&Path, stop:u64)->Result<RunResult,String>{
+    if let Some(image)=&req.container_image {
+        return container::run(req,dir,live,executable,image,stop);
     }
-    // Cargo would run a build script by itself, so a language pack may not supply one.
-    let place = |name: &str| -> Result<std::path::PathBuf, String> {
-        let rel = crate::workspace::safe_rel(name)?;
-        if rel.ends_with("build.rs") {
-            return Err("build.rs is not allowed".into());
-        }
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap_or(dir)).map_err(|e| e.to_string())?;
-        Ok(path)
-    };
-    let mut names = std::collections::HashSet::new();
-    for name in std::iter::once(&req.entry).chain(req.extra.iter().map(|f| &f.name)) {
-        if !names.insert(name.to_lowercase()) { return Err(format!("Duplicate input path {name}")); }
-        if name.split('/').any(|part|part.eq_ignore_ascii_case("build.rs")) {
-            return Err("build.rs is not allowed".into());
-        }
-    }
-    let src = place(&req.entry)?;
-    std::fs::write(&src, &req.code).map_err(|e| e.to_string())?;
-    let ext = src.extension().map(|e| e.to_owned());
-    let mut sources = Vec::new();
-    for f in &req.extra {
-        let path = place(&f.name)?;
-        std::fs::write(&path, &f.content).map_err(|e| e.to_string())?;
-        if path.extension() == ext.as_deref() {
-            sources.push(path);
-        }
-    }
+    let (src, sources) = staging::prepare(req, dir)?;
     let limit = Duration::from_secs(req.timeout_secs.clamp(1, 60));
-    let mut tool = Command::new(&req.command);
+    let mut tool = Command::new(executable);
     tool.current_dir(dir).args(&req.flags);
     if Path::new(&req.command).file_stem().is_some_and(|n| n.eq_ignore_ascii_case("dotnet")) {
         tool.env("DOTNET_CLI_TELEMETRY_OPTOUT","1").env("DOTNET_NOLOGO","1");
     }
-    if let Some(settings)=&req.debug {
-        settings.validate(req)?;
+    if req.debug.is_some() {
         tool.args(["-O0","-g"]);
         #[cfg(target_env="msvc")]
         tool.args(["-gcodeview","-Xlinker","/DEBUG"]);

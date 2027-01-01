@@ -19,7 +19,7 @@ fn names(language: &str) -> &'static [&'static str] {
     }
 }
 
-fn executable(path: &Path) -> bool {
+pub(crate) fn executable(path: &Path) -> bool {
     let Ok(meta) = path.metadata() else { return false };
     if !meta.is_file() { return false; }
     #[cfg(unix)]

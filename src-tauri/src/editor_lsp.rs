@@ -63,7 +63,8 @@ fn query(language: &str, text: String, line: u32, character: u32, hover: bool) -
         .map(|p| p.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
         .find(|p| p.is_file())
         .ok_or_else(|| format!("Install {name} on PATH for language tools"))?;
-    let dir = std::env::temp_dir();
+    let scratch = crate::runner::staging::create(&std::env::temp_dir())?;
+    let dir = scratch.path();
     let uri =
         tauri::Url::from_file_path(dir.join(format!("graft-buffer-{}.{ext}", std::process::id())))
             .map_err(|_| "Invalid temporary directory")?
@@ -84,6 +85,8 @@ fn query(language: &str, text: String, line: u32, character: u32, hover: bool) -
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
+    #[cfg(unix)]
+    crate::process_group::configure(&mut cmd);
     let mut child = cmd
         .current_dir(dir)
         .stdin(Stdio::piped())
@@ -91,6 +94,8 @@ fn query(language: &str, text: String, line: u32, character: u32, hover: bool) -
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let _group = crate::process_group::Group::track(&child);
     let result = (|| -> Reply {
         #[cfg(windows)]
         job.attach(&child).map_err(|e| e.to_string())?;

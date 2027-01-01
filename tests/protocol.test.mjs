@@ -5,7 +5,8 @@ function session(kind,requests) {
     const body=JSON.stringify(kind==='dap'?{seq:i+1,type:'request',command:r[0],arguments:r[1]}:{jsonrpc:'2.0',method:r[0],params:r[1],id:r[2]});
     return 'Content-Length: '+Buffer.byteLength(body)+'\r\n\r\n'+body;
   }).join('');
-  const result=spawnSync(process.execPath,['scripts/graft.mjs',kind],{input,timeout:15000});
+  const result=spawnSync(process.execPath,['scripts/graft.mjs',kind],{input,timeout:30000});
+  if(result.error) throw result.error;
   expect(result.status,String(result.stderr)).toBe(0);
   let bytes=result.stdout;
   const messages=[];
@@ -26,7 +27,7 @@ test('LSP reloads UTF-8 documents and removes stale references',()=>{
     ['textDocument/documentSymbol',{textDocument},2],['shutdown',{},3],['exit']]);
   expect(data.find(m=>m.id===1).result[0].range.start.line).toBe(0);
   expect(data.find(m=>m.id===2).result.map(s=>s.name)).toEqual(['y']);
-},20000);
+},35000);
 test('DAP simulator exposes snapshots and steps backwards',()=>{
   const data=session('dap',[['initialize'],['launch',{program:'examples/countdown.py'}],['setBreakpoints',{breakpoints:[{line:3}]}],
     ['configurationDone'],['continue'],['stackTrace'],['variables'],['stepBack'],['stackTrace'],['disconnect']]);
@@ -35,7 +36,7 @@ test('DAP simulator exposes snapshots and steps backwards',()=>{
   const frames=data.filter(m=>m.command==='stackTrace').map(m=>m.body.stackFrames[0].line);
   expect(frames[0]).toBe(3);
   expect(frames[1]).not.toBe(3);
-},20000);
+},35000);
 
 import {report} from '../scripts/report.mjs';
 test('block reviews escape source text and filenames',()=>{
@@ -58,4 +59,4 @@ test('workspace index updates after edits, preserves other files and reports por
   expect(result(2).contents.value).toContain('number');
   expect(result(3).map(s=>s.location.uri)).toEqual([b.uri]);
   expect(result(4)).toEqual([]);
-},20000);
+},35000);

@@ -12,7 +12,8 @@ export function zipChecksum(bytes:Uint8Array) {
 }
 
 export function validPath(path: string) {
-  return path.split('/').every(part => part.length && !part.startsWith('.') && !/[\\:*?"<>|\x00-\x1f]|[. ]$/.test(part));
+  const device=/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9\u00b9\u00b2\u00b3]) *(?:\.|$)/i;
+  return path.split('/').every(part => !device.test(part) && part.length && !part.startsWith('.') && !/[\\:*?"<>|\x00-\x1f]|[. ]$/.test(part));
 }
 
 export function projectZip(files: [string, string | Uint8Array<ArrayBuffer>][]) {
