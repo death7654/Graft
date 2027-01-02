@@ -111,7 +111,7 @@ fn recover(dir: &Path) -> Result<(), String> {
 }
 
 // Hold both guards for the complete operation, including recovery and listing.
-pub fn lock(dir: &Path) -> Result<(MutexGuard<'static, ()>, fs::File), String> {
+pub fn lock(dir: &Path) -> Result<(crate::writer_lock::WriterLock, MutexGuard<'static, ()>), String> {
     let guard = WRITER
         .lock()
         .map_err(|_| "Language pack storage is unavailable")?;
@@ -122,7 +122,7 @@ pub fn lock(dir: &Path) -> Result<(MutexGuard<'static, ()>, fs::File), String> {
         .write(true)
         .open(dir.join(".pack.lock"))
         .map_err(|e| e.to_string())?;
-    file.try_lock().map_err(|e| {
+    let file = crate::writer_lock::WriterLock::acquire(file).map_err(|e| {
         format!("Language packs are busy. Retry after the other window finishes. {e}")
     })?;
     recover(dir).map_err(|e| {
@@ -131,7 +131,7 @@ pub fn lock(dir: &Path) -> Result<(MutexGuard<'static, ()>, fs::File), String> {
             dir.join(".installing").display()
         )
     })?;
-    Ok((guard, file))
+    Ok((file, guard))
 }
 
 pub fn save(dir: &Path, packs: &[(String, String)]) -> Result<(), String> {
@@ -317,7 +317,7 @@ mod tests {
     fn competing_process_lock_blocks_recovery() {
         let dir = interrupted("locked");
         let writer = fs::File::create(dir.join(".pack.lock")).unwrap();
-        writer.try_lock().unwrap();
+        let writer = crate::writer_lock::WriterLock::acquire(writer).unwrap();
         assert!(lock(&dir).is_err());
         assert_eq!(
             fs::read_to_string(dir.join("first.json")).unwrap(),

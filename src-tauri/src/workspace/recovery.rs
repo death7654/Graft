@@ -72,7 +72,7 @@ pub(super) struct Journal {
     dir: PathBuf,
     store: PathBuf,
     plan: Plan,
-    _lock: fs::File,
+    _lock: crate::writer_lock::WriterLock,
     pub(super) recovery: Option<String>,
 }
 
@@ -91,8 +91,10 @@ impl Journal {
             .write(true)
             .open(lock_path)
             .map_err(|e| e.to_string())?;
-        lock.try_lock()
-            .map_err(|_| "Another Graft instance is saving this project.")?;
+        let lock = crate::writer_lock::WriterLock::acquire(lock).map_err(|error| match error {
+            std::fs::TryLockError::WouldBlock => "Another Graft instance is saving this project.".to_owned(),
+            std::fs::TryLockError::Error(e) => format!("Cannot lock the project for saving: {e}"),
+        })?;
         let mut journal = Self {
             dir: dir.to_owned(),
             store,

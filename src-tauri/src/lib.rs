@@ -5,6 +5,7 @@ mod debugger;
 mod editor_lsp;
 mod packages;
 mod pack_transaction;
+mod writer_lock;
 mod contracts;
 mod parser;
 mod runner;
