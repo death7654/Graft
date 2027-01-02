@@ -1,5 +1,4 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {existsSync,mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -52,17 +51,17 @@ function sign(temp){
       throw Error(label+' failed ('+(error.code??error.status??error.signal)+')');
     }
   }
-  const expected=createHash('sha256').update(run('Reading signing certificate','keytool',
-    ['-exportcert','-alias','graft','-keystore',ks,'-storepass:env','KEYSTORE_PASSWORD'])).digest('hex');
-  const signer=['-jar',join(tools,'lib/apksigner.jar')];
+  const jar=join(tools,'lib/apksigner.jar');
+  const signer=['-jar',jar];
   const align=join(tools,'zipalign');
   run('Aligning APK',align,['-P','16','4',apk,aligned]);
   run('Signing APK','java',[...signer,'sign','--ks',ks,'--ks-key-alias','graft',
     '--ks-pass','env:KEYSTORE_PASSWORD','--out',signed+'.apk',aligned]);
   run('Checking alignment',align,['-c','-P','16','4',signed+'.apk']);
-  const report=run('Checking APK signature','java',[...signer,'verify','--verbose','--print-certs',signed+'.apk']).toString();
-  if(!report.toLowerCase().split(/\r?\n/).includes('signer #1 certificate sha-256 digest: '+expected))
-    throw Error('APK signer does not match the graft certificate');
+  // Use the SDK verifier directly. Certificate identity must not depend on
+  // the wording, locale or formatting of apksigner's console report.
+  run('Checking APK signature and graft certificate (Build Tools '+version+')','java',
+    ['--class-path',jar,fileURLToPath(new URL('./VerifyApk.java',import.meta.url)),signed+'.apk',ks]);
   const store=['-keystore',ks,'-storepass:env','KEYSTORE_PASSWORD'];
   run('Signing AAB','jarsigner',[...store,'-signedjar',signed+'.aab',aab,'graft']);
   run('Checking AAB signature and alias','jarsigner',['-verify','-strict',...store,signed+'.aab','graft']);
