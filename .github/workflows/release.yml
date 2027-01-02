@@ -155,27 +155,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TAG: ${{ needs.create-release.outputs.tag }}
-        run: |
-          set -euo pipefail
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
-          : "${KEYSTORE_BASE64:?Missing Android keystore}" "${KEYSTORE_PASSWORD:?Missing Android password}"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*universal*release*.apk')
-          test "${#apks[@]}" -eq 1
-          APK="${apks[0]}"
-          "$TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
-          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias graft \
-            --ks-pass env:KEYSTORE_PASSWORD --out "graft-$TAG-android.apk" "$RUNNER_TEMP/aligned.apk"
-          "$TOOLS/zipalign" -c -p 4 "graft-$TAG-android.apk"
-          "$TOOLS/apksigner" verify --verbose --print-certs "graft-$TAG-android.apk" > "$RUNNER_TEMP/signers.txt"
-          expected=$(keytool -exportcert -alias graft -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
-          grep -Fxi "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/signers.txt"
-          mapfile -t aabs < <(find src-tauri/gen/android/app/build/outputs/bundle -name '*universal*.aab')
-          test "${#aabs[@]}" -eq 1
-          jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD \
-            -signedjar "graft-$TAG-android.aab" "${aabs[0]}" graft
+        run: node scripts/sign-android.mjs
       - name: Upload APK and AAB to draft release
         env:
           GH_TOKEN: ${{ github.token }}
