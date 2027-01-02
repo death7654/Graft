@@ -1,8 +1,13 @@
 import {spawnSync} from 'node:child_process';
-import {existsSync,readdirSync} from 'node:fs';
+import {existsSync,readdirSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 
 const win=process.platform==='win32';
+export const rustCompileMs=90000;
+export function cleanupNativeFixture(dir:string){
+  // Windows can briefly keep a newly executed binary open after process exit.
+  rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+}
 const names:Record<string,string[]>={
   lua:['lua','lua5.4','lua54'],ruby:['ruby'],r:['Rscript'],java:['java'],
   c:['gcc','clang'],cpp:['g++','clang++'],rust:['rustc'],
@@ -38,7 +43,10 @@ export function nativeTool(id:string){
   if(cache.has(id))return cache.get(id);
   const choices=candidates(id);
   const tool=choices.find(cmd=>{
-    const probe=spawnSync(cmd,[id==='lua'?'-v':'--version'],{timeout:5000,encoding:'utf8',windowsHide:true});
+    const probe=spawnSync(cmd,[id==='lua'?'-v':'--version'],{timeout:id==='rust'?30000:5000,encoding:'utf8',windowsHide:true});
+    if(id==='rust'&&probe.status!==0&&(probe.error as NodeJS.ErrnoException|undefined)?.code!=='ENOENT'){
+      throw Error(`Rust compiler probe failed (${cmd} --version): ${probe.error?.message??probe.signal??probe.status} ${probe.stderr??''}`);
+    }
     if(probe.status!==0)return false;
     if(id==='java'){
       // Java single-file source launch needs a compiler and Java 11+.

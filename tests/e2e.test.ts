@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import {nativeTool,missingRuntime} from './nativeTools';
-import { mkdtempSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
+import {cleanupNativeFixture,nativeTool,missingRuntime,rustCompileMs} from './nativeTools';
+import { mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILTIN } from '../src/languages/builtin';
@@ -53,7 +53,7 @@ for(const {id} of BUILTIN){
   const cmd=nativeTool(id);
   if(cmd)TOOL[id]=cmd;
 }
-afterAll(()=>rmSync(dir,{recursive:true,force:true,maxRetries:3}));
+afterAll(()=>cleanupNativeFixture(dir));
 const programs: Record<string, Stmt[]> = {
   signedRemainder: [set('dividend', n(-5)), set('divisor', n(3)), print(bin('%', v('dividend'), v('divisor')))],
 
@@ -85,7 +85,7 @@ const run = (lang: string, code: string): string => {
   if (lang === 'javascript') return execFileSync(TOOL[lang], [f('js')]).toString().replace(/\r\n/g, '\n');
   if (lang === 'rust') {
     const src = f('rs'), exe = src + '.exe';
-    execFileSync(TOOL.rust, ['--edition=2021', '-Awarnings', '-o', exe, src]);
+    execFileSync(TOOL.rust, ['--edition=2021', '-Awarnings', '-o', exe, src],{timeout:rustCompileMs});
     return execFileSync(exe).toString().replace(/\r\n/g, '\n');
   }
   const src = f(lang === 'c' ? 'c' : 'cpp'); const exe = src + (process.platform==='win32'?'.exe':'.out');
@@ -111,7 +111,7 @@ describe('generated code behaves like the simulator', () => {
         }catch(e){throw Error(lesson.title+'\n'+result.source+'\n'+String(e));}
       }
     });
-    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('translation from Python and R into '+lang.id,{timeout:60000},()=>{
+    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('translation from Python and R into '+lang.id,{timeout:lang.id==='rust'?rustCompileMs+30000:60000},()=>{
       const python=parseCode('total = 0\nfor i in range(5):\n    total = total + i\nprint(total)',BUILTIN.find(l=>l.id==='python')!);
       expect(python.error).toBeUndefined();
       const original:Stmt[]=[
@@ -125,7 +125,7 @@ describe('generated code behaves like the simulator', () => {
       expect(run(lang.id,code).trimEnd(),code).toBe(floor?'10\n1':'10\n-2');
       expect(original.at(-2)?.kind).toBe('custom');
     });
-    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('nested cell in '+lang.id,{timeout:60000},()=>{
+    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])('nested cell in '+lang.id,{timeout:lang.id==='rust'?rustCompileMs+30000:60000},()=>{
       const program:Stmt[]=[
         {kind:'custom',block:lang.id+'.nested_array',id:I(),fields:{name:'grid',items:'[[1,-2],[3,4]]'},inputs:{},bodies:{}},
         print({k:'idx',a:{k:'idx',a:v('grid'),b:n(0)},b:n(1)})
@@ -135,7 +135,7 @@ describe('generated code behaves like the simulator', () => {
     });
   }
   for (const [name, prog] of Object.entries(programs)) for (const lang of BUILTIN) {
-    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])(`${name} in ${lang.id}`, {timeout:60000}, () => {
+    it.skipIf(lang.id==='csharp'?!runCs:!TOOL[lang.id])(`${name} in ${lang.id}`, {timeout:lang.id==='rust'?rustCompileMs+30000:60000}, () => {
       const want = (runProgram(prog,5000,undefined,[],false,undefined,undefined,lang.collections,undefined,lang.id).at(-1)?.output ?? []).join('\n');
       const g = generate(prog, lang);
       if (name === 'text' && lang.id === 'c' && g.warnings.length) { /* C cannot join text; this program only compares/prints it */ }
@@ -174,7 +174,7 @@ describe('example language packs', () => {
         expect(back.error,code).toBeUndefined();
         expect(generate(back.prog!,lang).lines.map(l=>l.text).join('\n')+'\n').toBe(code);
       });
-      it.skipIf(!TOOL[id])(name+' in '+id+': runs like the simulator',{timeout:60000},()=>{
+      it.skipIf(!TOOL[id])(name+' in '+id+': runs like the simulator',{timeout:id==='rust'?rustCompileMs+30000:60000},()=>{
         const code=render();
         const want=(runProgram(prog,5000).at(-1)?.output??[]).join('\n');
         expect(run(id,code).trimEnd(),code).toBe(want);

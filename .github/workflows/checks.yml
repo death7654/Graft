@@ -48,6 +48,19 @@ jobs:
       - run: npm run grammars
       - run: npm run build
       - run: npm run release:check
+      - name: Resolve and warm Rust before parallel native tests
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $compiler = rustup which rustc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler unavailable' }
+          & $compiler --version
+          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler probe failed' }
+          $source = Join-Path $env:RUNNER_TEMP 'graft_probe.rs'
+          Set-Content -LiteralPath $source -Value 'fn main() {}' -Encoding utf8
+          & $compiler --edition=2021 $source --out-dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler or linker failed' }
+          "GRAFT_RUST=$compiler" >> $env:GITHUB_ENV
       - run: npm test -- --maxWorkers=3
         env:
           GRAFT_REQUIRE_GRAMMARS: '1'

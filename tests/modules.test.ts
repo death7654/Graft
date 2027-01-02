@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import {nativeTool} from './nativeTools';
+import {cleanupNativeFixture,nativeTool,rustCompileMs} from './nativeTools';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { BUILTIN } from '../src/languages/builtin';
@@ -60,21 +60,20 @@ it('uses installed suffixes, supports repeated basenames and retains large sourc
 
 for (const id of ['javascript','typescript','python','rust','ruby','lua']) {
   const cmd=nativeTool(id);
-  it.skipIf(!cmd)('executes transitive modules in ' + id, {timeout:40000}, () => {
+  it.skipIf(!cmd)('executes transitive modules in ' + id, {timeout:id==='rust'?rustCompileMs+30000:40000}, ({onTestFinished}) => {
     const dir = mkdtempSync(join(tmpdir(), 'graft-modules-'));
-    try {
-      const { outputs } = buildProject(project(), 0, pack(id), 'import');
-      for (const o of outputs) {
-        const path = join(dir, o.name);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, o.lines.map(l => l.text).join('\n'));
-      }
-      const bin = join(dir, 'test.exe');
-      const options={cwd:dir,timeout:15000};
-      if (id === 'rust') execFileSync(cmd!, ['--edition=2021', outputs[0].name, '-o', bin], options);
-      const output = id === 'rust' ? execFileSync(bin,[],options) : execFileSync(cmd!, [outputs[0].name], options);
-      expect(output.toString().trim()).toBe('6');
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    onTestFinished(()=>cleanupNativeFixture(dir));
+    const { outputs } = buildProject(project(), 0, pack(id), 'import');
+    for (const o of outputs) {
+      const path = join(dir, o.name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, o.lines.map(l => l.text).join('\n'));
+    }
+    const bin = join(dir, 'test.exe');
+    const options={cwd:dir,timeout:15000};
+    if (id === 'rust') execFileSync(cmd!, ['--edition=2021', outputs[0].name, '-o', bin], {...options,timeout:rustCompileMs});
+    const output = id === 'rust' ? execFileSync(bin,[],options) : execFileSync(cmd!, [outputs[0].name], options);
+    expect(output.toString().trim()).toBe('6');
   });
 }
 
